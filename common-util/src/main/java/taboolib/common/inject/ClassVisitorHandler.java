@@ -303,16 +303,16 @@ public class ClassVisitorHandler {
      * 对单个类执行单个 visitor
      */
     private static void injectSingleVisitor(ReflexClass clazz, ClassVisitor visitor, LifeCycle lifeCycle) {
-        // 跳过注入
-        if (clazz.getStructure().isAnnotationPresent(Ghost.class)) {
-            return;
-        }
-        // 检查 SkipTo
-        if (clazz.getStructure().isAnnotationPresent(SkipTo.class)) {
-            int skip = clazz.getStructure().getAnnotation(SkipTo.class).getEnum("value", LifeCycle.CONST).ordinal();
-            if (skip > lifeCycle.ordinal()) return;
-        }
         try {
+            // 跳过注入
+            if (clazz.getStructure().isAnnotationPresent(Ghost.class)) {
+                return;
+            }
+            // 检查 SkipTo
+            if (clazz.getStructure().isAnnotationPresent(SkipTo.class)) {
+                int skip = clazz.getStructure().getAnnotation(SkipTo.class).getEnum("value", LifeCycle.CONST).ordinal();
+                if (skip > lifeCycle.ordinal()) return;
+            }
             visitor.visitStart(clazz);
             for (ClassField field : clazz.getStructure().getFields()) {
                 visitor.visit(field, clazz);

@@ -14,6 +14,7 @@ import taboolib.common.platform.event.SubscribeEvent
 import taboolib.common.platform.function.debug
 import taboolib.common.platform.function.getOpenContainers
 import taboolib.common.platform.function.pluginId
+import taboolib.common.platform.function.warning
 import taboolib.platform.BukkitPlugin
 import taboolib.platform.bukkit.Exchanges
 
@@ -89,7 +90,19 @@ object ProtocolHandler : OpenListener {
         var current = packet
         var isCancelled = false
         containers.forEach {
-            val result = it.call(method, arrayOf(sender, channel, current))
+            // 派发失败隔离失败域（不修语义只修健壮性）：容器调用抛出的任何异常都视为
+            // 该插件运行时死体/半启用的证据——逐出容器集合并跳过，绝不按取消论处吞包。
+            // 逐出按容器实例身份键控：热重载产生新实例，不受前化身逐出污染。
+            if (it in ejectedContainers) return@forEach
+            val result = try {
+                it.call(method, arrayOf(sender, channel, current))
+            } catch (ex: OutOfMemoryError) {
+                throw ex
+            } catch (ex: Throwable) {
+                ejectedContainers += it
+                warning("数据包派发到插件 ${it.name} 失败（${ex.javaClass.name}: ${ex.message}），该容器已逐出数据包共享——其失败不再毒杀全服管线")
+                return@forEach
+            }
             if (result.isSuccessful) {
                 current = result.value ?: current
             } else {
@@ -99,6 +112,13 @@ object ProtocolHandler : OpenListener {
         }
         return if (isCancelled) null else current
     }
+
+    /**
+     * 已逐出数据包共享的容器集合（按实例身份）。
+     * 逐出不可逆于本化身：派发抛异常即死体实证，重试只会持续产生噪音与延迟；
+     * 插件热重载产生新的容器实例，自然不在此集合内，重载语义不受污染。
+     */
+    private val ejectedContainers = java.util.Collections.newSetFromMap<java.util.IdentityHashMap<OpenContainer, Boolean>>(java.util.IdentityHashMap())
 
 
     /**

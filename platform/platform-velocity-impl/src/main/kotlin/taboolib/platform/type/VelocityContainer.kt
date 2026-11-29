@@ -39,8 +39,9 @@ class VelocityContainer(val plugin: PluginContainer) : OpenContainer {
         return try {
             OpenResult.cast(api?.invokeMethod<Any>("call", name, args, isStatic = true, remap = false) ?: error("OpenAPI not found in ${getName()}"))
         } catch (ex: NoSuchMethodException) {
-            if (isDebugMode) ex.printStackTrace()
-            OpenResult.failed()
+            // 派发失败不得伪装成取消：死体/版本错位证据吞成 failed() 会被派发方按
+            // 「主动取消」论处吞掉入站包毒杀全服管线——异常照常抛出由派发方隔离失败域。
+            throw ex
         }
     }
 }

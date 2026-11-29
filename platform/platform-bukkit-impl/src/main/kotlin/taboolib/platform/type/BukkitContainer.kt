@@ -38,12 +38,9 @@ class BukkitContainer(val plugin: Plugin) : OpenContainer {
     }
 
     override fun call(name: String, args: Array<Any>): OpenResult {
-        return try {
-            OpenResult.cast(api?.invokeMethod<Any>("call", name, args, isStatic = true, remap = false) ?: error("OpenAPI not found in ${getName()}"))
-        } catch (ex: NoSuchMethodException) {
-            // 总是输出错误信息
-            ex.printStackTrace()
-            OpenResult.failed()
-        }
+        // 派发失败不得伪装成取消：NoSuchMethodException 是目标插件死体/版本错位的证据，
+        // 吞成 OpenResult.failed() 会被派发方按「主动取消」论处吞掉入站包毒杀全服管线。
+        // 异常照常抛出，由派发方隔离失败域（逐出容器）而非吞包。
+        return OpenResult.cast(api?.invokeMethod<Any>("call", name, args, isStatic = true, remap = false) ?: error("OpenAPI not found in ${getName()}"))
     }
 }

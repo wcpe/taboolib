@@ -118,7 +118,7 @@ object ProtocolHandler : OpenListener {
      * 逐出不可逆于本化身：派发抛异常即死体实证，重试只会持续产生噪音与延迟；
      * 插件热重载产生新的容器实例，自然不在此集合内，重载语义不受污染。
      */
-    private val ejectedContainers = java.util.Collections.newSetFromMap<java.util.IdentityHashMap<OpenContainer, Boolean>>(java.util.IdentityHashMap())
+    private val ejectedContainers: MutableSet<OpenContainer> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<OpenContainer, Boolean>())
 
 
     /**

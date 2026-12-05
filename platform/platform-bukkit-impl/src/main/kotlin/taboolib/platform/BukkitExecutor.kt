@@ -1,7 +1,5 @@
 package taboolib.platform
 
-import io.papermc.paper.threadedregions.scheduler.ScheduledTask
-import org.bukkit.scheduler.BukkitRunnable
 import taboolib.common.Inject
 import taboolib.common.LifeCycle
 import taboolib.common.PrimitiveSettings
@@ -10,8 +8,8 @@ import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.function.pluginId
 import taboolib.common.platform.service.PlatformExecutor
+import taboolib.common.platform.service.PlatformScheduler
 import java.io.Closeable
-import java.util.concurrent.TimeUnit
 
 /**
  * TabooLib
@@ -19,13 +17,18 @@ import java.util.concurrent.TimeUnit
  *
  * @author sky
  * @since 2021/6/15 11:17 下午
+ *
+ * 兼容层：保留 [PlatformExecutor] 的 `now`/ENABLE 前队列/`PlatformTask.() -> Unit` 回调语义，
+ * 实际调度统一委托给 [schedulerBackend]（Folia 或普通 Bukkit 后端），
+ * 不再自带平台分支的调度实现。
  */
 @Awake
 @Inject
 @PlatformSide(Platform.BUKKIT)
 class BukkitExecutor : PlatformExecutor {
 
-    private val tasks = ArrayList<RunningTask>()
+    private val lock = Any()
+    private val pending = ArrayList<PendingTask>()
     private var started = false
 
     val plugin: BukkitPlugin
@@ -33,16 +36,14 @@ class BukkitExecutor : PlatformExecutor {
 
     @Awake(LifeCycle.ENABLE)
     override fun start() {
-        started = true
-        // 提交列队中的任务
-        tasks.forEach {
-            if (it.runnable.now) {
-                it.execute()
-            } else {
-                it.execute(it.runnable.async, it.runnable.delay, it.runnable.period)
-            }
+        val flush: List<PendingTask>
+        synchronized(lock) {
+            started = true
+            flush = ArrayList(pending)
+            pending.clear()
         }
-        tasks.clear()
+        // 提交队列中的任务
+        flush.forEach(PendingTask::execute)
         // 启动插件统计
         runCatching {
             val metrics = BukkitMetrics(plugin, "TabooLib-6", 21108, PrimitiveSettings.TABOOLIB_VERSION)
@@ -54,123 +55,84 @@ class BukkitExecutor : PlatformExecutor {
     }
 
     override fun submit(runnable: PlatformExecutor.PlatformRunnable): PlatformExecutor.PlatformTask {
-        // 服务器已启动
-        val task = createRunningTask(runnable)
-        return if (started) {
+        val pending = PendingTask(runnable)
+        var runNow = false
+        synchronized(lock) {
+            if (started) {
+                runNow = true
+            } else {
+                this.pending += pending
+            }
+        }
+        if (runNow) {
+            pending.execute()
+        }
+        return pending
+    }
+
+    /**
+     * 延迟调度的任务载体，同时作为返回给调用方的取消句柄。
+     *
+     * 取消语义与原实现一致：
+     * - 未 ENABLE 时被取消 → 从队列移除，任务永不执行；
+     * - 已调度后被取消 → 取消底层调度任务；
+     * - `now` 任务是内联执行的，取消为空操作。
+     */
+    private inner class PendingTask(val runnable: PlatformExecutor.PlatformRunnable) : PlatformExecutor.PlatformTask {
+
+        /** 底层调度任务；now 任务为 null（内联执行，不可取消） */
+        @Volatile
+        private var liveTask: PlatformScheduler.Task? = null
+
+        @Volatile
+        private var cancelled = false
+
+        fun execute() {
             if (runnable.now) {
-                task.execute()
-            } else {
-                task.execute(runnable.async, runnable.delay, runnable.period)
-            }
-            task.platformTask()
-        } else {
-            tasks += task
-            BukkitPlatformTask {
-                if (!task.runnable.now) {
-                    task.platformTask().cancel()
+                // now 语义：在调用线程内联执行，句柄不可取消
+                synchronized(this) {
+                    if (cancelled) return
                 }
-                tasks -= task
+                runnable.executor(BukkitPlatformTask { })
+                return
             }
-        }
-    }
-
-    fun createRunningTask(runnable: PlatformExecutor.PlatformRunnable): RunningTask {
-        return if (Folia.isFolia) FoliaRunningTask(runnable) else BukkitRunningTask(runnable)
-    }
-
-    abstract class RunningTask(val runnable: PlatformExecutor.PlatformRunnable) {
-
-        /** 运行 */
-        abstract fun execute()
-
-        /** 运行 */
-        abstract fun execute(async: Boolean, delay: Long, period: Long)
-
-        /** 获取跨平台接口 */
-        abstract fun platformTask(): PlatformExecutor.PlatformTask
-    }
-
-    class BukkitRunningTask(runnable: PlatformExecutor.PlatformRunnable) : RunningTask(runnable) {
-
-        val instance = object : BukkitRunnable() {
-
-            override fun run() {
-                runnable.executor(BukkitPlatformTask { cancel() })
+            scheduleWith { delay, period, task ->
+                val scope = if (runnable.async) schedulerBackend.async() else schedulerBackend.global()
+                scope.schedule(delay, period, task)
             }
         }
 
-        override fun execute() {
-            runnable.executor(BukkitPlatformTask { })
-        }
-
-        override fun execute(async: Boolean, delay: Long, period: Long) {
-            if (async) {
-                if (period < 1) {
-                    instance.runTaskLaterAsynchronously(BukkitPlugin.getInstance(), delay)
+        /**
+         * 通过后端调度任务，并维持原 BukkitRunnable 的自取消语义：
+         * 用户回调收到的 [PlatformExecutor.PlatformTask] 取消的就是本次调度本身。
+         *
+         * 自取消句柄直接引用本 [PendingTask]：回调内取消自己等价于外部取消，
+         * 避免了「任务先于句柄发布执行」时周期任务首轮无法自取消的竞态。
+         */
+        private inline fun scheduleWith(schedule: (Long, Long, Runnable) -> PlatformScheduler.Task) {
+            val handle = schedule(runnable.delay, runnable.period, Runnable {
+                runnable.executor(BukkitPlatformTask { this@PendingTask.cancel() })
+            })
+            var cancelNow = false
+            synchronized(this) {
+                if (cancelled) {
+                    // 在调度入队之前已被取消（例如 ENABLE 前入队、flush 前取消）
+                    cancelNow = true
                 } else {
-                    instance.runTaskTimerAsynchronously(BukkitPlugin.getInstance(), delay, period)
+                    liveTask = handle
                 }
-            } else {
-                if (period < 1) {
-                    instance.runTaskLater(BukkitPlugin.getInstance(), delay)
-                } else {
-                    instance.runTaskTimer(BukkitPlugin.getInstance(), delay, period)
-                }
+            }
+            if (cancelNow) {
+                handle.cancel()
             }
         }
 
-        override fun platformTask(): PlatformExecutor.PlatformTask {
-            return BukkitPlatformTask { instance.cancel() }
-        }
-    }
-
-    class FoliaRunningTask(runnable: PlatformExecutor.PlatformRunnable) : RunningTask(runnable) {
-
-        var scheduledTask: ScheduledTask? = null
-
-        override fun execute() {
-            runnable.executor(BukkitPlatformTask { })
-        }
-
-        override fun execute(async: Boolean, delay: Long, period: Long) {
-            scheduledTask = if (async) {
-                if (period < 1) {
-                    if (delay < 1) {
-                        FoliaExecutor.ASYNC_SCHEDULER.runNow(BukkitPlugin.getInstance()) { task ->
-                            runnable.executor(BukkitPlatformTask { task.cancel() })
-                        }
-                    } else {
-                        FoliaExecutor.ASYNC_SCHEDULER.runDelayed(BukkitPlugin.getInstance(), { task ->
-                            runnable.executor(BukkitPlatformTask { task.cancel() })
-                        }, delay.coerceAtLeast(1) * 50, TimeUnit.MILLISECONDS)
-                    }
-                } else {
-                    FoliaExecutor.ASYNC_SCHEDULER.runAtFixedRate(BukkitPlugin.getInstance(), { task ->
-                        runnable.executor(BukkitPlatformTask { task.cancel() })
-                    }, delay.coerceAtLeast(1) * 50, period * 50, TimeUnit.MILLISECONDS)
-                }
-            } else {
-                if (period < 1) {
-                    // Delay ticks may not be <= 0, 蠢
-                    if (delay < 1) {
-                        FoliaExecutor.GLOBAL_REGION_SCHEDULER.run(BukkitPlugin.getInstance()) { task ->
-                            runnable.executor(BukkitPlatformTask { task.cancel() })
-                        }
-                    } else {
-                        FoliaExecutor.GLOBAL_REGION_SCHEDULER.runDelayed(BukkitPlugin.getInstance(), { task ->
-                            runnable.executor(BukkitPlatformTask { task.cancel() })
-                        }, delay.coerceAtLeast(1))
-                    }
-                } else {
-                    FoliaExecutor.GLOBAL_REGION_SCHEDULER.runAtFixedRate(BukkitPlugin.getInstance(), { task ->
-                        runnable.executor(BukkitPlatformTask { task.cancel() })
-                    }, delay.coerceAtLeast(1), period)
-                }
+        override fun cancel() {
+            synchronized(this) {
+                if (cancelled) return
+                cancelled = true
+                liveTask?.cancel()
             }
-        }
-
-        override fun platformTask(): PlatformExecutor.PlatformTask {
-            return BukkitPlatformTask { scheduledTask?.cancel() }
         }
     }
 

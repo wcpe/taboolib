@@ -110,7 +110,13 @@ object E2ERunner {
 
     fun runTestsAsync(triggerReason: String, delayTicks: Long = 20L) {
         submit(delay = delayTicks) {
-            runTests(triggerReason)
+            // 测试体必须跑在与 Folia 任何区域/全局线程都无关的独立线程：
+            // 端到端探针用 CountDownLatch.await 阻塞等待调度任务执行，若跑在全局/区域线程内
+            // 等待同类线程的任务，会因单线程串行而永远等不到（死锁），触发 Folia watchdog。
+            // 用普通守护线程执行，阻塞等待即合法，也才能真实验证调度器把任务提交到了正确线程。
+            Thread({
+                runTests(triggerReason)
+            }, "e2e-test-runner").apply { isDaemon = true }.start()
         }
     }
 

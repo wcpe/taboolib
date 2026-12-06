@@ -32,13 +32,16 @@ public class FoliaExecutor {
 
     private static FoliaAdapter ADAPTER;
 
+    private static Throwable ADAPTER_ERROR;
+
     static {
         try {
             ADAPTER = loadAdapter();
             ASYNC_SCHEDULER = ADAPTER.asyncScheduler();
             REGION_SCHEDULER = ADAPTER.regionScheduler();
             GLOBAL_REGION_SCHEDULER = ADAPTER.globalRegionScheduler();
-        } catch (Throwable ignored) {
+        } catch (Throwable ex) {
+            ADAPTER_ERROR = ex;
         }
     }
 
@@ -64,7 +67,7 @@ public class FoliaExecutor {
     public static EntityScheduler getEntityScheduler(final Entity entity) {
         final FoliaAdapter adapter = ADAPTER;
         if (adapter == null) {
-            throw new IllegalStateException("Folia 适配器未就绪：当前不是 Folia 环境，或适配器初始化失败（不应在非 Folia 服务端调用）");
+            throw new IllegalStateException("Folia 适配器未就绪：当前不是 Folia 环境，或适配器初始化失败（不应在非 Folia 服务端调用）", ADAPTER_ERROR);
         }
         return adapter.entityScheduler(entity);
     }
@@ -72,5 +75,10 @@ public class FoliaExecutor {
     /** 适配器访问入口，供 util 扩展做区域归属判断。 */
     public static FoliaAdapter adapter() {
         return ADAPTER;
+    }
+
+    /** 适配器初始化失败原因；未失败时为 null。 */
+    public static Throwable adapterError() {
+        return ADAPTER_ERROR;
     }
 }

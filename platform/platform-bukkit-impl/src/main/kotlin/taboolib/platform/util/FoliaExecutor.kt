@@ -29,12 +29,14 @@ import java.util.concurrent.ExecutionException
 private object RegionOwnership {
 
     fun isOwnedByCurrentRegion(location: Location): Boolean {
-        val adapter = FoliaExecutor.adapter() ?: error("Folia 适配器未就绪：无法判断区域归属，可能是打包缺失或类加载失败")
+        val adapter = FoliaExecutor.adapter()
+            ?: throw IllegalStateException("Folia 适配器未就绪：无法判断区域归属，可能是打包缺失或类加载失败", FoliaExecutor.adapterError())
         return adapter.isOwnedByCurrentRegion(location)
     }
 
     fun isOwnedByCurrentRegion(entity: Entity): Boolean {
-        val adapter = FoliaExecutor.adapter() ?: error("Folia 适配器未就绪：无法判断区域归属，可能是打包缺失或类加载失败")
+        val adapter = FoliaExecutor.adapter()
+            ?: throw IllegalStateException("Folia 适配器未就绪：无法判断区域归属，可能是打包缺失或类加载失败", FoliaExecutor.adapterError())
         return adapter.isOwnedByCurrentRegion(entity)
     }
 }

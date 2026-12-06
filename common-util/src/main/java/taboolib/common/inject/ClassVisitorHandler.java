@@ -68,16 +68,7 @@ public class ClassVisitorHandler {
                 // 第二阶段：并行检查注解和平台条件（会触发反序列化，但只针对候选类）
                 long phase2Start = System.currentTimeMillis();
                 classes = candidates.parallelStream()
-                        .filter(entry -> {
-                            String key = entry.getKey();
-                            ReflexClass value = entry.getValue();
-                            // 排除属于 TabooLib 但没有 Inject 注解的类
-                            if (isTabooLibClass(key) && !value.getStructure().isAnnotationPresent(Inject.class)) {
-                                return false;
-                            }
-                            // 检测有效平台 & 条件注解
-                            return checkPlatform(value) && checkRequires(value);
-                        })
+                        .filter(entry -> isInjectableCandidate(entry.getKey(), entry.getValue()))
                         .map(Map.Entry::getValue)
                         .collect(Collectors.toCollection(LinkedHashSet::new));
                 long phase2Time = System.currentTimeMillis() - phase2Start;
@@ -86,6 +77,26 @@ public class ClassVisitorHandler {
             PrimitiveIO.debug("ClassVisitor 总用时 {0} 毫秒。", time);
         }
         return classes;
+    }
+
+    /**
+     * 检查候选类是否可以进入访问者链。
+     *
+     * 类结构反序列化可能因运行期依赖未就位而失败；失败只淘汰当前类，
+     * 不能让 parallelStream 把异常抛成整轮扫描失败。
+     */
+    private static boolean isInjectableCandidate(String key, ReflexClass value) {
+        try {
+            // 排除属于 TabooLib 但没有 Inject 注解的类
+            if (isTabooLibClass(key) && !value.getStructure().isAnnotationPresent(Inject.class)) {
+                return false;
+            }
+            // 检测有效平台 & 条件注解
+            return checkPlatform(value) && checkRequires(value);
+        } catch (Throwable ex) {
+            new RuntimeException("类结构读取失败，已跳过: " + key, ex).printStackTrace();
+            return false;
+        }
     }
 
     /**
@@ -322,7 +333,7 @@ public class ClassVisitorHandler {
             }
             visitor.visitEnd(clazz);
         } catch (Throwable ex) {
-            ex.printStackTrace();
+            new RuntimeException("类访问失败，已跳过: " + clazz.getName() + " / " + visitor.getClass().getName() + " (" + lifeCycle + ")", ex).printStackTrace();
         }
     }
 

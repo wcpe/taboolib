@@ -123,11 +123,14 @@ object PlatformFactory {
             AwakeClass(reader.readString(), reader.readBoolean(), reader.readList { reader.readString() })
         }
 
-        // 缓存回放必须先完整解析引用的类和实例，再写入全局注册表；
-        // 否则坏记录在中途触发回退扫描时，已注册的访问器会被重复注册。
+        // 先解析依赖清单并完成依赖注入，保持缓存回放与非缓存路径的初始化顺序一致。
         val envClasses = envNames.map { name ->
             requireNotNull(runningClassMap[name]) { "平台缓存引用的类不存在: $name" }
         }
+        envClasses.forEach { RuntimeEnv.ENV.inject(it) }
+
+        // 缓存回放必须在写入全局注册表前完整解析引用的主类、唤醒类和实例；
+        // 否则坏记录在中途触发回退扫描时，已注册的访问器会被重复注册。
         val mainInstance = mainName?.let { name ->
             val main = requireNotNull(runningClassMap[name]) { "平台缓存引用的主类不存在: $name" }
             requireNotNull(main.getInstance() ?: main.newInstance()) { "平台缓存引用的主类无法实例化: $name" } as Plugin
@@ -140,9 +143,6 @@ object PlatformFactory {
             }
             CachedAwakeInstance(awake, instance)
         }
-
-        // 依赖注入
-        envClasses.forEach { RuntimeEnv.ENV.inject(it) }
 
         // 代理主类
         if (mainInstance != null) {

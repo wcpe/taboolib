@@ -13,6 +13,7 @@ import taboolib.common.platform.SkipTo;
 import taboolib.common.platform.DelayTo;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 /**
@@ -27,6 +28,7 @@ public class ClassVisitorHandler {
 
     private static final NavigableMap<Byte, VisitorGroup> propertyMap = Collections.synchronizedNavigableMap(new TreeMap<>());
     private static final Map<LifeCycle, Set<ReflexClass>> delayedClasses = Collections.synchronizedMap(new HashMap<>());
+    private static final AtomicInteger failedCandidateCount = new AtomicInteger();
     private static Set<ReflexClass> classes = null;
 
     /**
@@ -80,6 +82,13 @@ public class ClassVisitorHandler {
     }
 
     /**
+     * 获取候选类读取失败数量。
+     */
+    public static int getFailedCandidateCount() {
+        return failedCandidateCount.get();
+    }
+
+    /**
      * 读取并检查候选类是否可以进入访问者链。
      *
      * 缓存命中时具体类记录会延迟到 getValue 才反序列化，因此取值也必须和结构检查
@@ -97,6 +106,7 @@ public class ClassVisitorHandler {
             // 检测有效平台 & 条件注解
             return checkPlatform(value) && checkRequires(value) ? value : null;
         } catch (Throwable ex) {
+            failedCandidateCount.incrementAndGet();
             new RuntimeException("类结构读取失败，已跳过: " + key, ex).printStackTrace();
             return null;
         }

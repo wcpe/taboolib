@@ -18,6 +18,7 @@ class ClassVisitorCandidateTest {
     @Test
     @DisplayName("单条缓存记录读取失败时不影响其他候选类")
     fun badLazyRecordDoesNotBlockOtherCandidates() {
+        val failuresBefore = ClassVisitorHandler.getFailedCandidateCount()
         val bad = lazyEntry("example.Bad") {
             throw IllegalStateException("缓存记录损坏")
         }
@@ -30,6 +31,7 @@ class ClassVisitorCandidateTest {
             .collect(Collectors.toCollection(::LinkedHashSet))
 
         assertEquals(setOf(goodValue), result)
+        assertEquals(failuresBefore + 1, ClassVisitorHandler.getFailedCandidateCount())
     }
 
     private fun lazyEntry(entryKey: String, lazyValue: () -> ReflexClass): MutableMap.MutableEntry<String, ReflexClass> {

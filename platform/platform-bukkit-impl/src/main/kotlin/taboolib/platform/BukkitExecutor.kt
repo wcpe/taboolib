@@ -88,11 +88,11 @@ class BukkitExecutor : PlatformExecutor {
         private var cancelled = false
 
         fun execute() {
+            synchronized(this) {
+                if (cancelled) return
+            }
             if (runnable.now) {
                 // now 语义：在调用线程内联执行，句柄不可取消
-                synchronized(this) {
-                    if (cancelled) return
-                }
                 runnable.executor(BukkitPlatformTask { })
                 return
             }

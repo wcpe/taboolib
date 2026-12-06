@@ -68,8 +68,8 @@ public class ClassVisitorHandler {
                 // 第二阶段：并行检查注解和平台条件（会触发反序列化，但只针对候选类）
                 long phase2Start = System.currentTimeMillis();
                 classes = candidates.parallelStream()
-                        .filter(entry -> isInjectableCandidate(entry.getKey(), entry.getValue()))
-                        .map(Map.Entry::getValue)
+                        .map(ClassVisitorHandler::readInjectableCandidate)
+                        .filter(Objects::nonNull)
                         .collect(Collectors.toCollection(LinkedHashSet::new));
                 long phase2Time = System.currentTimeMillis() - phase2Start;
                 PrimitiveIO.debug("ClassVisitor 第二阶段过滤: {0} -> {1} 个有效类，用时 {2} 毫秒。", candidates.size(), classes.size(), phase2Time);
@@ -80,22 +80,25 @@ public class ClassVisitorHandler {
     }
 
     /**
-     * 检查候选类是否可以进入访问者链。
+     * 读取并检查候选类是否可以进入访问者链。
      *
-     * 类结构反序列化可能因运行期依赖未就位而失败；失败只淘汰当前类，
-     * 不能让 parallelStream 把异常抛成整轮扫描失败。
+     * 缓存命中时具体类记录会延迟到 getValue 才反序列化，因此取值也必须和结构检查
+     * 处于同一个逐类异常边界内；失败只淘汰当前类，不能让 parallelStream 把异常抛成整轮扫描失败。
      */
-    private static boolean isInjectableCandidate(String key, ReflexClass value) {
+    @Nullable
+    static ReflexClass readInjectableCandidate(Map.Entry<String, ReflexClass> entry) {
+        String key = entry.getKey();
         try {
+            ReflexClass value = entry.getValue();
             // 排除属于 TabooLib 但没有 Inject 注解的类
             if (isTabooLibClass(key) && !value.getStructure().isAnnotationPresent(Inject.class)) {
-                return false;
+                return null;
             }
             // 检测有效平台 & 条件注解
-            return checkPlatform(value) && checkRequires(value);
+            return checkPlatform(value) && checkRequires(value) ? value : null;
         } catch (Throwable ex) {
             new RuntimeException("类结构读取失败，已跳过: " + key, ex).printStackTrace();
-            return false;
+            return null;
         }
     }
 

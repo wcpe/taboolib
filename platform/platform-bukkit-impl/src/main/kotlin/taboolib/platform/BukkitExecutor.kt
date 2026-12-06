@@ -110,7 +110,11 @@ class BukkitExecutor : PlatformExecutor {
          * 避免了「任务先于句柄发布执行」时周期任务首轮无法自取消的竞态。
          */
         private inline fun scheduleWith(schedule: (Long, Long, Runnable) -> PlatformScheduler.Task) {
-            val handle = schedule(runnable.delay, runnable.period, Runnable {
+            // 旧入口的历史语义：负延时按 0 tick、负周期按单次执行；
+            // PlatformScheduler 新契约拒绝负数，兼容层必须先归一化。
+            val delay = runnable.delay.coerceAtLeast(0)
+            val period = runnable.period.coerceAtLeast(0)
+            val handle = schedule(delay, period, Runnable {
                 runnable.executor(BukkitPlatformTask { this@PendingTask.cancel() })
             })
             var cancelNow = false

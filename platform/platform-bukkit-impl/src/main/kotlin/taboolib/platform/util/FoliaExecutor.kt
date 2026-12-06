@@ -15,7 +15,6 @@ import taboolib.platform.asSchedulerTarget
 import taboolib.platform.schedulerBackend
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.atomic.AtomicReference
 
 // ============================================
 // isOwnedByCurrentRegion —— 经 FoliaAdapter 直调
@@ -23,18 +22,19 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 区域归属判断统一走 [FoliaExecutor] 持有的直调适配器，编译期类型安全，无反射。
- * 非 Folia 环境在外层已按 [Folia.isFolia] 短路返回 true，不会触及适配器；
- * 适配器未就绪（非 Folia 误用）时按 true 降级，保持与原实现一致的宽容行为。
+ * 非 Folia 环境在外层已按 [Folia.isFolia] 短路返回 true，不会触及适配器。
+ * 真 Folia 环境下适配器缺失说明打包或类加载链已损坏；此时必须失败留声，
+ * 不能误判为「当前线程拥有区域」而在错误线程直接执行。
  */
 private object RegionOwnership {
 
     fun isOwnedByCurrentRegion(location: Location): Boolean {
-        val adapter = FoliaExecutor.adapter() ?: return true
+        val adapter = FoliaExecutor.adapter() ?: error("Folia 适配器未就绪：无法判断区域归属，可能是打包缺失或类加载失败")
         return adapter.isOwnedByCurrentRegion(location)
     }
 
     fun isOwnedByCurrentRegion(entity: Entity): Boolean {
-        val adapter = FoliaExecutor.adapter() ?: return true
+        val adapter = FoliaExecutor.adapter() ?: error("Folia 适配器未就绪：无法判断区域归属，可能是打包缺失或类加载失败")
         return adapter.isOwnedByCurrentRegion(entity)
     }
 }
@@ -125,14 +125,8 @@ fun Location.submit(
         return task
     }
 
-    // 延迟或定时执行；用户回调收到的句柄取消的就是本次调度本身（与原实现一致）。
-    // handle 由调用线程写入、区域/实体调度线程读取，必须经 AtomicReference 保证跨线程
-    // 可见性（任务在 schedule 返回后才触发，回调内读取时引用必然已发布）。
-    val self = AtomicReference<PlatformScheduler.Task?>()
-    val handle = schedulerBackend.region(toCommonLocation()).schedule(delay, period, Runnable {
-        executor(BukkitExecutor.BukkitPlatformTask { self.get()?.cancel() ?: Unit })
-    })
-    self.set(handle)
+    // 延迟或定时执行；用户回调收到的句柄取消的就是本次调度本身（与原实现一致）
+    val handle = scheduleWithSelfCancel(schedulerBackend.region(toCommonLocation()), delay, period, executor)
     return BukkitExecutor.BukkitPlatformTask { handle.cancel() }
 }
 
@@ -225,11 +219,7 @@ fun Entity.submit(
     }
 
     // 延迟或定时执行；用户回调收到的句柄取消的就是本次调度本身（与原实现一致）
-    val self = AtomicReference<PlatformScheduler.Task?>()
-    val handle = schedulerBackend.entity(asSchedulerTarget()).schedule(delay, period, Runnable {
-        executor(BukkitExecutor.BukkitPlatformTask { self.get()?.cancel() ?: Unit })
-    })
-    self.set(handle)
+    val handle = scheduleWithSelfCancel(schedulerBackend.entity(asSchedulerTarget()), delay, period, executor)
     return BukkitExecutor.BukkitPlatformTask { handle.cancel() }
 }
 
@@ -388,6 +378,58 @@ fun World.submit(
 
 private fun <T> callDirect(executor: () -> T): T {
     return executor()
+}
+
+/**
+ * 以旧入口语义提交任务并提供一个可在回调内安全自取消的句柄。
+ *
+ * 负数在这里归一化：负延时按 0 tick、负周期按单次执行（与原 Folia 分支一致）；
+ * 回调可能早于 schedule 返回在别的线程触发，因此不能依赖「先拿到返回值再写引用」
+ * 的竞态假设，统一经 [SelfCancellingTask] 在 attach 后补取消。
+ */
+private fun scheduleWithSelfCancel(
+    scope: PlatformScheduler.Scope,
+    delay: Long,
+    period: Long,
+    executor: PlatformExecutor.PlatformTask.() -> Unit,
+): PlatformScheduler.Task {
+    val self = SelfCancellingTask()
+    val handle = scope.schedule(delay.coerceAtLeast(0), period.coerceAtLeast(0), Runnable {
+        executor(BukkitExecutor.BukkitPlatformTask { self.cancel() })
+    })
+    self.attach(handle)
+    return handle
+}
+
+private class SelfCancellingTask : PlatformScheduler.Task {
+
+    private val lock = Any()
+    private var delegate: PlatformScheduler.Task? = null
+    private var cancelled = false
+
+    fun attach(task: PlatformScheduler.Task) {
+        var cancelNow = false
+        synchronized(lock) {
+            if (cancelled) {
+                cancelNow = true
+            } else {
+                delegate = task
+            }
+        }
+        if (cancelNow) {
+            task.cancel()
+        }
+    }
+
+    override fun cancel() {
+        val task: PlatformScheduler.Task?
+        synchronized(lock) {
+            if (cancelled) return
+            cancelled = true
+            task = delegate
+        }
+        task?.cancel()
+    }
 }
 
 private fun Location.isOwnedByCurrentRegion(): Boolean {

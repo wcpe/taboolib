@@ -53,7 +53,8 @@ class TestFoliaDirectDispatch : Test() {
             val world = Bukkit.getWorlds().firstOrNull() ?: error("无已加载世界")
             val loc = world.spawnLocation
             // 只是验证调用链可用，不断言具体布尔值（取决于调用线程）
-            FoliaExecutor.adapter()!!.isOwnedByCurrentRegion(loc)
+            val adapter = requireNotNull(FoliaExecutor.adapter()) { "Folia 适配器未就绪" }
+            adapter.isOwnedByCurrentRegion(loc)
         }
 
         // 4. 区域调度端到端 —— 经 RegionScheduler 提交一个任务到主世界出生点所属区域，

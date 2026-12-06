@@ -15,8 +15,6 @@ dependencies {
 
     // folia 源码集只需要 folia-api 与主源集里的 SPI 接口类型，故意不引入 ptms core
     "foliaCompileOnly"("io.paper:folia-api:1.20.4")
-    "foliaCompileOnly"(project(":common"))
-    "foliaCompileOnly"(project(":common-platform-api"))
     // folia-api 的 Bukkit/Entity 继承 adventure 类型，编译时需要传递依赖
     "foliaCompileOnly"("net.kyori:adventure-api:4.14.0")
     "foliaCompileOnly"("net.kyori:adventure-key:4.14.0")

@@ -398,7 +398,7 @@ private fun scheduleWithSelfCancel(
         executor(BukkitExecutor.BukkitPlatformTask { self.cancel() })
     })
     self.attach(handle)
-    return handle
+    return self
 }
 
 private class SelfCancellingTask : PlatformScheduler.Task {

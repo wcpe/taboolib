@@ -36,10 +36,15 @@ public class FoliaExecutor {
 
     static {
         try {
-            ADAPTER = loadAdapter();
-            ASYNC_SCHEDULER = ADAPTER.asyncScheduler();
-            REGION_SCHEDULER = ADAPTER.regionScheduler();
-            GLOBAL_REGION_SCHEDULER = ADAPTER.globalRegionScheduler();
+            FoliaAdapter adapter = loadAdapter();
+            AsyncScheduler asyncScheduler = adapter.asyncScheduler();
+            RegionScheduler regionScheduler = adapter.regionScheduler();
+            GlobalRegionScheduler globalRegionScheduler = adapter.globalRegionScheduler();
+            ASYNC_SCHEDULER = asyncScheduler;
+            REGION_SCHEDULER = regionScheduler;
+            GLOBAL_REGION_SCHEDULER = globalRegionScheduler;
+            // 全部调度器获取成功后才发布适配器，避免半初始化状态被误判为可用。
+            ADAPTER = adapter;
         } catch (Throwable ex) {
             ADAPTER_ERROR = ex;
         }

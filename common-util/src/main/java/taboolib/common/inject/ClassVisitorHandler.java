@@ -13,6 +13,7 @@ import taboolib.common.platform.SkipTo;
 import taboolib.common.platform.DelayTo;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 /**
@@ -27,6 +28,7 @@ public class ClassVisitorHandler {
 
     private static final NavigableMap<Byte, VisitorGroup> propertyMap = Collections.synchronizedNavigableMap(new TreeMap<>());
     private static final Map<LifeCycle, Set<ReflexClass>> delayedClasses = Collections.synchronizedMap(new HashMap<>());
+    private static final AtomicInteger failedCandidateCount = new AtomicInteger();
     private static Set<ReflexClass> classes = null;
 
     /**
@@ -68,17 +70,8 @@ public class ClassVisitorHandler {
                 // 第二阶段：并行检查注解和平台条件（会触发反序列化，但只针对候选类）
                 long phase2Start = System.currentTimeMillis();
                 classes = candidates.parallelStream()
-                        .filter(entry -> {
-                            String key = entry.getKey();
-                            ReflexClass value = entry.getValue();
-                            // 排除属于 TabooLib 但没有 Inject 注解的类
-                            if (isTabooLibClass(key) && !value.getStructure().isAnnotationPresent(Inject.class)) {
-                                return false;
-                            }
-                            // 检测有效平台 & 条件注解
-                            return checkPlatform(value) && checkRequires(value);
-                        })
-                        .map(Map.Entry::getValue)
+                        .map(ClassVisitorHandler::readInjectableCandidate)
+                        .filter(Objects::nonNull)
                         .collect(Collectors.toCollection(LinkedHashSet::new));
                 long phase2Time = System.currentTimeMillis() - phase2Start;
                 PrimitiveIO.debug("ClassVisitor 第二阶段过滤: {0} -> {1} 个有效类，用时 {2} 毫秒。", candidates.size(), classes.size(), phase2Time);
@@ -86,6 +79,37 @@ public class ClassVisitorHandler {
             PrimitiveIO.debug("ClassVisitor 总用时 {0} 毫秒。", time);
         }
         return classes;
+    }
+
+    /**
+     * 获取候选类读取失败数量。
+     */
+    public static int getFailedCandidateCount() {
+        return failedCandidateCount.get();
+    }
+
+    /**
+     * 读取并检查候选类是否可以进入访问者链。
+     *
+     * 缓存命中时具体类记录会延迟到 getValue 才反序列化，因此取值也必须和结构检查
+     * 处于同一个逐类异常边界内；失败只淘汰当前类，不能让 parallelStream 把异常抛成整轮扫描失败。
+     */
+    @Nullable
+    static ReflexClass readInjectableCandidate(Map.Entry<String, ReflexClass> entry) {
+        String key = entry.getKey();
+        try {
+            ReflexClass value = entry.getValue();
+            // 排除属于 TabooLib 但没有 Inject 注解的类
+            if (isTabooLibClass(key) && !value.getStructure().isAnnotationPresent(Inject.class)) {
+                return null;
+            }
+            // 检测有效平台 & 条件注解
+            return checkPlatform(value) && checkRequires(value) ? value : null;
+        } catch (Throwable ex) {
+            failedCandidateCount.incrementAndGet();
+            new RuntimeException("类结构读取失败，已跳过: " + key, ex).printStackTrace();
+            return null;
+        }
     }
 
     /**
@@ -303,16 +327,16 @@ public class ClassVisitorHandler {
      * 对单个类执行单个 visitor
      */
     private static void injectSingleVisitor(ReflexClass clazz, ClassVisitor visitor, LifeCycle lifeCycle) {
-        // 跳过注入
-        if (clazz.getStructure().isAnnotationPresent(Ghost.class)) {
-            return;
-        }
-        // 检查 SkipTo
-        if (clazz.getStructure().isAnnotationPresent(SkipTo.class)) {
-            int skip = clazz.getStructure().getAnnotation(SkipTo.class).getEnum("value", LifeCycle.CONST).ordinal();
-            if (skip > lifeCycle.ordinal()) return;
-        }
         try {
+            // 跳过注入
+            if (clazz.getStructure().isAnnotationPresent(Ghost.class)) {
+                return;
+            }
+            // 检查 SkipTo
+            if (clazz.getStructure().isAnnotationPresent(SkipTo.class)) {
+                int skip = clazz.getStructure().getAnnotation(SkipTo.class).getEnum("value", LifeCycle.CONST).ordinal();
+                if (skip > lifeCycle.ordinal()) return;
+            }
             visitor.visitStart(clazz);
             for (ClassField field : clazz.getStructure().getFields()) {
                 visitor.visit(field, clazz);
@@ -322,7 +346,7 @@ public class ClassVisitorHandler {
             }
             visitor.visitEnd(clazz);
         } catch (Throwable ex) {
-            ex.printStackTrace();
+            new RuntimeException("类访问失败，已跳过: " + clazz.getName() + " / " + visitor.getClass().getName() + " (" + lifeCycle + ")", ex).printStackTrace();
         }
     }
 

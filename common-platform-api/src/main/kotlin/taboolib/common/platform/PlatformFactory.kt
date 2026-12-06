@@ -113,33 +113,53 @@ object PlatformFactory {
         serviceMap[T::class.java.name] = instance
     }
 
+    private data class CachedAwakeInstance(val meta: AwakeClass, val instance: Any)
+
     private fun injectByCache(bytes: ByteArray, time: Long) {
         val reader = BinaryReader(bytes)
-        // 依赖注入
-        reader.readList { reader.readString() }.forEach { RuntimeEnv.ENV.inject(runningClassMap[it]!!) }
+        val envNames = reader.readList { reader.readString() }
+        val mainName = reader.readNullableString()
+        val awakeClasses = reader.readList {
+            AwakeClass(reader.readString(), reader.readBoolean(), reader.readList { reader.readString() })
+        }
+
+        // 先解析依赖清单并完成依赖注入，保持缓存回放与非缓存路径的初始化顺序一致。
+        val envClasses = envNames.map { name ->
+            requireNotNull(runningClassMap[name]) { "平台缓存引用的类不存在: $name" }
+        }
+        envClasses.forEach { RuntimeEnv.ENV.inject(it) }
+
+        // 缓存回放必须在写入全局注册表前完整解析引用的主类、唤醒类和实例；
+        // 否则坏记录在中途触发回退扫描时，已注册的访问器会被重复注册。
+        val mainInstance = mainName?.let { name ->
+            val main = requireNotNull(runningClassMap[name]) { "平台缓存引用的主类不存在: $name" }
+            requireNotNull(main.getInstance() ?: main.newInstance()) { "平台缓存引用的主类无法实例化: $name" } as Plugin
+        }
+        val awakeInstances = awakeClasses.map { awake ->
+            val cls = requireNotNull(runningClassMap[awake.name]) { "平台缓存引用的唤醒类不存在: ${awake.name}" }
+            val instance = requireNotNull(cls.getInstance() ?: cls.newInstance()) { "平台缓存引用的唤醒类无法实例化: ${awake.name}" }
+            if (awake.isClassVisitor && instance !is ClassVisitor) {
+                error("平台缓存引用的访问器类型不正确: ${awake.name}")
+            }
+            CachedAwakeInstance(awake, instance)
+        }
 
         // 代理主类
-        val mainName = reader.readNullableString()
-        if (mainName != null) {
-            val main = runningClassMap[mainName]!!
-            Plugin.setInstance((main.getInstance() ?: main.newInstance()) as Plugin)
+        if (mainInstance != null) {
+            Plugin.setInstance(mainInstance)
         }
 
         // 自唤醒
-        reader.readList {
-            AwakeClass(reader.readString(), reader.readBoolean(), reader.readList { reader.readString() })
-        }.forEach {
-            val cls = runningClassMap[it.name]!!
-            val instance = cls.getInstance() ?: cls.newInstance()
+        awakeInstances.forEach {
             // 是依赖注入接口
-            if (it.isClassVisitor) {
-                ClassVisitorHandler.register(instance as ClassVisitor)
+            if (it.meta.isClassVisitor) {
+                ClassVisitorHandler.register(it.instance as ClassVisitor)
             }
             // 是平台服务
-            it.platformService.forEach { name ->
-                serviceMap[name] = instance!!
+            it.meta.platformService.forEach { name ->
+                serviceMap[name] = it.instance
             }
-            awokenMap[it.name] = instance!!
+            awokenMap[it.meta.name] = it.instance
         }
 
         // 调试信息
@@ -211,8 +231,13 @@ object PlatformFactory {
         writer.writeNullableString(main)
         writer.writeList(awakeClassList)
 
-        // 保存缓存
-        BinaryCache.save(injectCacheName, BinaryCache.primarySrcVersion, writer.toByteArray())
+        // 保存缓存；候选扫描有失败时本次清单不完整，写入缓存会让修复后的类在下一次启动仍缺失
+        val failedCandidates = ClassVisitorHandler.getFailedCandidateCount()
+        if (failedCandidates == 0) {
+            BinaryCache.save(injectCacheName, BinaryCache.primarySrcVersion, writer.toByteArray())
+        } else {
+            PrimitiveIO.warning("检测到 {0} 个候选类读取失败，本次不写入跨平台注入缓存。", failedCandidates)
+        }
 
         // 调试信息
         if (PrimitiveSettings.IS_DEBUG_MODE) {

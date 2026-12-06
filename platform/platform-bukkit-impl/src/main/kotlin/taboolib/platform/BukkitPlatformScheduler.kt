@@ -18,8 +18,17 @@ import taboolib.common.util.Location
 @Awake
 @Inject
 @PlatformSide(Platform.BUKKIT)
-class BukkitPlatformScheduler : PlatformScheduler by
-    (if (Folia.isFolia) FoliaSchedulerBackend() else BukkitSchedulerBackend())
+class BukkitPlatformScheduler : PlatformScheduler by schedulerBackend
+
+/**
+ * 全局唯一的调度后端实例。
+ *
+ * 所有调度通路（[BukkitPlatformScheduler] 服务、[BukkitExecutor] 兼容层、
+ * util/FoliaExecutor.kt 的位置/实体扩展）共享同一实例，保证 Folia 的调度
+ * 语义（tick 换算、延时下限、退休契约）只有一份实现。
+ */
+internal val schedulerBackend: PlatformScheduler =
+    if (Folia.isFolia) FoliaSchedulerBackend() else BukkitSchedulerBackend()
 
 /** 把现有实体绑定到调度作用域，不读取实体的位置，也不查找实体。 */
 fun Entity.asSchedulerTarget(): EntityTarget = BukkitEntityTarget(this)

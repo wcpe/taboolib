@@ -13,8 +13,9 @@ import java.util.concurrent.TimeUnit.MILLISECONDS
 /**
  * 只在 Folia 上装配，调度和取消均使用公开 API。
  *
- * 调度器实例统一取自 [FoliaExecutor]：主源集按旧 Bukkit 接口解析 Server，无法直接调用
- * getGlobalRegionScheduler 之类的方法，而 [FoliaExecutor] 已在静态初始化时用反射取好。
+ * 调度器实例统一取自 [FoliaExecutor]：主源集因 org.bukkit.Bukkit 被 ptms core 旧版遮蔽
+ * 而无法直接调用 getGlobalRegionScheduler 之类的方法，[FoliaExecutor] 已在静态初始化时
+ * 经独立 folia 源码集的直调实现取好（编译期类型安全，热路径无反射）。
  */
 internal class FoliaSchedulerBackend : PlatformScheduler {
 

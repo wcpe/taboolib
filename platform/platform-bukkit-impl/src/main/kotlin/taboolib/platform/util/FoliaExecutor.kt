@@ -1,21 +1,45 @@
 package taboolib.platform.util
 
-import io.papermc.paper.threadedregions.scheduler.ScheduledTask
-import org.bukkit.Bukkit
 import org.bukkit.Chunk
 import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.entity.Entity
-import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import taboolib.common.platform.function.submit as submitPlatform
 import taboolib.common.platform.service.PlatformExecutor
+import taboolib.common.platform.service.PlatformScheduler
 import taboolib.platform.BukkitExecutor
-import taboolib.platform.BukkitPlugin
 import taboolib.platform.Folia
 import taboolib.platform.FoliaExecutor
+import taboolib.platform.asSchedulerTarget
+import taboolib.platform.schedulerBackend
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
+
+// ============================================
+// isOwnedByCurrentRegion —— 经 FoliaAdapter 直调
+// ============================================
+
+/**
+ * 区域归属判断统一走 [FoliaExecutor] 持有的直调适配器，编译期类型安全，无反射。
+ * 非 Folia 环境在外层已按 [Folia.isFolia] 短路返回 true，不会触及适配器。
+ * 真 Folia 环境下适配器缺失说明打包或类加载链已损坏；此时必须失败留声，
+ * 不能误判为「当前线程拥有区域」而在错误线程直接执行。
+ */
+private object RegionOwnership {
+
+    fun isOwnedByCurrentRegion(location: Location): Boolean {
+        val adapter = FoliaExecutor.adapter()
+            ?: throw IllegalStateException("Folia 适配器未就绪：无法判断区域归属，可能是打包缺失或类加载失败", FoliaExecutor.adapterError())
+        return adapter.isOwnedByCurrentRegion(location)
+    }
+
+    fun isOwnedByCurrentRegion(entity: Entity): Boolean {
+        val adapter = FoliaExecutor.adapter()
+            ?: throw IllegalStateException("Folia 适配器未就绪：无法判断区域归属，可能是打包缺失或类加载失败", FoliaExecutor.adapterError())
+        return adapter.isOwnedByCurrentRegion(entity)
+    }
+}
 
 // ============================================
 // Location 扩展函数
@@ -29,9 +53,9 @@ fun <T> Location.callRegion(executor: () -> T): T {
         return callDirect(executor)
     }
     val future = CompletableFuture<T>()
-    FoliaExecutor.REGION_SCHEDULER.run(BukkitPlugin.getInstance(), this) {
+    schedulerBackend.region(toCommonLocation()).schedule(0, 0, Runnable {
         future.completeWith(executor)
-    }
+    })
     return future.awaitResult()
 }
 
@@ -53,12 +77,9 @@ fun Location.runTask(executor: Runnable, useScheduler: Boolean = true): Platform
         }
     }
 
-    // Folia 环境下，使用 RegionScheduler
-    val scheduledTask = FoliaExecutor.REGION_SCHEDULER.run(BukkitPlugin.getInstance(), this) {
-        executor.run()
-    }
-
-    return BukkitExecutor.BukkitPlatformTask { scheduledTask.cancel() }
+    // Folia 环境下，通过区域调度后端在指定位置执行
+    val task = schedulerBackend.region(toCommonLocation()).schedule(0, 0, Runnable { executor.run() })
+    return BukkitExecutor.BukkitPlatformTask { task.cancel() }
 }
 
 /**
@@ -80,7 +101,7 @@ fun Location.submit(
     useScheduler: Boolean = true,
     executor: PlatformExecutor.PlatformTask.() -> Unit,
 ): PlatformExecutor.PlatformTask {
-    // 如果是异步执行、或不是 Folia 环境
+    // 如果不是 Folia 环境
     if (!Folia.isFolia) {
         return if (useScheduler || async) {
             submitPlatform(now, async, delay, period, executor)
@@ -98,39 +119,17 @@ fun Location.submit(
         return submitPlatform(now, async, delay, period, executor)
     }
 
-    // Folia 环境下，使用 RegionScheduler 在指定位置执行
-    var scheduledTask: ScheduledTask? = null
-
+    // Folia 环境下，通过区域调度后端在指定位置执行
     if (now) {
         // 立即执行
-        val task = BukkitExecutor.BukkitPlatformTask { scheduledTask?.cancel() }
+        val task = BukkitExecutor.BukkitPlatformTask { }
         executor(task)
         return task
     }
 
-    // 延迟或定时执行
-    scheduledTask = if (period < 1) {
-        // 单次执行
-        if (delay < 1) {
-            FoliaExecutor.REGION_SCHEDULER.run(BukkitPlugin.getInstance(), this) { task ->
-                val platformTask = BukkitExecutor.BukkitPlatformTask { task.cancel() }
-                executor(platformTask)
-            }
-        } else {
-            FoliaExecutor.REGION_SCHEDULER.runDelayed(BukkitPlugin.getInstance(), this, { task ->
-                val platformTask = BukkitExecutor.BukkitPlatformTask { task.cancel() }
-                executor(platformTask)
-            }, delay.coerceAtLeast(1))
-        }
-    } else {
-        // 重复执行
-        FoliaExecutor.REGION_SCHEDULER.runAtFixedRate(BukkitPlugin.getInstance(), this, { task ->
-            val platformTask = BukkitExecutor.BukkitPlatformTask { task.cancel() }
-            executor(platformTask)
-        }, delay.coerceAtLeast(1), period)
-    }
-
-    return BukkitExecutor.BukkitPlatformTask { scheduledTask.cancel() }
+    // 延迟或定时执行；用户回调收到的句柄取消的就是本次调度本身（与原实现一致）
+    val handle = scheduleWithSelfCancel(schedulerBackend.region(toCommonLocation()), delay, period, executor)
+    return BukkitExecutor.BukkitPlatformTask { handle.cancel() }
 }
 
 // ============================================
@@ -145,14 +144,11 @@ fun <T> Entity.callRegion(executor: () -> T): T {
         return callDirect(executor)
     }
     val future = CompletableFuture<T>()
-    val scheduledTask = FoliaExecutor.getEntityScheduler(this).run(BukkitPlugin.getInstance(), {
-        future.completeWith(executor)
-    }, {
+    schedulerBackend.entity(asSchedulerTarget(), {
         future.completeExceptionally(IllegalStateException("Entity scheduler retired."))
+    }).schedule(0, 0, Runnable {
+        future.completeWith(executor)
     })
-    if (scheduledTask == null && !future.isDone) {
-        future.completeExceptionally(IllegalStateException("Entity scheduler rejected task."))
-    }
     return future.awaitResult()
 }
 
@@ -174,13 +170,9 @@ fun Entity.runTask(executor: Runnable, useScheduler: Boolean = true): PlatformEx
         }
     }
 
-    // Folia 环境下，使用 Entity Scheduler
-    val entityScheduler = FoliaExecutor.getEntityScheduler(this)
-    val scheduledTask = entityScheduler.run(BukkitPlugin.getInstance(), {
-        executor.run()
-    }, null)
-
-    return BukkitExecutor.BukkitPlatformTask { scheduledTask?.cancel() }
+    // Folia 环境下，通过实体调度后端执行
+    val task = schedulerBackend.entity(asSchedulerTarget()).schedule(0, 0, Runnable { executor.run() })
+    return BukkitExecutor.BukkitPlatformTask { task.cancel() }
 }
 
 /**
@@ -202,7 +194,7 @@ fun Entity.submit(
     useScheduler: Boolean = true,
     executor: PlatformExecutor.PlatformTask.() -> Unit,
 ): PlatformExecutor.PlatformTask {
-    // 如果是异步执行、或不是 Folia 环境
+    // 如果不是 Folia 环境
     if (!Folia.isFolia) {
         return if (useScheduler || async) {
             submitPlatform(now, async, delay, period, executor)
@@ -220,42 +212,17 @@ fun Entity.submit(
         return submitPlatform(now, async, delay, period, executor)
     }
 
-    // Folia 环境下，使用 Entity Scheduler
-    var scheduledTask: ScheduledTask? = null
-
+    // Folia 环境下，通过实体调度后端执行
     if (now) {
         // 立即执行
-        val task = BukkitExecutor.BukkitPlatformTask { scheduledTask?.cancel() }
+        val task = BukkitExecutor.BukkitPlatformTask { }
         executor(task)
         return task
     }
 
-    // 获取 Entity Scheduler
-    val entityScheduler = FoliaExecutor.getEntityScheduler(this)
-
-    // 延迟或定时执行
-    scheduledTask = if (period < 1) {
-        // 单次执行
-        if (delay < 1) {
-            entityScheduler.run(BukkitPlugin.getInstance(), { task ->
-                val platformTask = BukkitExecutor.BukkitPlatformTask { task.cancel() }
-                executor(platformTask)
-            }, null)
-        } else {
-            entityScheduler.runDelayed(BukkitPlugin.getInstance(), { task ->
-                val platformTask = BukkitExecutor.BukkitPlatformTask { task.cancel() }
-                executor(platformTask)
-            }, null, delay.coerceAtLeast(1))
-        }
-    } else {
-        // 重复执行
-        entityScheduler.runAtFixedRate(BukkitPlugin.getInstance(), { task ->
-            val platformTask = BukkitExecutor.BukkitPlatformTask { task.cancel() }
-            executor(platformTask)
-        }, null, delay.coerceAtLeast(1), period)
-    }
-
-    return BukkitExecutor.BukkitPlatformTask { scheduledTask?.cancel() }
+    // 延迟或定时执行；用户回调收到的句柄取消的就是本次调度本身（与原实现一致）
+    val handle = scheduleWithSelfCancel(schedulerBackend.entity(asSchedulerTarget()), delay, period, executor)
+    return BukkitExecutor.BukkitPlatformTask { handle.cancel() }
 }
 
 // ============================================
@@ -407,26 +374,83 @@ fun World.submit(
     return location.submit(now, async, delay, period, useScheduler, executor)
 }
 
+// ============================================
+// 内部工具
+// ============================================
+
 private fun <T> callDirect(executor: () -> T): T {
     return executor()
+}
+
+/**
+ * 以旧入口语义提交任务并提供一个可在回调内安全自取消的句柄。
+ *
+ * 负数在这里归一化：负延时按 0 tick、负周期按单次执行（与原 Folia 分支一致）；
+ * 回调可能早于 schedule 返回在别的线程触发，因此不能依赖「先拿到返回值再写引用」
+ * 的竞态假设，统一经 [SelfCancellingTask] 在 attach 后补取消。
+ */
+private fun scheduleWithSelfCancel(
+    scope: PlatformScheduler.Scope,
+    delay: Long,
+    period: Long,
+    executor: PlatformExecutor.PlatformTask.() -> Unit,
+): PlatformScheduler.Task {
+    val self = SelfCancellingTask()
+    val handle = scope.schedule(delay.coerceAtLeast(0), period.coerceAtLeast(0), Runnable {
+        executor(BukkitExecutor.BukkitPlatformTask { self.cancel() })
+    })
+    self.attach(handle)
+    return self
+}
+
+private class SelfCancellingTask : PlatformScheduler.Task {
+
+    private val lock = Any()
+    private var delegate: PlatformScheduler.Task? = null
+    private var cancelled = false
+
+    fun attach(task: PlatformScheduler.Task) {
+        var cancelNow = false
+        synchronized(lock) {
+            if (cancelled) {
+                cancelNow = true
+            } else {
+                delegate = task
+            }
+        }
+        if (cancelNow) {
+            task.cancel()
+        }
+    }
+
+    override fun cancel() {
+        val task: PlatformScheduler.Task?
+        synchronized(lock) {
+            if (cancelled) return
+            cancelled = true
+            task = delegate
+        }
+        task?.cancel()
+    }
 }
 
 private fun Location.isOwnedByCurrentRegion(): Boolean {
     if (!Folia.isFolia) {
         return true
     }
-    return kotlin.runCatching {
-        Bukkit::class.java.invokeMethod<Boolean>("isOwnedByCurrentRegion", this, isStatic = true, remap = false) ?: true
-    }.getOrDefault(true)
+    return RegionOwnership.isOwnedByCurrentRegion(this)
 }
 
 private fun Entity.isOwnedByCurrentRegion(): Boolean {
     if (!Folia.isFolia) {
         return true
     }
-    return kotlin.runCatching {
-        Bukkit::class.java.invokeMethod<Boolean>("isOwnedByCurrentRegion", this, isStatic = true, remap = false) ?: true
-    }.getOrDefault(true)
+    return RegionOwnership.isOwnedByCurrentRegion(this)
+}
+
+/** 把 Bukkit Location 转成后端调度服务使用的通用 Location（世界名 + 坐标 + 朝向）。 */
+private fun Location.toCommonLocation(): taboolib.common.util.Location {
+    return taboolib.common.util.Location(world?.name, x, y, z, yaw, pitch)
 }
 
 private fun <T> CompletableFuture<T>.completeWith(executor: () -> T) {

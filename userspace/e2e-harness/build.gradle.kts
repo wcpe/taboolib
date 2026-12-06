@@ -13,6 +13,8 @@ dependencies {
     compileOnly(project(":common-util"))
     compileOnly(project(":common-platform-api"))
     compileOnly("ink.ptms.core:v12104:12104:universal")
+    // Folia 调度类型可见性（探针直接引用 threadedregions 调度器接口）
+    compileOnly("io.paper:folia-api:1.20.4")
 }
 
 tasks {

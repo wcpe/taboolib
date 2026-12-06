@@ -25,6 +25,7 @@ object E2ERunner {
     private val clientProbes: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
     private val expectedTestClasses = setOf(
+        "taboolib.e2e.TestFoliaDirectDispatch",
         "taboolib.module.ai.test.TestSimpleAi",
         "taboolib.module.incision.test.TestIncision",
         "taboolib.module.nms.test.TestDataSerializer",

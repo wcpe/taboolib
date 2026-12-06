@@ -49,14 +49,9 @@ private object RegionOwnership {
  * 在指定位置所属的 Folia 区域线程中执行回调并返回结果。
  */
 fun <T> Location.callRegion(executor: () -> T): T {
-    if (isOwnedByCurrentRegion()) {
-        return callDirect(executor)
-    }
-    val future = CompletableFuture<T>()
-    schedulerBackend.region(toCommonLocation()).schedule(0, 0, Runnable {
-        future.completeWith(executor)
-    })
-    return future.awaitResult()
+    // 唯一实现已收敛到 platform-bukkit 发布件 taboolib.platform.callAtLocation：
+    // 归属直调短路、超时诊断、非 Folia 主线程语义均在那里维护，此处仅保留兼容入口。
+    return taboolib.platform.callAtLocation(this, executor)
 }
 
 /**
@@ -140,16 +135,8 @@ fun Location.submit(
  * 在实体所属的 Folia 实体线程中执行回调并返回结果。
  */
 fun <T> Entity.callRegion(executor: () -> T): T {
-    if (isOwnedByCurrentRegion()) {
-        return callDirect(executor)
-    }
-    val future = CompletableFuture<T>()
-    schedulerBackend.entity(asSchedulerTarget(), {
-        future.completeExceptionally(IllegalStateException("Entity scheduler retired."))
-    }).schedule(0, 0, Runnable {
-        future.completeWith(executor)
-    })
-    return future.awaitResult()
+    // 唯一实现已收敛到 platform-bukkit 发布件 taboolib.platform.callAtEntity（见上）。
+    return taboolib.platform.callAtEntity(this, executor)
 }
 
 /**

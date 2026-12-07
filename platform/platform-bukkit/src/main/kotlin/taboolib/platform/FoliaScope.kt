@@ -221,7 +221,12 @@ fun <T> submitGlobal(action: () -> T): CompletableFuture<T> {
     }
     val adapter = foliaAdapterOrThrow()
     adapter.globalRegionScheduler().execute(plugin, Runnable {
-        future.completeWith { withinGlobalScopeMarker(action) }
+        // 标记必须覆盖 complete 本身：whenComplete/thenApply 等同步延续回调就在
+        // 全局线程上就地触发，它们语义上仍处于全局执行上下文——若标记已清，
+        // 回调里的 callGlobal 会把任务投回当前全局调度器并阻塞它直到超时。
+        withinGlobalScopeMarker {
+            future.completeWith(action)
+        }
     })
     return future
 }

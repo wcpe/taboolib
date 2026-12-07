@@ -1,7 +1,7 @@
 package taboolib.module.kether.action.game
 
 import taboolib.common.Inject
-import taboolib.common.util.runSync
+import taboolib.common.platform.function.supplyEntityOwned
 import taboolib.library.kether.ArgTypes
 import taboolib.library.kether.ParsedAction
 import taboolib.module.kether.*
@@ -16,8 +16,11 @@ class ActionPlayer(val name: String, val operator: PlayerOperator, val method: P
     override fun run(frame: ScriptFrame): CompletableFuture<Any?> {
         val viewer = frame.player()
         return if (value != null) {
-            frame.run(value).thenApply {
-                runSync {
+            frame.run(value).thenCompose {
+                // writer 做实体操作（teleport、改属性等），必须在拥有该玩家的区域线程执行。
+                // runSync 在 Folia 下会切到不拥有实体的全局线程，故改用实体归属执行；
+                // 归属执行是异步回填 future，用 thenCompose 链入以保证执行完成才续体。
+                supplyEntityOwned(viewer) {
                     try {
                         operator.writer?.func?.invoke(viewer, method, it) ?: error("Player \"$name\" is not writable.")
                     } catch (ex: NoSuchMethodError) {

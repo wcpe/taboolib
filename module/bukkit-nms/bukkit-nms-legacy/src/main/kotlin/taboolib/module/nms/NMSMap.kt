@@ -13,7 +13,7 @@ import org.tabooproject.reflex.Reflex.Companion.invokeConstructor
 import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import org.tabooproject.reflex.Reflex.Companion.setProperty
 import org.tabooproject.reflex.Reflex.Companion.unsafeInstance
-import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
 import taboolib.common.util.unsafeLazy
 import taboolib.library.xseries.XMaterial
 import taboolib.platform.util.ItemBuilder
@@ -255,7 +255,9 @@ class NMSMap(val image: BufferedImage, var hand: Hand = Hand.MAIN, val builder: 
     }
 
     fun sendTo(player: Player) {
-        submit(delay = 3) {
+        // 读取实体容器/渲染地图均访问玩家实体状态，必须在拥有该玩家的区域线程执行。
+        // submit(async=false) 在 Folia 下落全局线程（不拥有实体），故改用实体归属执行。
+        submitEntityOwned(player, delay = 3) {
             val container = if (MinecraftVersion.isUniversal) {
                 player.getProperty<Any>("entity/inventoryMenu")
             } else {

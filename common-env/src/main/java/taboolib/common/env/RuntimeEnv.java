@@ -37,7 +37,8 @@ public class RuntimeEnv {
     static void init() {
         PrimitiveIO.debug("RuntimeEnv 加载完成，用时 {0} 毫秒。", TabooLib.execution(() -> {
             List<JarRelocation> rel = new ArrayList<>();
-            boolean loadKotlin = !KOTLIN_VERSION.equals("null");
+            // skip-kotlin-download（内嵌场景）与版本为 null 都关闭下载；重定向命名空间不受下载开关影响
+            boolean loadKotlin = !KOTLIN_VERSION.equals("null") && !PrimitiveSettings.SKIP_KOTLIN_DOWNLOAD;
             boolean loadKotlinCoroutines = !KOTLIN_COROUTINES_VERSION.equals("null");
             // 非隔离模式
             if (!PrimitiveSettings.IS_ISOLATED_MODE) {

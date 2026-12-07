@@ -49,6 +49,13 @@ public class PrimitiveSettings {
     /**
      * 跳过 Kotlin 重定向
      */
+    /**
+     * 是否跳过 Kotlin 环境下载（Kotlin 运行时已内嵌进插件 Jar 时使用）。
+     * 与 Kotlin 版本解耦：版本号始终如实书写以驱动运行时重定向命名空间，
+     * 本开关仅控制是否联网下载。
+     */
+    public static final boolean SKIP_KOTLIN_DOWNLOAD = VERSION_PROPERTIES.getProperty("skip-kotlin-download", getProperty("taboolib.skip-kotlin-download", "false")).equals("true");
+
     public static final boolean SKIP_KOTLIN_RELOCATE = VERSION_PROPERTIES.getProperty("skip-kotlin-relocate", getProperty("taboolib.skip-relocate.kotlin", "false")).equals("true");
 
     /**
@@ -60,7 +67,9 @@ public class PrimitiveSettings {
      * 开发模式
      * 开发模式会强制下载依赖
      */
-    public static final boolean IS_DEV_MODE = TABOOLIB_VERSION.endsWith("-dev") || getProperty("taboolib.dev", "false").equals("true");
+    // -local 是 fork 本地开发版本的既定后缀（publishToMavenLocal -Pdev），与 -dev 同等对待：
+    // 否则 mavenLocal 构件无 .sha1 时下载硬失败，本地开发闭环根本跑不通
+    public static final boolean IS_DEV_MODE = TABOOLIB_VERSION.endsWith("-dev") || TABOOLIB_VERSION.endsWith("-local") || getProperty("taboolib.dev", "false").equals("true");
 
     /**
      * 调试模式

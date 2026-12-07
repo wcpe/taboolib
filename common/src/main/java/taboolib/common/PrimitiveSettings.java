@@ -54,7 +54,8 @@ public class PrimitiveSettings {
      * 与 Kotlin 版本解耦：版本号始终如实书写以驱动运行时重定向命名空间，
      * 本开关仅控制是否联网下载。
      */
-    public static final boolean SKIP_KOTLIN_DOWNLOAD = VERSION_PROPERTIES.getProperty("skip-kotlin-download", getProperty("taboolib.skip-kotlin-download", "false")).equals("true");
+    // JVM 启动参数优先于打包值，运维可不重新打包临时切换下载行为
+    public static final boolean SKIP_KOTLIN_DOWNLOAD = getProperty("taboolib.skip-kotlin-download", VERSION_PROPERTIES.getProperty("skip-kotlin-download", "false")).equals("true");
 
     public static final boolean SKIP_KOTLIN_RELOCATE = VERSION_PROPERTIES.getProperty("skip-kotlin-relocate", getProperty("taboolib.skip-relocate.kotlin", "false")).equals("true");
 

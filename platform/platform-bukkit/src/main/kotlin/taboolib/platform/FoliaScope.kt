@@ -52,43 +52,32 @@ private val syncTimeoutMillis: Long =
 // ----------------------------------------
 
 /**
- * Folia 全局区域调度器是单线程执行器，但平台未提供「当前线程是否全局线程」的公开判断。
- * 一经捕获永久有效：任何经本件执行的全局任务都会记录执行线程。
+ * 全局作用域重入标记：经本件投递的全局任务执行期间置位。
+ *
+ * 为什么不能靠「记录执行线程」识别全局上下文：Folia 的工作线程由全局 tick 与普通
+ * 区域 tick 共享——同一线程这一刻跑全局任务、下一刻可能跑某区域任务。线程身份
+ * 无法表达「当前是否处于全局 tick 上下文」，误判会让区域上下文里的 callGlobal
+ * 跳过调度直执，只允许全局区域的操作随即被 Folia 拒绝。故只标记经本件投递的
+ * 执行链路：重入直执覆盖嵌套调用这一真实死锁源；未经本件进入全局上下文再调
+ * callGlobal 的极端路径由超时机制兜底（响亮失败而非永久悬挂）。
  */
-private val globalThreadRef = java.util.concurrent.atomic.AtomicReference<Thread?>()
+private val inGlobalScope = ThreadLocal<Boolean>()
 
-/** 探测任务是否已投递——进程内只需一次。 */
-private val globalProbeScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
-
-private fun captureGlobalThread() {
-    globalThreadRef.compareAndSet(null, Thread.currentThread())
-}
-
-/**
- * 当前线程是否就是 Folia 全局区域线程。捕获完成前保守返回 false——
- * 代价仅是极早期窗口内的重入多走一次投递，超时机制兜底。
- */
-private fun isOnGlobalRegionThread(): Boolean {
+/** 当前是否处于可直执全局操作的上下文（旧 Bukkit 主线程，或经本件投递的全局任务内）。 */
+private fun isInGlobalScope(): Boolean {
     if (!Folia.isFolia) {
         return Bukkit.isPrimaryThread()
     }
-    return Thread.currentThread() == globalThreadRef.get()
+    return inGlobalScope.get() == true
 }
 
-/**
- * 尽早投递一个空探测任务捕获全局线程身份。若不这样做，首个经本件执行的全局任务
- * 之前的窗口内，从全局线程重入 callGlobal 会把任务投递回自己所在的单线程执行器并
- * 阻塞等待——执行器被自己占死，只能等超时，且超时失败后任务仍会迟到执行。
- */
-private fun ensureGlobalThreadProbe(adapter: FoliaAdapter, plugin: org.bukkit.plugin.Plugin) {
-    if (!plugin.isEnabled) return
-    if (globalThreadRef.get() != null) return
-    if (globalProbeScheduled.compareAndSet(false, true)) {
-        try {
-            adapter.globalRegionScheduler().execute(plugin, Runnable { captureGlobalThread() })
-        } catch (_: Throwable) {
-            // 探测失败不阻断正式路径：捕获缺失只会让重入检测退化，超时机制仍兜底
-        }
+/** 在置位全局作用域标记的前提下执行任务。 */
+private fun <T> withinGlobalScopeMarker(action: () -> T): T {
+    inGlobalScope.set(true)
+    try {
+        return action()
+    } finally {
+        inGlobalScope.remove()
     }
 }
 
@@ -149,7 +138,7 @@ fun <T> callAtLocation(location: Location, action: () -> T): T {
  * Folia 下投递到全局区域线程；旧 Bukkit 下归属主线程，与位置/实体一致。
  */
 fun <T> callGlobal(action: () -> T): T {
-    if (isOnGlobalRegionThread()) {
+    if (isInGlobalScope()) {
         return action()
     }
     return submitGlobal(action).awaitSync("全局作用域")
@@ -231,10 +220,8 @@ fun <T> submitGlobal(action: () -> T): CompletableFuture<T> {
         return future
     }
     val adapter = foliaAdapterOrThrow()
-    ensureGlobalThreadProbe(adapter, plugin)
     adapter.globalRegionScheduler().execute(plugin, Runnable {
-        captureGlobalThread()
-        future.completeWith(action)
+        future.completeWith { withinGlobalScopeMarker(action) }
     })
     return future
 }
@@ -266,7 +253,7 @@ suspend fun <T> withLocationScope(location: Location, action: () -> T): T {
 
 /** 挂起直到 action 在全局作用域执行完毕，语义见 withEntityScope。 */
 suspend fun <T> withGlobalScope(action: () -> T): T {
-    if (isOnGlobalRegionThread()) {
+    if (isInGlobalScope()) {
         return action()
     }
     return submitGlobal(action).awaitSuspending()

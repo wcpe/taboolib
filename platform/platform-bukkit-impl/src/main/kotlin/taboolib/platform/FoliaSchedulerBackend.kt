@@ -69,6 +69,8 @@ internal class FoliaSchedulerBackend : PlatformScheduler {
         }
     }
 
+    override fun targetOf(entity: Any): EntityTarget = bukkitTargetOf(entity)
+
     override fun entity(target: EntityTarget, onRetired: Runnable?): Scope {
         val scheduler = FoliaExecutor.getEntityScheduler(target.requireBukkitEntity())
         return Scope { delay, period, task ->

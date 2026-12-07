@@ -38,6 +38,15 @@ interface PlatformScheduler {
     /** 不关心实体失效通知的写法，等价于 [entity] 传入 `null`。 */
     fun entity(target: EntityTarget): Scope = entity(target, null)
 
+    /**
+     * 把平台原生实体对象包装为调度目标 [EntityTarget]，供 [entity] 使用。
+     *
+     * 跨平台调用方通常传入 [taboolib.common.platform.ProxyCommandSender.origin]；
+     * 参数必须是当前平台认识的实体类型（Bukkit 上是 `org.bukkit.entity.Entity`），
+     * 否则抛出 [IllegalArgumentException]。本方法只包装引用，不进行实体查找或读取实体状态。
+     */
+    fun targetOf(entity: Any): EntityTarget
+
     /** 由平台适配器包装的实体引用，不进行实体查找。 */
     interface EntityTarget
 

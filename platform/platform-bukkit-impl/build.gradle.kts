@@ -36,6 +36,10 @@ dependencies {
     // 实体退休契约测试只需调度器接口，不起服务端
     testImplementation(foliaApi)
     testImplementation(project(":common-platform-api"))
+    // org.bukkit.entity.Entity 继承 adventure 类型（Audience/HoverEventSource/Sound.Emitter），
+    // 测试引用 Entity 需 adventure 在编译 classpath；版本须与 folia-api 1.21.4 匹配（4.17.x），
+    // 过旧（如 compileOnly 用的 4.9.2）会导致继承链类型缺失、连 instanceof 类加载都失败
+    testImplementation("net.kyori:adventure-api:4.17.0")
     testRuntimeOnly("org.slf4j:slf4j-api:2.0.9")
     testRuntimeOnly("org.apache.logging.log4j:log4j-api:2.14.1")
     testRuntimeOnly(adventureApi)

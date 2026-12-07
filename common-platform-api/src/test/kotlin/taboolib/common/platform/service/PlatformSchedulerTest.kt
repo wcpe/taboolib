@@ -65,6 +65,8 @@ class PlatformSchedulerTest {
                 received = onRetired
                 return PlatformScheduler.Scope { _, _, _ -> PlatformScheduler.Task { } }
             }
+
+            override fun targetOf(entity: Any) = error("未使用")
         }
 
         scheduler.entity(target)

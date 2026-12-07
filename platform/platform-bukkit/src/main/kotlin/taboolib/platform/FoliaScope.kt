@@ -48,6 +48,51 @@ private val syncTimeoutMillis: Long =
     System.getProperty("taboolib.folia.syncTimeoutMillis")?.toLongOrNull()?.takeIf { it > 0 } ?: 30_000L
 
 // ----------------------------------------
+// 全局线程身份捕获
+// ----------------------------------------
+
+/**
+ * Folia 全局区域调度器是单线程执行器，但平台未提供「当前线程是否全局线程」的公开判断。
+ * 一经捕获永久有效：任何经本件执行的全局任务都会记录执行线程。
+ */
+private val globalThreadRef = java.util.concurrent.atomic.AtomicReference<Thread?>()
+
+/** 探测任务是否已投递——进程内只需一次。 */
+private val globalProbeScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+private fun captureGlobalThread() {
+    globalThreadRef.compareAndSet(null, Thread.currentThread())
+}
+
+/**
+ * 当前线程是否就是 Folia 全局区域线程。捕获完成前保守返回 false——
+ * 代价仅是极早期窗口内的重入多走一次投递，超时机制兜底。
+ */
+private fun isOnGlobalRegionThread(): Boolean {
+    if (!Folia.isFolia) {
+        return Bukkit.isPrimaryThread()
+    }
+    return Thread.currentThread() == globalThreadRef.get()
+}
+
+/**
+ * 尽早投递一个空探测任务捕获全局线程身份。若不这样做，首个经本件执行的全局任务
+ * 之前的窗口内，从全局线程重入 callGlobal 会把任务投递回自己所在的单线程执行器并
+ * 阻塞等待——执行器被自己占死，只能等超时，且超时失败后任务仍会迟到执行。
+ */
+private fun ensureGlobalThreadProbe(adapter: FoliaAdapter, plugin: org.bukkit.plugin.Plugin) {
+    if (!plugin.isEnabled) return
+    if (globalThreadRef.get() != null) return
+    if (globalProbeScheduled.compareAndSet(false, true)) {
+        try {
+            adapter.globalRegionScheduler().execute(plugin, Runnable { captureGlobalThread() })
+        } catch (_: Throwable) {
+            // 探测失败不阻断正式路径：捕获缺失只会让重入检测退化，超时机制仍兜底
+        }
+    }
+}
+
+// ----------------------------------------
 // 归属判断（公共 API）
 // ----------------------------------------
 
@@ -104,7 +149,7 @@ fun <T> callAtLocation(location: Location, action: () -> T): T {
  * Folia 下投递到全局区域线程；旧 Bukkit 下归属主线程，与位置/实体一致。
  */
 fun <T> callGlobal(action: () -> T): T {
-    if (!Folia.isFolia && Bukkit.isPrimaryThread()) {
+    if (isOnGlobalRegionThread()) {
         return action()
     }
     return submitGlobal(action).awaitSync("全局作用域")
@@ -126,11 +171,20 @@ fun <T> submitAtEntity(entity: Entity, action: () -> T): CompletableFuture<T> {
     }
     val adapter = foliaAdapterOrThrow()
     val plugin = BukkitPlugin.getInstance()
-    adapter.entityScheduler(entity).execute(plugin, Runnable {
+    if (!plugin.isEnabled) {
+        future.completeExceptionally(IllegalStateException("插件已禁用，拒绝投递实体归属任务"))
+        return future
+    }
+    // execute 返回 false 表示实体在投递时已退役——两个回调都不会再执行，
+    // 若不就地补全异常，future 与协程等待方会悬挂到超时。
+    val accepted = adapter.entityScheduler(entity).execute(plugin, Runnable {
         future.completeWith(action)
     }, Runnable {
         future.completeExceptionally(EntityRetiredException(entity))
     }, 0L)
+    if (!accepted) {
+        future.completeExceptionally(EntityRetiredException(entity))
+    }
     return future
 }
 
@@ -148,8 +202,13 @@ fun <T> submitAtLocation(location: Location, action: () -> T): CompletableFuture
         ?: return CompletableFuture<T>().apply {
             completeExceptionally(IllegalStateException("位置缺少世界引用，无法确定归属区域"))
         }
+    val plugin = BukkitPlugin.getInstance()
+    if (!plugin.isEnabled) {
+        future.completeExceptionally(IllegalStateException("插件已禁用，拒绝投递位置归属任务"))
+        return future
+    }
     val adapter = foliaAdapterOrThrow()
-    adapter.regionScheduler().execute(BukkitPlugin.getInstance(), world, location.blockX shr 4, location.blockZ shr 4, Runnable {
+    adapter.regionScheduler().execute(plugin, world, location.blockX shr 4, location.blockZ shr 4, Runnable {
         future.completeWith(action)
     })
     return future
@@ -166,7 +225,15 @@ fun <T> submitGlobal(action: () -> T): CompletableFuture<T> {
         return future
     }
     val future = CompletableFuture<T>()
-    foliaAdapterOrThrow().globalRegionScheduler().execute(BukkitPlugin.getInstance(), Runnable {
+    val plugin = BukkitPlugin.getInstance()
+    if (!plugin.isEnabled) {
+        future.completeExceptionally(IllegalStateException("插件已禁用，拒绝投递全局归属任务"))
+        return future
+    }
+    val adapter = foliaAdapterOrThrow()
+    ensureGlobalThreadProbe(adapter, plugin)
+    adapter.globalRegionScheduler().execute(plugin, Runnable {
+        captureGlobalThread()
         future.completeWith(action)
     })
     return future
@@ -199,7 +266,7 @@ suspend fun <T> withLocationScope(location: Location, action: () -> T): T {
 
 /** 挂起直到 action 在全局作用域执行完毕，语义见 withEntityScope。 */
 suspend fun <T> withGlobalScope(action: () -> T): T {
-    if (!Folia.isFolia && Bukkit.isPrimaryThread()) {
+    if (isOnGlobalRegionThread()) {
         return action()
     }
     return submitGlobal(action).awaitSuspending()

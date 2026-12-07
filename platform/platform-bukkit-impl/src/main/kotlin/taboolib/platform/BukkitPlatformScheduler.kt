@@ -53,6 +53,12 @@ internal class BukkitSchedulerBackend : PlatformScheduler {
 
     override fun targetOf(entity: Any): EntityTarget = bukkitTargetOf(entity)
 
+    // 普通 Bukkit 没有区域概念，一切归属主线程：主线程拥有一切实体与位置，其余线程均不拥有。
+    // 与旧 runSync 的主线程直执语义一致，与实体是否存活无关（旧语义下没有退役概念）。
+    override fun isOwnedByCurrentThread(target: EntityTarget): Boolean = Bukkit.isPrimaryThread()
+
+    override fun isOwnedByCurrentThread(location: Location): Boolean = Bukkit.isPrimaryThread()
+
     override fun entity(target: EntityTarget, onRetired: Runnable?): Scope {
         val entity = target.requireBukkitEntity()
         return Scope { delay, period, task ->

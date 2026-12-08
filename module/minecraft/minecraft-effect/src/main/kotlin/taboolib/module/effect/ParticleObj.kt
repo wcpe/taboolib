@@ -1,6 +1,7 @@
 package taboolib.module.effect
 
 import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitLocationOwned
 import taboolib.common.platform.service.PlatformExecutor.PlatformTask
 import taboolib.common.util.Location
 import taboolib.module.effect.math.Matrix
@@ -104,10 +105,30 @@ abstract class ParticleObj(var spawner: ParticleSpawner) {
 
     abstract fun calculateLocations(): List<Location>
 
+
+    /**
+     * 未显式设置原点的自定义特效以首个计算点作为调度锚点，避免新增归属调度破坏既有子类。
+     */
+    protected fun ownedAnchor(): Location {
+        if (::origin.isInitialized) {
+            return origin
+        }
+        return calculateLocations().firstOrNull() ?: error("特效没有任何可调度位置")
+    }
+
+    /**
+     * 在特效锚点所属位置线程执行周期任务。
+     *
+     * Java 形状类经本方法复用统一的归属调度入口，避免散落直接调用顶层函数。
+     */
+    protected fun submitAtLocation(location: Location, period: Long, executor: PlatformTask.() -> Unit): PlatformTask {
+        return submitLocationOwned(location, period = period, executor = executor)
+    }
+
     open fun alwaysShow() {
         fun start() {
             running = true
-            task = submit(period = period) {
+            task = submitLocationOwned(ownedAnchor(), period = period) {
                 if (running) {
                     show()
                 }
@@ -160,7 +181,7 @@ abstract class ParticleObj(var spawner: ParticleSpawner) {
 
         fun start() {
             running = true
-            task = submit(period = period) {
+            task = submitLocationOwned(ownedAnchor(), period = period) {
                 if (running) {
                     playable.playNextPoint()
                 }

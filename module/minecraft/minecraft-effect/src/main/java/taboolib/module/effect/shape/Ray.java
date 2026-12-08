@@ -1,7 +1,6 @@
 package taboolib.module.effect.shape;
 
 import kotlin.Unit;
-import taboolib.common.platform.function.ExecutorKt;
 import taboolib.common.util.Location;
 import taboolib.common.util.Vector;
 import taboolib.module.effect.ParticleObj;
@@ -84,7 +83,7 @@ public class Ray extends ParticleObj implements Playable {
 
     @Override
     public void play() {
-        ExecutorKt.submit(false , false , 0 , getPeriod() ,  platformTask -> {
+        submitAtLocation(getOrigin(), getPeriod(), platformTask -> {
             // 进行关闭
             if (currentStep > maxLength) {
                 platformTask.cancel();

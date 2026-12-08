@@ -1,7 +1,6 @@
 package taboolib.module.effect.shape;
 
 import kotlin.Unit;
-import taboolib.common.platform.function.ExecutorKt;
 import taboolib.common.util.Location;
 import taboolib.common.util.Vector;
 import taboolib.module.effect.ParticleObj;
@@ -123,7 +122,7 @@ public class Arc extends ParticleObj implements Playable {
     public void play() {
         currentAngle = startAngle;
 
-        ExecutorKt.submit(false, false, 0, getPeriod(), task -> {
+        submitAtLocation(getOrigin(), getPeriod(), task -> {
             // 进行关闭
             if (currentAngle > angle) {
                 task.cancel();

@@ -1,7 +1,6 @@
 package taboolib.module.effect.shape;
 
 import kotlin.Unit;
-import taboolib.common.platform.function.ExecutorKt;
 import taboolib.common.util.Location;
 import taboolib.common.util.Vector;
 import taboolib.module.effect.ParticleObj;
@@ -121,7 +120,7 @@ public class Star extends ParticleObj implements Playable {
 
     @Override
     public void play() {
-        ExecutorKt.submit(false, false, 0, getPeriod(), platformTask -> {
+        submitAtLocation(getOrigin(), getPeriod(), platformTask -> {
             // 转弧度制
             final double radians = Math.toRadians(72);
             final double x = radius * Math.cos(radians);

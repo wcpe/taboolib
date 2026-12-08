@@ -5,6 +5,10 @@ import org.bukkit.Chunk
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
 import taboolib.common.UnsupportedVersionException
+import taboolib.common.platform.function.supplyLocationOwned
+import taboolib.common.util.Location
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import taboolib.module.nms.type.LightType
 
 /**
@@ -25,14 +29,16 @@ fun Block.createLight(
     if (MinecraftVersion.isLower(MinecraftVersion.V1_12)) {
         throw UnsupportedVersionException()
     }
-    if (nmsProxy<NMSLight>().getRawLightLevel(this, lightType) > lightLevel) {
-        nmsProxy<NMSLight>().deleteLight(this, lightType)
-    }
-    val result = nmsProxy<NMSLight>().createLight(this, lightType, lightLevel)
-    if (update) {
-        updateLight(lightType, viewers)
-    }
-    return result
+    return supplyLocationOwned(ownedLocation()) {
+        if (nmsProxy<NMSLight>().getRawLightLevel(this, lightType) > lightLevel) {
+            nmsProxy<NMSLight>().deleteLight(this, lightType)
+        }
+        val result = nmsProxy<NMSLight>().createLight(this, lightType, lightLevel)
+        if (update) {
+            updateLight(lightType, viewers)
+        }
+        result
+    }.joinPreservingCause()
 }
 
 /**
@@ -51,11 +57,13 @@ fun Block.deleteLight(
     if (MinecraftVersion.isLower(MinecraftVersion.V1_12)) {
         throw UnsupportedVersionException()
     }
-    val result = nmsProxy<NMSLight>().deleteLight(this, lightType)
-    if (update) {
-        updateLight(lightType, viewers)
-    }
-    return result
+    return supplyLocationOwned(ownedLocation()) {
+        val result = nmsProxy<NMSLight>().deleteLight(this, lightType)
+        if (update) {
+            updateLight(lightType, viewers)
+        }
+        result
+    }.joinPreservingCause()
 }
 
 /**
@@ -63,14 +71,32 @@ fun Block.deleteLight(
  */
 @Deprecated("停止维护")
 fun Block.updateLight(lightType: LightType, viewers: Collection<Player>) {
-    if (MinecraftVersion.isUniversal) {
-        nmsProxy<NMSLight>().updateLightUniversal(this, lightType, viewers)
-    } else {
-        // 更新邻边区块 (为了防止光只在一个区块的尴尬局面)
-        (-1..1).forEach { x ->
-            (-1..1).forEach { z ->
-                nmsProxy<NMSLight>().updateLight(world.getChunkAt(chunk.x + x, chunk.z + z), viewers)
+    supplyLocationOwned(ownedLocation()) {
+        if (MinecraftVersion.isUniversal) {
+            nmsProxy<NMSLight>().updateLightUniversal(this, lightType, viewers)
+        } else {
+            // 更新邻边区块 (为了防止光只在一个区块的尴尬局面)
+            (-1..1).forEach { x ->
+                (-1..1).forEach { z ->
+                    nmsProxy<NMSLight>().updateLight(world.getChunkAt(chunk.x + x, chunk.z + z), viewers)
+                }
             }
+        }
+    }.joinPreservingCause()
+}
+
+private fun Block.ownedLocation(): Location {
+    return Location(world.name, x.toDouble(), y.toDouble(), z.toDouble())
+}
+
+private fun <T> CompletableFuture<T>.joinPreservingCause(): T {
+    return try {
+        join()
+    } catch (exception: CompletionException) {
+        when (val cause = exception.cause) {
+            is RuntimeException -> throw cause
+            is Error -> throw cause
+            else -> throw exception
         }
     }
 }

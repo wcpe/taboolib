@@ -8,6 +8,7 @@ import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.event.SubscribeEvent
 import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -36,11 +37,19 @@ fun Player.nextChatInTick(tick: Long, func: (message: String) -> Unit, timeout: 
         reuse(this)
     } else {
         ChatListener.inputs[name] = func
-        submit(delay = tick) {
+        val timeoutTask = {
             if (ChatListener.inputs.containsKey(name)) {
                 timeout(this@nextChatInTick)
                 ChatListener.inputs.remove(name)
             }
+        }
+        submitEntityOwned(this, delay = tick, onRetired = {
+            // 玩家在超时前退出时不存在归属线程；回到全局线程执行超时收尾，避免输入状态永久残留。
+            submit {
+                timeoutTask()
+            }
+        }) {
+            timeoutTask()
         }
     }
 }

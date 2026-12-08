@@ -7,9 +7,11 @@ import com.google.gson.JsonPrimitive;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import kotlin.Unit;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.ServicePriority;
+import taboolib.common.platform.function.ExecutorKt;
 
 import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
@@ -190,9 +192,11 @@ public class BukkitMetrics {
                 scheduler.shutdown();
                 return;
             }
-            // Nevertheless we want our code to run in the Bukkit main thread, so we have to use the Bukkit scheduler
-            // Don't be afraid! The connection to the bStats server is still async, only the stats collection is sync ;)
-            Bukkit.getScheduler().runTask(plugin, this::submitData);
+            // 统计读取玩家列表与服务注册表等全局状态，必须先切到主/全局线程；网络发送仍在 submitData 内异步执行
+            ExecutorKt.submit(false, false, 0, 0, task -> {
+                submitData();
+                return Unit.INSTANCE;
+            });
         };
 
         // Many servers tend to restart at a fixed time at xx:00 which causes an uneven distribution of requests on the

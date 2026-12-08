@@ -10,6 +10,7 @@ import org.tabooproject.reflex.Reflex.Companion.getProperty
 import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import org.tabooproject.reflex.Reflex.Companion.setProperty
 import taboolib.common.Test
+import taboolib.common.platform.function.submitEntityOwned
 import taboolib.module.ai.*
 import taboolib.module.nms.MinecraftVersion
 
@@ -191,9 +192,8 @@ object TestSimpleAi : Test() {
         results += sandbox("AI:navigationMove(Location)") {
             val origin = prepareNavigationLocation(world)
             val navigationEntity = world.spawnEntity(origin, EntityType.VILLAGER) as Villager
-            val plugin = Bukkit.getPluginManager().getPlugin("TabooLibE2E") ?: error("E2E plugin is unavailable")
             // Paper 会拒绝为同 tick 内尚未完成落地的新实体创建路径，等待实体稳定后验证真实导航行为。
-            Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+            submitEntityOwned(navigationEntity, delay = 10) {
                 try {
                     if (MinecraftVersion.isLower(MinecraftVersion.V1_14)) {
                         pathfinderExecutor.getEntityInsentient(navigationEntity).setProperty("onGround", true, remap = false)
@@ -210,15 +210,14 @@ object TestSimpleAi : Test() {
                 } finally {
                     navigationEntity.remove()
                 }
-            }, 10L)
+            }
         }
         results += sandbox("AI:navigationMove(LivingEntity)") {
             val origin = prepareNavigationLocation(world)
             val navigationEntity = world.spawnEntity(origin, EntityType.VILLAGER) as Villager
             val target = world.spawnEntity(origin.clone().add(3.0, 0.0, 0.0), EntityType.VILLAGER) as Villager
-            val plugin = Bukkit.getPluginManager().getPlugin("TabooLibE2E") ?: error("E2E plugin is unavailable")
             // 等待导航实体与目标实体进入可寻路状态，避免把服务端实体初始化差异当作 API 失败。
-            Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+            submitEntityOwned(navigationEntity, delay = 10) {
                 try {
                     if (MinecraftVersion.isLower(MinecraftVersion.V1_14)) {
                         pathfinderExecutor.getEntityInsentient(navigationEntity).setProperty("onGround", true, remap = false)
@@ -234,7 +233,7 @@ object TestSimpleAi : Test() {
                     navigationEntity.remove()
                     target.remove()
                 }
-            }, 10L)
+            }
         }
         // results += sandbox("AI:navigationReach()") { villager.navigationReach() }
         results += sandbox("AI:controllerLookAt(Location)") {
@@ -320,8 +319,7 @@ object TestSimpleAi : Test() {
                 repeat(10) { selector.invokeMethod<Void>(tickMethod, remap = false) }
             }
             // continueExecute 返回 false 后，由 NMS GoalSelector 真实触发 resetTask。
-            val plugin = Bukkit.getPluginManager().getPlugin("TabooLibE2E") ?: error("E2E plugin is unavailable")
-            Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+            submitEntityOwned(lifecycleEntity, delay = 40) {
                 try {
                     if (didShouldExecute && didContinueExecute && didStartTask && didUpdateTask && didResetTask) {
                         Bukkit.getLogger().info("[E2E-PROBE] AI_LIFECYCLE")
@@ -332,7 +330,7 @@ object TestSimpleAi : Test() {
                     lifecycleEntity.clearGoalAi()
                     lifecycleEntity.remove()
                 }
-            }, 40L)
+            }
         }
         return try {
             results

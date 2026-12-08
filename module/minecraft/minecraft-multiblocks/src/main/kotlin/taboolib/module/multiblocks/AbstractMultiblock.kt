@@ -1,6 +1,10 @@
 package taboolib.module.multiblocks
 
 import org.bukkit.World
+import taboolib.common.platform.function.supplyLocationOwned
+import taboolib.common.util.Location
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 
 /**
  * 多方块结构的抽象基类
@@ -39,24 +43,41 @@ abstract class AbstractMultiblock : IMultiblock {
     }
 
     override fun validate(world: World, anchor: BlockPos, rotation: MultiblockRotation): Boolean {
-        val results = simulate(anchor, rotation)
-        for (result in results) {
+        // 多方块可能横跨多个 Folia 区域，不能只按锚点归属读取全部方块。
+        // 对每个方块分别归属执行并并发等待；这不提供跨区原子快照，但不会越权访问区域状态。
+        val checks = simulate(anchor, rotation).map { result ->
             val pos = result.worldPosition
-            val block = world.getBlockAt(pos.x, pos.y, pos.z)
-            if (!result.stateMatcher.test(block)) {
-                return false
+            supplyLocationOwned(pos.toLocation(world)) {
+                result.stateMatcher.test(world.getBlockAt(pos.x, pos.y, pos.z))
             }
         }
-        return true
+        return checks.all { it.joinPreservingCause() }
     }
 
     override fun test(world: World, anchor: BlockPos, x: Int, y: Int, z: Int, rotation: MultiblockRotation): Boolean {
         val relativePos = BlockPos(x - offX, y - offY, z - offZ)
         val rotatedPos = relativePos.rotate(rotation)
         val worldPos = anchor + rotatedPos
-        val results = simulate(anchor, rotation)
-        val result = results.find { it.worldPosition == worldPos } ?: return true
-        val block = world.getBlockAt(worldPos.x, worldPos.y, worldPos.z)
-        return result.stateMatcher.test(block)
+        val result = simulate(anchor, rotation).find { it.worldPosition == worldPos } ?: return true
+        return supplyLocationOwned(worldPos.toLocation(world)) {
+            val block = world.getBlockAt(worldPos.x, worldPos.y, worldPos.z)
+            result.stateMatcher.test(block)
+        }.joinPreservingCause()
+    }
+
+    private fun BlockPos.toLocation(world: World): Location {
+        return Location(world.name, x.toDouble(), y.toDouble(), z.toDouble())
+    }
+
+    private fun <T> CompletableFuture<T>.joinPreservingCause(): T {
+        return try {
+            join()
+        } catch (exception: CompletionException) {
+            when (val cause = exception.cause) {
+                is RuntimeException -> throw cause
+                is Error -> throw cause
+                else -> throw exception
+            }
+        }
     }
 }

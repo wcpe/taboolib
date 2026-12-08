@@ -122,13 +122,16 @@ abstract class ParticleObj(var spawner: ParticleSpawner) {
      * Java 形状类经本方法复用统一的归属调度入口，避免散落直接调用顶层函数。
      */
     protected fun submitAtLocation(location: Location, period: Long, executor: PlatformTask.() -> Unit): PlatformTask {
-        return submitLocationOwned(location, period = period, executor = executor)
+        // period=0 是一次性任务。归属 API 的零延迟内联路径会让它在启动调用返回前执行，
+        // 使调用方失去取消机会；推迟到下一 tick 才与普通 submit 的历史调度语义一致。
+        val delay = if (period <= 0) 1L else 0L
+        return submitLocationOwned(location, delay = delay, period = period, executor = executor)
     }
 
     open fun alwaysShow() {
         fun start() {
             running = true
-            task = submitLocationOwned(ownedAnchor(), period = period) {
+            task = submitAtLocation(ownedAnchor(), period) {
                 if (running) {
                     show()
                 }
@@ -181,7 +184,7 @@ abstract class ParticleObj(var spawner: ParticleSpawner) {
 
         fun start() {
             running = true
-            task = submitLocationOwned(ownedAnchor(), period = period) {
+            task = submitAtLocation(ownedAnchor(), period) {
                 if (running) {
                     playable.playNextPoint()
                 }

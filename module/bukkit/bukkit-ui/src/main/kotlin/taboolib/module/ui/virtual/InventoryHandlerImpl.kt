@@ -403,8 +403,6 @@ class InventoryHandlerImpl : InventoryHandler() {
                 slotNum < inventory.size -> inventory.getItem(slotNum)
                 else -> inventory.getStorageItem(slotNum - inventory.size)
             }
-            // 处理回调（handle 固定由实体归属任务调用，此处已在归属线程）
-            onClickCallback?.invoke(RemoteInventory.ClickEvent(vClickType.toBukkit(), slotNum, buttonNum, clickItem ?: air))
             // 处理页面
             if (clickItem.isNotAir()) {
                 // 一般点击方式
@@ -469,6 +467,8 @@ class InventoryHandlerImpl : InventoryHandler() {
                     else -> {}
                 }
             }
+            // 处理回调。必须在页面恢复包之后执行，保持原实现「先纠正客户端点击结果、再通知回调」的顺序。
+            onClickCallback?.invoke(RemoteInventory.ClickEvent(vClickType.toBukkit(), slotNum, buttonNum, clickItem ?: air))
         }
     }
 }

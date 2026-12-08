@@ -18,24 +18,43 @@ final class XSeriesFoliaScheduler {
     }
 
     static XSeriesScheduler.FoliaTaskHandle runAsync(Plugin plugin, Runnable runnable, long delay, long period) {
-        ScheduledTask task = asyncScheduler().runAtFixedRate(
-                plugin,
-                scheduledTask -> runnable.run(),
-                ticksToMillis(Math.max(delay, 1)),
-                ticksToMillis(period),
-                TimeUnit.MILLISECONDS
-        );
+        ScheduledTask task;
+        if (period <= 0) {
+            // Bukkit 对非正周期按单次任务处理；Folia 的 fixedRate 不接受非正周期，必须改用一次性入口。
+            if (delay <= 0) {
+                task = asyncScheduler().runNow(plugin, scheduledTask -> runnable.run());
+            } else {
+                task = asyncScheduler().runDelayed(plugin, scheduledTask -> runnable.run(), ticksToMillis(delay), TimeUnit.MILLISECONDS);
+            }
+        } else {
+            task = asyncScheduler().runAtFixedRate(
+                    plugin,
+                    scheduledTask -> runnable.run(),
+                    ticksToMillis(Math.max(delay, 1)),
+                    ticksToMillis(period),
+                    TimeUnit.MILLISECONDS
+            );
+        }
         return new ScheduledFoliaTask(task);
     }
 
     static XSeriesScheduler.FoliaTaskHandle runEntity(Plugin plugin, Entity entity, Runnable runnable, Runnable retiredCallback, long delay, long period) {
-        ScheduledTask task = FoliaExecutor.getEntityScheduler(entity).runAtFixedRate(
-                plugin,
-                scheduledTask -> runnable.run(),
-                retiredCallback,
-                Math.max(delay, 1),
-                period
-        );
+        ScheduledTask task;
+        if (period <= 0) {
+            if (delay <= 0) {
+                task = FoliaExecutor.getEntityScheduler(entity).run(plugin, scheduledTask -> runnable.run(), retiredCallback);
+            } else {
+                task = FoliaExecutor.getEntityScheduler(entity).runDelayed(plugin, scheduledTask -> runnable.run(), retiredCallback, delay);
+            }
+        } else {
+            task = FoliaExecutor.getEntityScheduler(entity).runAtFixedRate(
+                    plugin,
+                    scheduledTask -> runnable.run(),
+                    retiredCallback,
+                    Math.max(delay, 1),
+                    period
+            );
+        }
         if (task == null) {
             retiredCallback.run();
             return CancelledFoliaTask.INSTANCE;

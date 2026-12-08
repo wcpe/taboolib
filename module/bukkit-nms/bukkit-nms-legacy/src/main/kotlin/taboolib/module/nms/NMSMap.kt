@@ -4,6 +4,7 @@ package taboolib.module.nms
 
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.MapMeta
 import org.bukkit.map.MapCanvas
 import org.bukkit.map.MapRenderer
@@ -13,6 +14,7 @@ import org.tabooproject.reflex.Reflex.Companion.invokeConstructor
 import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import org.tabooproject.reflex.Reflex.Companion.setProperty
 import org.tabooproject.reflex.Reflex.Companion.unsafeInstance
+import taboolib.common.platform.function.submit
 import taboolib.common.platform.function.submitEntityOwned
 import taboolib.common.util.unsafeLazy
 import taboolib.library.xseries.XMaterial
@@ -232,13 +234,13 @@ class NMSMap(val image: BufferedImage, var hand: Hand = Hand.MAIN, val builder: 
         }
     }
 
-    val mapView by unsafeLazy {
+    val mapView by lazy {
         val mapView = Bukkit.createMap(Bukkit.getWorlds()[0])
         mapView.addRenderer(mapRenderer)
         mapView
     }
 
-    val mapItem by unsafeLazy {
+    val mapItem by lazy {
         val map = if (MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_13)) {
             buildItem(XMaterial.FILLED_MAP, builder)
         } else {
@@ -255,122 +257,130 @@ class NMSMap(val image: BufferedImage, var hand: Hand = Hand.MAIN, val builder: 
     }
 
     fun sendTo(player: Player) {
-        // 读取实体容器/渲染地图均访问玩家实体状态，必须在拥有该玩家的区域线程执行。
-        // submit(async=false) 在 Folia 下落全局线程（不拥有实体），故改用实体归属执行。
-        submitEntityOwned(player, delay = 3) {
-            val container = if (MinecraftVersion.isUniversal) {
-                player.getProperty<Any>("entity/inventoryMenu")
-            } else {
-                player.getProperty<Any>("entity/defaultContainer")
-            }!!
-            val windowsId = if (MinecraftVersion.isUniversal) {
-                container.getProperty<Int>("containerId")
-            } else {
-                container.getProperty<Int>("windowId")
-            }!!
-            val nmsItem = classCraftItemStack.invokeMethod<Any>("asNMSCopy", mapItem, isStatic = true)
-            player.sendPacket(classPacketPlayOutSetSlot.unsafeInstance().also {
-                if (MinecraftVersion.isUniversal) {
-                    it.setProperty("containerId", windowsId)
-                    it.setProperty("stateId", 1)
-                    it.setProperty("slot", getMainHandSlot(player))
-                    it.setProperty("itemStack", nmsItem)
-                } else {
-                    it.setProperty("a", windowsId)
-                    it.setProperty("b", getMainHandSlot(player))
-                    it.setProperty("c", nmsItem)
-                }
-            })
-            val buffer = mapView.invokeMethod<Any>("render", player)!!.getProperty<ByteArray>("buffer")
-            val packet = classPacketPlayOutMap.unsafeInstance()
-            when {
-                // 1.21+
-                MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_21) -> {
-                    // 1.21+这里被改成了MapId对象
-                    packet.setProperty("mapId", classMapId.invokeConstructor(mapView.id))
-                    packet.setProperty("scale", mapView.scale.value)
-                    packet.setProperty("locked", false)
-                    // 1.21+这里被Optional包裹了
-                    packet.setProperty("decorations", Optional.empty<List<Any>>())
-                    packet.setProperty("colorPatch", Optional.of(classMapData.unsafeInstance().also {
-                        it.setProperty("startX", 0)
-                        it.setProperty("startY", 0)
-                        it.setProperty("width", 128)
-                        it.setProperty("height", 128)
-                        it.setProperty("mapColors", buffer)
-                    }))
-                }
-                // 1.20+
-                MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_20) -> {
-                    packet.setProperty("mapId", mapView.id)
-                    packet.setProperty("scale", mapView.scale.value)
-                    packet.setProperty("locked", false)
-                    packet.setProperty("decorations", ArrayList<Any>())
-                    packet.setProperty("colorPatch", classMapData.unsafeInstance().also {
-                        it.setProperty("startX", 0)
-                        it.setProperty("startY", 0)
-                        it.setProperty("width", 128)
-                        it.setProperty("height", 128)
-                        it.setProperty("mapColors", buffer)
-                    })
-                }
-                // 1.17+
-                MinecraftVersion.isUniversal -> {
-                    packet.setProperty("mapId", (mapItem.itemMeta as MapMeta).mapId)
-                    packet.setProperty("scale", mapView.scale.value)
-                    packet.setProperty("locked", false)
-                    packet.setProperty("decorations", ArrayList<Any>())
-                    packet.setProperty("colorPatch", classMapData.unsafeInstance().also {
-                        it.setProperty("startX", 0)
-                        it.setProperty("startY", 0)
-                        it.setProperty("width", 128)
-                        it.setProperty("height", 128)
-                        it.setProperty("mapColors", buffer)
-                    })
-                }
-                // 1.14+
-                MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_14) -> {
-                    packet.setProperty("a", (mapItem.itemMeta as MapMeta).mapId)
-                    packet.setProperty("b", mapView.scale.value)
-                    packet.setProperty("c", false)
-                    packet.setProperty("d", false)
-                    packet.setProperty("e", Array.newInstance(classMapIcon, 0))
-                    packet.setProperty("f", 0)
-                    packet.setProperty("g", 0)
-                    packet.setProperty("h", 128)
-                    packet.setProperty("i", 128)
-                    packet.setProperty("j", buffer)
-                }
-                // 1.12+
-                MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_12) -> {
-                    if (MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_13)) {
-                        packet.setProperty("a", (mapItem.itemMeta as MapMeta).mapId)
-                    } else {
-                        packet.setProperty("a", mapView.invokeMethod<Short>("getId")!!.toInt())
-                    }
-                    packet.setProperty("b", mapView.scale.value)
-                    packet.setProperty("c", false)
-                    packet.setProperty("d", Array.newInstance(classMapIcon, 0))
-                    packet.setProperty("e", 0)
-                    packet.setProperty("f", 0)
-                    packet.setProperty("g", 128)
-                    packet.setProperty("h", 128)
-                    packet.setProperty("i", buffer)
-                }
-                // 1.12-
-                else -> {
-                    packet.setProperty("a", mapView.id)
-                    packet.setProperty("b", mapView.scale.value)
-                    packet.setProperty("c", Array.newInstance(classMapIcon, 0))
-                    packet.setProperty("d", 0)
-                    packet.setProperty("e", 0)
-                    packet.setProperty("f", 128)
-                    packet.setProperty("g", 128)
-                    packet.setProperty("h", buffer)
-                }
+        // 地图视图与地图物品是全图共享的延迟初始化对象，必须在主/全局线程串行创建，
+        // 否则 Folia 下不同区域的玩家同时群发会并发初始化出不同地图编号。
+        submit {
+            val initializedMapItem = mapItem
+            val initializedMapView = mapView
+            submitEntityOwned(player, delay = 3) {
+                sendToOwned(player, initializedMapItem, initializedMapView)
             }
-            player.sendPacket(packet)
         }
+    }
+
+    private fun sendToOwned(player: Player, initializedMapItem: ItemStack, initializedMapView: MapView) {
+        val container = if (MinecraftVersion.isUniversal) {
+            player.getProperty<Any>("entity/inventoryMenu")
+        } else {
+            player.getProperty<Any>("entity/defaultContainer")
+        }!!
+        val windowsId = if (MinecraftVersion.isUniversal) {
+            container.getProperty<Int>("containerId")
+        } else {
+            container.getProperty<Int>("windowId")
+        }!!
+        val nmsItem = classCraftItemStack.invokeMethod<Any>("asNMSCopy", initializedMapItem, isStatic = true)
+        player.sendPacket(classPacketPlayOutSetSlot.unsafeInstance().also {
+            if (MinecraftVersion.isUniversal) {
+                it.setProperty("containerId", windowsId)
+                it.setProperty("stateId", 1)
+                it.setProperty("slot", getMainHandSlot(player))
+                it.setProperty("itemStack", nmsItem)
+            } else {
+                it.setProperty("a", windowsId)
+                it.setProperty("b", getMainHandSlot(player))
+                it.setProperty("c", nmsItem)
+            }
+        })
+        val buffer = initializedMapView.invokeMethod<Any>("render", player)!!.getProperty<ByteArray>("buffer")
+        val packet = classPacketPlayOutMap.unsafeInstance()
+        when {
+            // 1.21+
+            MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_21) -> {
+                // 1.21+这里被改成了MapId对象
+                packet.setProperty("mapId", classMapId.invokeConstructor(initializedMapView.id))
+                packet.setProperty("scale", initializedMapView.scale.value)
+                packet.setProperty("locked", false)
+                // 1.21+这里被Optional包裹了
+                packet.setProperty("decorations", Optional.empty<List<Any>>())
+                packet.setProperty("colorPatch", Optional.of(classMapData.unsafeInstance().also {
+                    it.setProperty("startX", 0)
+                    it.setProperty("startY", 0)
+                    it.setProperty("width", 128)
+                    it.setProperty("height", 128)
+                    it.setProperty("mapColors", buffer)
+                }))
+            }
+            // 1.20+
+            MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_20) -> {
+                packet.setProperty("mapId", initializedMapView.id)
+                packet.setProperty("scale", initializedMapView.scale.value)
+                packet.setProperty("locked", false)
+                packet.setProperty("decorations", ArrayList<Any>())
+                packet.setProperty("colorPatch", classMapData.unsafeInstance().also {
+                    it.setProperty("startX", 0)
+                    it.setProperty("startY", 0)
+                    it.setProperty("width", 128)
+                    it.setProperty("height", 128)
+                    it.setProperty("mapColors", buffer)
+                })
+            }
+            // 1.17+
+            MinecraftVersion.isUniversal -> {
+                packet.setProperty("mapId", (initializedMapItem.itemMeta as MapMeta).mapId)
+                packet.setProperty("scale", initializedMapView.scale.value)
+                packet.setProperty("locked", false)
+                packet.setProperty("decorations", ArrayList<Any>())
+                packet.setProperty("colorPatch", classMapData.unsafeInstance().also {
+                    it.setProperty("startX", 0)
+                    it.setProperty("startY", 0)
+                    it.setProperty("width", 128)
+                    it.setProperty("height", 128)
+                    it.setProperty("mapColors", buffer)
+                })
+            }
+            // 1.14+
+            MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_14) -> {
+                packet.setProperty("a", (initializedMapItem.itemMeta as MapMeta).mapId)
+                packet.setProperty("b", initializedMapView.scale.value)
+                packet.setProperty("c", false)
+                packet.setProperty("d", false)
+                packet.setProperty("e", Array.newInstance(classMapIcon, 0))
+                packet.setProperty("f", 0)
+                packet.setProperty("g", 0)
+                packet.setProperty("h", 128)
+                packet.setProperty("i", 128)
+                packet.setProperty("j", buffer)
+            }
+            // 1.12+
+            MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_12) -> {
+                if (MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_13)) {
+                    packet.setProperty("a", (initializedMapItem.itemMeta as MapMeta).mapId)
+                } else {
+                    packet.setProperty("a", initializedMapView.invokeMethod<Short>("getId")!!.toInt())
+                }
+                packet.setProperty("b", initializedMapView.scale.value)
+                packet.setProperty("c", false)
+                packet.setProperty("d", Array.newInstance(classMapIcon, 0))
+                packet.setProperty("e", 0)
+                packet.setProperty("f", 0)
+                packet.setProperty("g", 128)
+                packet.setProperty("h", 128)
+                packet.setProperty("i", buffer)
+            }
+            // 1.12-
+            else -> {
+                packet.setProperty("a", initializedMapView.id)
+                packet.setProperty("b", initializedMapView.scale.value)
+                packet.setProperty("c", Array.newInstance(classMapIcon, 0))
+                packet.setProperty("d", 0)
+                packet.setProperty("e", 0)
+                packet.setProperty("f", 128)
+                packet.setProperty("g", 128)
+                packet.setProperty("h", buffer)
+            }
+        }
+        player.sendPacket(packet)
     }
 
     private fun getMainHandSlot(player: Player): Int {

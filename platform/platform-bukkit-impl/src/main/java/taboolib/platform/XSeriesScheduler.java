@@ -1,21 +1,16 @@
 package taboolib.platform;
 
-import kotlin.Unit;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Entity;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
-import taboolib.common.platform.function.ExecutorKt;
-import taboolib.common.platform.function.OwnedExecutionKt;
-import taboolib.common.platform.service.PlatformExecutor;
-
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * vendored XSeries 的 Folia 调度垫片。
  *
- * 非 Folia 一律委托原生 Bukkit 调度器，保持旧语义；Folia 下异步粒子任务使用
- * TabooLib 异步调度（粒子发送本身不读写世界状态），实体相关任务使用实体归属调度。
+ * 非 Folia 一律委托原生 Bukkit 调度器，保持旧语义；Folia 下使用公开调度 API
+ * 按传入插件登记任务：粒子走异步调度（粒子发送本身不读写世界状态），实体相关任务走实体调度。
  */
 public final class XSeriesScheduler {
 
@@ -33,11 +28,16 @@ public final class XSeriesScheduler {
         if (!Folia.isFolia) {
             return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, runnable, delay, period);
         }
-        PlatformExecutor.PlatformTask task = ExecutorKt.submit(false, true, delay, period, platformTask -> {
-            runnable.run();
-            return Unit.INSTANCE;
-        });
-        return new DelegatingTask(plugin, task, nextFoliaTaskId());
+        // Folia 没有 Bukkit 调度器；直接使用传入插件登记异步任务，
+        // 插件禁用与 cancelTasks 的生命周期语义才不会错误落到 TabooLib 宿主上。
+        return new DelegatingTask(plugin, XSeriesFoliaScheduler.runAsync(plugin, runnable, delay, period), nextFoliaTaskId());
+    }
+
+    interface FoliaTaskHandle {
+
+        boolean isCancelled();
+
+        void cancel();
     }
 
     /**
@@ -47,32 +47,40 @@ public final class XSeriesScheduler {
 
         private final Object lock = new Object();
         private BukkitTask bukkitTask;
-        private PlatformExecutor.PlatformTask platformTask;
+        private FoliaTaskHandle foliaTask;
         private boolean scheduled;
         private volatile boolean cancelled;
 
         public boolean isCancelled() {
+            BukkitTask bukkit;
+            FoliaTaskHandle folia;
             synchronized (lock) {
-                return cancelled;
+                if (cancelled) {
+                    return true;
+                }
+                bukkit = bukkitTask;
+                folia = foliaTask;
             }
+            // 外部按 BukkitTask/实体退役取消任务时不会回调本对象，必须跟随底层句柄状态。
+            return bukkit != null && bukkit.isCancelled() || folia != null && folia.isCancelled();
         }
 
         public void cancel() {
             BukkitTask bukkit;
-            PlatformExecutor.PlatformTask platform;
+            FoliaTaskHandle folia;
             synchronized (lock) {
                 if (cancelled) {
                     return;
                 }
                 cancelled = true;
                 bukkit = bukkitTask;
-                platform = platformTask;
+                folia = foliaTask;
             }
             if (bukkit != null) {
                 bukkit.cancel();
             }
-            if (platform != null) {
-                platform.cancel();
+            if (folia != null) {
+                folia.cancel();
             }
         }
 
@@ -83,11 +91,7 @@ public final class XSeriesScheduler {
                 attachBukkitTask(handle);
                 return new RunnableTaskHandle(plugin, this, handle.getTaskId());
             }
-            PlatformExecutor.PlatformTask handle = ExecutorKt.submit(false, true, delay, period, task -> {
-                runSafely();
-                return Unit.INSTANCE;
-            });
-            attachPlatformTask(handle);
+            attachFoliaTask(XSeriesFoliaScheduler.runAsync(plugin, this::runSafely, delay, period));
             return new RunnableTaskHandle(plugin, this, nextFoliaTaskId());
         }
 
@@ -99,11 +103,7 @@ public final class XSeriesScheduler {
                 return runTaskTimerAsynchronously(plugin, delay, period);
             }
             markScheduled();
-            PlatformExecutor.PlatformTask handle = OwnedExecutionKt.submitEntityOwned(entity, delay, period, null, task -> {
-                runSafely();
-                return Unit.INSTANCE;
-            });
-            attachPlatformTask(handle);
+            attachFoliaTask(XSeriesFoliaScheduler.runEntity(plugin, entity, this::runSafely, this::markCancelled, delay, period));
             return new RunnableTaskHandle(plugin, this, nextFoliaTaskId());
         }
 
@@ -133,10 +133,16 @@ public final class XSeriesScheduler {
             }
         }
 
-        private void attachPlatformTask(PlatformExecutor.PlatformTask handle) {
+        private void markCancelled() {
+            synchronized (lock) {
+                cancelled = true;
+            }
+        }
+
+        private void attachFoliaTask(FoliaTaskHandle handle) {
             boolean cancelNow;
             synchronized (lock) {
-                platformTask = handle;
+                foliaTask = handle;
                 cancelNow = cancelled;
             }
             if (cancelNow) {
@@ -148,11 +154,11 @@ public final class XSeriesScheduler {
     private static class DelegatingTask implements BukkitTask {
 
         private final Plugin plugin;
-        private final PlatformExecutor.PlatformTask task;
+        private final FoliaTaskHandle task;
         private final int taskId;
         private volatile boolean cancelled;
 
-        private DelegatingTask(Plugin plugin, PlatformExecutor.PlatformTask task, int taskId) {
+        private DelegatingTask(Plugin plugin, FoliaTaskHandle task, int taskId) {
             this.plugin = plugin;
             this.task = task;
             this.taskId = taskId;
@@ -175,7 +181,7 @@ public final class XSeriesScheduler {
 
         @Override
         public boolean isCancelled() {
-            return cancelled;
+            return cancelled || task.isCancelled();
         }
 
         @Override

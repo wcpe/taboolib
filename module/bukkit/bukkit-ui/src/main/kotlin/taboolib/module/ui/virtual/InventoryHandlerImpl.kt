@@ -16,8 +16,8 @@ import org.bukkit.entity.Player
 import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.inventory.ItemStack
 import taboolib.common.UnsupportedVersionException
-import taboolib.common.platform.function.isPrimaryThread
-import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
+import taboolib.common.platform.function.supplyEntityOwned
 import taboolib.module.nms.MinecraftVersion
 import taboolib.module.nms.Packet
 import taboolib.module.nms.sendBundlePacket
@@ -161,6 +161,7 @@ class InventoryHandlerImpl : InventoryHandler() {
         var stateId = 0
 
         var isOpened = false
+        @Volatile
         var isClosed = false
         var onCloseCallback: (() -> Unit)? = null
         var onClickCallback: (RemoteInventory.ClickEvent.() -> Unit)? = null
@@ -222,7 +223,7 @@ class InventoryHandlerImpl : InventoryHandler() {
             items += contents
             // 玩家部分
             if (storageContents == null) {
-                items += viewer.getStorageItems().map { it ?: air }
+                items += supplyEntityOwned(viewer) { viewer.getStorageItems().map { it ?: air } }.joinPreservingCause()
             } else {
                 items += storageContents
                 items += List(36 - storageContents.size) { air }
@@ -299,17 +300,10 @@ class InventoryHandlerImpl : InventoryHandler() {
                     viewer.sendPacket(NMS16PacketPlayOutCloseWindow(id))
                 }
             }
-            // 处理回调
-            if (isPrimaryThread) {
+            // 回调与事件都可能访问玩家实体状态，必须在同一个实体归属任务中按序执行
+            submitEntityOwned(viewer) {
                 onCloseCallback?.invoke()
-            } else {
-                submit { onCloseCallback?.invoke() }
-            }
-            // 唤起事件
-            if (isPrimaryThread) {
                 Bukkit.getPluginManager().callEvent(InventoryCloseEvent(createInventoryView()))
-            } else {
-                submit { Bukkit.getPluginManager().callEvent(InventoryCloseEvent(createInventoryView())) }
             }
         }
 
@@ -329,7 +323,7 @@ class InventoryHandlerImpl : InventoryHandler() {
                     val button = packet.read<Int>("button")!!
                     // val d = packet.read<Short>("d")!!
                     val shift = packet.read<Any>("shift").toString()
-                    handle(slot, button, shift)
+                    submitOwnedClick { handle(slot, button, shift) }
                 }
                 // 1.17, 1.18, 1.19, 1.20
                 in MinecraftVersion.V1_17..Int.MAX_VALUE -> {
@@ -337,7 +331,7 @@ class InventoryHandlerImpl : InventoryHandler() {
                     val slotNum = packet.read<Int>("slotNum")!!
                     val buttonNum = packet.read<Int>("buttonNum")!!
                     val clickType = packet.read<Any>(if (MinecraftVersion.isUnobfuscated) "containerInput" else "clickType").toString()
-                    handle(slotNum, buttonNum, clickType)
+                    submitOwnedClick { handle(slotNum, buttonNum, clickType) }
                 }
 
                 MinecraftVersion.V1_8 -> {
@@ -357,10 +351,18 @@ class InventoryHandlerImpl : InventoryHandler() {
                         else -> "UNKNOWN"
                     }
 
-                    handle(slot, button, translatedShift)
+                    submitOwnedClick { handle(slot, button, translatedShift) }
                 }
                 // 不支持
                 else -> throw UnsupportedVersionException()
+            }
+        }
+
+        private fun submitOwnedClick(action: () -> Unit) {
+            submitEntityOwned(viewer) {
+                if (!isClosed && InventoryHandler.playerRemoteInventoryMap[viewer.name] === this@VInventory) {
+                    action()
+                }
             }
         }
 
@@ -401,8 +403,8 @@ class InventoryHandlerImpl : InventoryHandler() {
                 slotNum < inventory.size -> inventory.getItem(slotNum)
                 else -> inventory.getStorageItem(slotNum - inventory.size)
             }
-            // 处理回调
-            submit { onClickCallback?.invoke(RemoteInventory.ClickEvent(vClickType.toBukkit(), slotNum, buttonNum, clickItem ?: air)) }
+            // 处理回调（handle 固定由实体归属任务调用，此处已在归属线程）
+            onClickCallback?.invoke(RemoteInventory.ClickEvent(vClickType.toBukkit(), slotNum, buttonNum, clickItem ?: air))
             // 处理页面
             if (clickItem.isNotAir()) {
                 // 一般点击方式
@@ -470,6 +472,7 @@ class InventoryHandlerImpl : InventoryHandler() {
         }
     }
 }
+
 
 // 1.19
 

@@ -11,6 +11,7 @@ import taboolib.common.platform.Ghost
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.event.SubscribeEvent
+import taboolib.common.platform.function.submitEntityOwned
 import taboolib.common.util.unsafeLazy
 import taboolib.module.nms.MinecraftVersion
 import taboolib.module.nms.PacketReceiveEvent
@@ -84,11 +85,15 @@ abstract class InventoryHandler {
                     val player = e.player
                     val remoteInventory = playerRemoteInventoryMap[player.name]
                     if (remoteInventory != null && (remoteInventory.id == id || id == 0)) {
-                        playerRemoteInventoryMap.remove(player.name)?.close(sendPacket = false)
-                        try {
-                            player.updateInventory()
-                        } catch (ex: NoSuchMethodError) {
-                            ex.printStackTrace()
+                        submitEntityOwned(player) {
+                            if (playerRemoteInventoryMap.remove(player.name, remoteInventory)) {
+                                remoteInventory.close(sendPacket = false)
+                                try {
+                                    player.updateInventory()
+                                } catch (ex: NoSuchMethodError) {
+                                    ex.printStackTrace()
+                                }
+                            }
                         }
                     }
                 }
@@ -114,15 +119,21 @@ abstract class InventoryHandler {
                     if (virtualInventory != null) {
                         val builder = MenuHolder.fromInventory(virtualInventory)
                         if (builder is AnvilCallback) {
-                            builder.invoke(player, text, virtualInventory)
+                            submitEntityOwned(player) {
+                                if (playerRemoteInventoryMap[player.name]?.inventory === virtualInventory) {
+                                    builder.invoke(player, text, virtualInventory)
+                                }
+                            }
                         }
                     }
                     // 普通容器处理
                     else {
-                        val openInventory = InventoryViewProxy.getTopInventory(player.openInventory)
-                        val builder = MenuHolder.fromInventory(openInventory)
-                        if (builder is AnvilCallback) {
-                            builder.invoke(player, text, openInventory)
+                        submitEntityOwned(player) {
+                            val openInventory = InventoryViewProxy.getTopInventory(player.openInventory)
+                            val builder = MenuHolder.fromInventory(openInventory)
+                            if (builder is AnvilCallback) {
+                                builder.invoke(player, text, openInventory)
+                            }
                         }
                     }
                 }

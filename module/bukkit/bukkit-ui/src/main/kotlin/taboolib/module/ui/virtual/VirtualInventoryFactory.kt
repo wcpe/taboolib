@@ -9,8 +9,7 @@ import org.bukkit.event.inventory.InventoryOpenEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
-import taboolib.common.platform.function.isPrimaryThread
-import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.supplyEntityOwned
 import taboolib.module.nms.MinecraftVersion
 import taboolib.module.ui.ClickEvent
 import taboolib.module.ui.ClickType
@@ -29,17 +28,16 @@ fun Inventory.virtualize(storageContents: List<ItemStack>? = null): VirtualInven
  * 使玩家打开虚拟页面
  */
 fun HumanEntity.openVirtualInventory(inventory: VirtualInventory, updateId: Boolean = true): RemoteInventory {
-    val remoteInventory = InventoryHandler.instance.openInventory(this as Player, inventory, ItemStack(Material.AIR), updateId)
-    inventory.remoteInventory = remoteInventory
-    InventoryHandler.playerRemoteInventoryMap[name] = remoteInventory
-    // 唤起事件
-    if (isPrimaryThread) {
+    val player = this as Player
+    return supplyEntityOwned(player) {
+        val remoteInventory = InventoryHandler.instance.openInventory(player, inventory, ItemStack(Material.AIR), updateId)
+        inventory.remoteInventory = remoteInventory
+        InventoryHandler.playerRemoteInventoryMap[player.name] = remoteInventory
         Bukkit.getPluginManager().callEvent(InventoryOpenEvent(remoteInventory.createInventoryView()))
-    } else {
-        submit { Bukkit.getPluginManager().callEvent(InventoryOpenEvent(remoteInventory.createInventoryView())) }
-    }
-    return remoteInventory
+        remoteInventory
+    }.joinPreservingCause()
 }
+
 
 fun RemoteInventory.inject(menu: Basic) = inject(menu as ChestImpl)
 

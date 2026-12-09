@@ -2,9 +2,12 @@ package taboolib.module.nms
 
 import org.bukkit.Bukkit
 import org.bukkit.Chunk
+import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
 import taboolib.common.UnsupportedVersionException
+import taboolib.common.platform.function.schedulerService
+import taboolib.common.platform.function.submitLocationOwned
 import taboolib.common.platform.function.supplyLocationOwned
 import taboolib.common.util.Location
 import java.util.concurrent.CompletableFuture
@@ -78,11 +81,30 @@ fun Block.updateLight(lightType: LightType, viewers: Collection<Player>) {
             // 更新邻边区块 (为了防止光只在一个区块的尴尬局面)
             (-1..1).forEach { x ->
                 (-1..1).forEach { z ->
-                    nmsProxy<NMSLight>().updateLight(world.getChunkAt(chunk.x + x, chunk.z + z), viewers)
+                    updateLightChunkOwned(world, chunk.x + x, chunk.z + z, y, viewers)
                 }
             }
         }
     }.joinPreservingCause()
+}
+
+private fun updateLightChunkOwned(world: World, chunkX: Int, chunkZ: Int, y: Int, viewers: Collection<Player>) {
+    val location = Location(world.name, chunkX * 16 + 8.0, y.toDouble(), chunkZ * 16 + 8.0)
+    val update = {
+        nmsProxy<NMSLight>().updateLight(world.getChunkAt(chunkX, chunkZ), viewers)
+    }
+    val owned = schedulerService?.let { scheduler ->
+        runCatching { scheduler.isOwnedByCurrentThread(location) }.getOrDefault(false)
+    } ?: true
+    if (owned) {
+        update()
+    } else {
+        // 邻接区块可能属于其他 Folia 区域。同步 API 不能跨区等待，
+        // 投递到邻接区块所属区域执行；普通 Bukkit 主线程拥有全部位置，仍同步执行。
+        submitLocationOwned(location) {
+            update()
+        }
+    }
 }
 
 private fun Block.ownedLocation(): Location {

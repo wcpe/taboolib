@@ -7,6 +7,8 @@ import taboolib.common.Inject
 import taboolib.common.platform.Schedule
 import taboolib.common.platform.event.SubscribeEvent
 import taboolib.common.platform.function.debug
+import taboolib.common.platform.function.schedulerService
+import taboolib.platform.callGlobal
 import taboolib.common.platform.function.warning
 import taboolib.expansion.ioc.bean.BeanContainer
 import taboolib.expansion.ioc.bean.BeanDefinition
@@ -242,7 +244,14 @@ object PlayerScope {
      * 解决插件热加载或 ACTIVE 阶段晚于玩家登录的情况。
      */
     fun loadOnlinePlayers() {
-        val online = Bukkit.getOnlinePlayers()
+        // 在线玩家名单属全局状态：区域化平台（Folia）必须在全局线程读取快照，
+        // 普通 Bukkit 保持调用线程直读的旧语义。player 对象仅取不可变 uniqueId，
+        // 快照取出后后续 DB 加载与线程归属无关。
+        val online = if (schedulerService?.isRegionized() == true) {
+            callGlobal { Bukkit.getOnlinePlayers().toList() }
+        } else {
+            Bukkit.getOnlinePlayers().toList()
+        }
         if (online.isNotEmpty()) {
             debug("[IoC] 为 ${online.size} 个在线玩家补充加载数据")
         }

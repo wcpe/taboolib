@@ -51,4 +51,9 @@ public class FoliaAdapterImpl implements FoliaAdapter {
     public boolean isOwnedByCurrentRegion(Entity entity) {
         return Bukkit.isOwnedByCurrentRegion(entity);
     }
+
+    @Override
+    public boolean isGlobalTickThread() {
+        return Bukkit.isGlobalTickThread();
+    }
 }

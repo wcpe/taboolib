@@ -28,6 +28,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
+import taboolib.platform.XSeriesScheduler;
 import org.bukkit.util.NumberConversions;
 import org.bukkit.util.Vector;
 
@@ -380,7 +381,7 @@ public final class Particles {
      * @since 3.0.0
      */
     public static BukkitTask circularBeam(Plugin plugin, double maxRadius, double rate, double radiusRate, double extend, ParticleDisplay display) {
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, circularBeam(maxRadius, rate, radiusRate, extend, display), 0, 1);
+        return XSeriesScheduler.runTaskTimerAsynchronously(plugin, circularBeam(maxRadius, rate, radiusRate, extend, display), 0, 1);
     }
 
     /**
@@ -542,7 +543,7 @@ public final class Particles {
     public static BukkitTask chaoticDoublePendulum(Plugin plugin, double radius, double gravity, double length, double length2,
                                                    double mass1, double mass2,
                                                    boolean dimension3, int speed, ParticleDisplay display) {
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, chaoticDoublePendulum(radius, gravity, length, length2, mass1, mass2, dimension3, speed, display), 0, 1);
+        return XSeriesScheduler.runTaskTimerAsynchronously(plugin, chaoticDoublePendulum(radius, gravity, length, length2, mass1, mass2, dimension3, speed, display), 0, 1);
     }
 
     /**
@@ -592,7 +593,7 @@ public final class Particles {
      * @since 3.0.0
      */
     public static BukkitTask magicCircles(Plugin plugin, double radius, double rate, double radiusRate, double distance, ParticleDisplay display) {
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, magicCircles(radius, rate, radiusRate, distance, display), 0, 1);
+        return XSeriesScheduler.runTaskTimerAsynchronously(plugin, magicCircles(radius, rate, radiusRate, distance, display), 0, 1);
     }
 
     /**
@@ -659,7 +660,7 @@ public final class Particles {
 
     public static void slash(Plugin plugin, double distance, boolean useWideSide,
                              Supplier<Double> size, Supplier<Double> speed, ParticleDisplay display) {
-        new BukkitRunnable() {
+        new XSeriesScheduler.XSeriesRunnable() {
             double distanceTraveled = 0;
 
             @Override
@@ -771,7 +772,7 @@ public final class Particles {
      */
     public static BukkitTask blackhole(Plugin plugin, int points, double radius, double rate, int mode, int time, ParticleDisplay display) {
         BooleanSupplier blackhole = blackhole(points, radius, rate, mode, time, display);
-        return new BukkitRunnable() {
+        return new XSeriesScheduler.XSeriesRunnable() {
             @Override
             public void run() {
                 if (!blackhole.getAsBoolean()) cancel();
@@ -944,7 +945,7 @@ public final class Particles {
      * @since 2.0.0
      */
     public static BukkitTask vortex(Plugin plugin, int points, double rate, ParticleDisplay display) {
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, vortex(points, rate, display), 0, 1);
+        return XSeriesScheduler.runTaskTimerAsynchronously(plugin, vortex(points, rate, display), 0, 1);
     }
 
     /**
@@ -1018,7 +1019,7 @@ public final class Particles {
      */
     public static BukkitTask moveRotatingAround(Plugin plugin, long update, double rate, double offsetx, double offsety, double offsetz,
                                                 Runnable runnable, ParticleDisplay... displays) {
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, moveRotatingAround(rate, offsetx, offsety, offsetz, runnable, displays), 0, update);
+        return XSeriesScheduler.runTaskTimerAsynchronously(plugin, moveRotatingAround(rate, offsetx, offsety, offsetz, runnable, displays), 0, update);
     }
 
     /**
@@ -1077,7 +1078,7 @@ public final class Particles {
      */
     public static BukkitTask moveAround(Plugin plugin, long update, double rate, double endRate, double offsetx, double offsety, double offsetz,
                                         Runnable runnable, ParticleDisplay... displays) {
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, moveAround(rate, endRate, offsetx, offsety, offsetz, runnable, displays), 0, update);
+        return XSeriesScheduler.runTaskTimerAsynchronously(plugin, moveAround(rate, endRate, offsetx, offsety, offsetz, runnable, displays), 0, update);
     }
 
     /**
@@ -1089,7 +1090,7 @@ public final class Particles {
      * @since 1.0.0
      */
     public static BukkitTask testDisplay(Plugin plugin, Runnable runnable) {
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, runnable, 0L, 1L);
+        return XSeriesScheduler.runTaskTimerAsynchronously(plugin, runnable, 0L, 1L);
     }
 
     /**
@@ -1138,7 +1139,7 @@ public final class Particles {
      */
     public static BukkitTask rotateAround(Plugin plugin, long update, double rate, double offsetx, double offsety, double offsetz,
                                           Runnable runnable, ParticleDisplay... displays) {
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, rotateAround(rate, offsetx, offsety, offsetz, runnable, displays), 0, update);
+        return XSeriesScheduler.runTaskTimerAsynchronously(plugin, rotateAround(rate, offsetx, offsety, offsetz, runnable, displays), 0, update);
     }
 
     /**
@@ -1210,7 +1211,7 @@ public final class Particles {
      */
     public static BukkitTask guard(Plugin plugin, long update, double rate, double offsetx, double offsety, double offsetz,
                                    Runnable runnable, ParticleDisplay... displays) {
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, guard(rate, offsetx, offsety, offsetz, runnable, displays), 0, update);
+        return XSeriesScheduler.runTaskTimerAsynchronously(plugin, guard(rate, offsetx, offsety, offsetz, runnable, displays), 0, update);
     }
 
     /**
@@ -1375,7 +1376,7 @@ public final class Particles {
     public static BukkitTask spread(Plugin plugin, int amount, int rate, Location start, Location originEnd,
                                     double offsetx, double offsety, double offsetz, ParticleDisplay display) {
         BooleanSupplier spread = spread(amount, rate, start, originEnd, offsetx, offsety, offsetz, display);
-        return new BukkitRunnable() {
+        return new XSeriesScheduler.XSeriesRunnable() {
             @Override
             public void run() {
                 if (!spread.getAsBoolean()) {
@@ -1453,7 +1454,7 @@ public final class Particles {
      * @since 1.0.0
      */
     public static BukkitTask atomic(Plugin plugin, int orbits, double radius, double rate, ParticleDisplay orbit) {
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, atomic(orbits, radius, rate, orbit), 0, 1);
+        return XSeriesScheduler.runTaskTimerAsynchronously(plugin, atomic(orbits, radius, rate, orbit), 0, 1);
     }
 
     /**
@@ -1540,7 +1541,7 @@ public final class Particles {
                                    double extension, double height, double speed, double rotationRate,
                                    boolean fadeUp, boolean fadeDown, ParticleDisplay display) {
         BooleanSupplier helix = helix(strings, radius, rate, extension, height, speed, rotationRate, fadeUp, fadeDown, display);
-        return new BukkitRunnable() {
+        return new XSeriesScheduler.XSeriesRunnable() {
             @Override
             public void run() {
                 if (!helix.getAsBoolean()) cancel();
@@ -1746,7 +1747,7 @@ public final class Particles {
     public static BukkitTask dnaReplication(Plugin plugin, double radius, double rate, int speed, double extension,
                                             int height, int hydrogenBondDist, ParticleDisplay display) {
         BooleanSupplier dnaReplication = dnaReplication(radius, rate, speed, extension, height, hydrogenBondDist, display);
-        return new BukkitRunnable() {
+        return new XSeriesScheduler.XSeriesRunnable() {
             @Override
             public void run() {
                 if (!dnaReplication.getAsBoolean()) {
@@ -1795,7 +1796,7 @@ public final class Particles {
      * @since 1.0.0
      */
     public static BukkitTask cloud(Plugin plugin, ParticleDisplay cloud, ParticleDisplay rain) {
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, cloud(cloud, rain), 0, 1);
+        return XSeriesScheduler.runTaskTimerAsynchronously(plugin, cloud(cloud, rain), 0, 1);
     }
 
     /**
@@ -2243,7 +2244,7 @@ public final class Particles {
      */
     public static BukkitTask tesseract(Plugin plugin, double size, double rate, double speed, long ticks, ParticleDisplay display) {
         BooleanSupplier tesseract = tesseract(size, rate, speed, ticks, display);
-        return new BukkitRunnable() {
+        return new XSeriesScheduler.XSeriesRunnable() {
             @Override
             public void run() {
                 if (!tesseract.getAsBoolean()) cancel();
@@ -2455,7 +2456,7 @@ public final class Particles {
                                         double neuron, boolean prototype, int speed, ParticleDisplay display) {
         List<BukkitTask> tasks = new ArrayList<>();
         for (BooleanSupplier task : star(points, spikes, rate, spikeLength, coreRadius, neuron, prototype, speed, display)) {
-            tasks.add(new BukkitRunnable() {
+            tasks.add(new XSeriesScheduler.XSeriesRunnable() {
                 @Override
                 public void run() {
                     if (!task.getAsBoolean()) cancel();
@@ -2617,7 +2618,7 @@ public final class Particles {
      */
     public static BukkitTask meguminExplosion(Plugin plugin, double size, ParticleDisplay display) {
         BooleanSupplier explosion = meguminExplosion(size, display);
-        return new BukkitRunnable() {
+        return new XSeriesScheduler.XSeriesRunnable() {
             @Override
             public void run() {
                 if (!explosion.getAsBoolean()) {
@@ -2677,7 +2678,7 @@ public final class Particles {
      */
     public static BukkitTask explosionWave(Plugin plugin, double rate, ParticleDisplay display, ParticleDisplay secDisplay) {
         BooleanSupplier explosionWave = explosionWave(rate, display, secDisplay);
-        return new BukkitRunnable() {
+        return new XSeriesScheduler.XSeriesRunnable() {
             @Override
             public void run() {
                 if (!explosionWave.getAsBoolean()) cancel();
@@ -2852,7 +2853,7 @@ public final class Particles {
     public static BukkitTask displayRenderedImage(Plugin plugin, Map<double[], Color> render, Callable<Location> location,
                                                   int repeat, long period, int quality, int speed, float size) {
         BooleanSupplier displayRenderedImage = displayRenderedImage(render, location, repeat, quality, speed, size);
-        return new BukkitRunnable() {
+        return new XSeriesScheduler.XSeriesRunnable() {
             @Override
             public void run() {
                 if (!displayRenderedImage.getAsBoolean()) cancel();

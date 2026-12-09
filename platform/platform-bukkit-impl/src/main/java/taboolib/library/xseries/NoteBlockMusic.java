@@ -28,10 +28,10 @@ import org.bukkit.Note;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
-import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import taboolib.platform.XSeriesScheduler;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -659,15 +659,21 @@ public final class NoteBlockMusic {
         if (ascendLevel > 7) throw new IllegalArgumentException("Note ascend level cannot be greater than 7");
         if (delay <= 0) throw new IllegalArgumentException("Delay ticks must be at least 1");
 
-        return new BukkitRunnable() {
+        return new XSeriesScheduler.XSeriesRunnable() {
             int repeating = ascendLevel;
 
             @Override
             public void run() {
-                player.playNote(playTo.getLocation(), instrument, Note.natural(1, Note.Tone.values()[ascendLevel - repeating]));
+                Note.Tone[] tones = Note.Tone.values();
+                int toneIndex = ascendLevel - repeating;
+                if (toneIndex >= tones.length) {
+                    cancel();
+                    return;
+                }
+                player.playNote(playTo.getLocation(), instrument, Note.natural(1, tones[toneIndex]));
                 if (repeating-- == 0) cancel();
             }
-        }.runTaskTimerAsynchronously(plugin, 0, delay);
+        }.runTaskTimerOwnedBy(plugin, playTo, 0, delay);
     }
 
     /**

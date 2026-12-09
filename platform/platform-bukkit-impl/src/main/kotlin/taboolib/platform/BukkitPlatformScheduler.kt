@@ -2,7 +2,6 @@ package taboolib.platform
 
 import org.bukkit.Bukkit
 import org.bukkit.World
-import org.bukkit.entity.Entity
 import org.bukkit.scheduler.BukkitRunnable
 import taboolib.common.Inject
 import taboolib.common.platform.Awake
@@ -30,14 +29,8 @@ class BukkitPlatformScheduler : PlatformScheduler by schedulerBackend
 internal val schedulerBackend: PlatformScheduler =
     if (Folia.isFolia) FoliaSchedulerBackend() else BukkitSchedulerBackend()
 
-/** 把现有实体绑定到调度作用域，不读取实体的位置，也不查找实体。 */
-fun Entity.asSchedulerTarget(): EntityTarget = BukkitEntityTarget(this)
-
-private class BukkitEntityTarget(val entity: Entity) : EntityTarget
-
-internal fun EntityTarget.requireBukkitEntity(): Entity {
-    return requireNotNull((this as? BukkitEntityTarget)?.entity) { "需要由 Bukkit 实体创建的调度目标" }
-}
+// 实体调度目标的创建/校验/解包已分离到 BukkitEntityTarget.kt——
+// 该层纯逻辑与后端选择（schedulerBackend，依赖 Folia 探测）无关，分离后可独立加载与测试。
 
 internal fun Location.requireBukkitWorld(): World {
     return requireNotNull(world?.let(Bukkit::getWorld)) { "区域调度位置必须指定已加载的世界：$world" }
@@ -57,6 +50,14 @@ internal class BukkitSchedulerBackend : PlatformScheduler {
         location.requireBukkitWorld()
         return mainScope
     }
+
+    override fun targetOf(entity: Any): EntityTarget = bukkitTargetOf(entity)
+
+    // 普通 Bukkit 没有区域概念，一切归属主线程：主线程拥有一切实体与位置，其余线程均不拥有。
+    // 与旧 runSync 的主线程直执语义一致，与实体是否存活无关（旧语义下没有退役概念）。
+    override fun isOwnedByCurrentThread(target: EntityTarget): Boolean = Bukkit.isPrimaryThread()
+
+    override fun isOwnedByCurrentThread(location: Location): Boolean = Bukkit.isPrimaryThread()
 
     override fun entity(target: EntityTarget, onRetired: Runnable?): Scope {
         val entity = target.requireBukkitEntity()

@@ -55,8 +55,10 @@ internal class FoliaSchedulerBackend : PlatformScheduler {
 
     override fun async(): Scope = asyncScope
 
+    override fun isRegionized(): Boolean = true
+
     override fun region(location: Location): Scope {
-        val target = with(location) { org.bukkit.Location(requireBukkitWorld(), x, y, z, yaw, pitch) }
+        val target = location.requireBukkitLocation()
         return Scope { delay, period, task ->
             val plugin = BukkitPlugin.getInstance()
             val scheduler = regionScheduler
@@ -67,6 +69,18 @@ internal class FoliaSchedulerBackend : PlatformScheduler {
             }
             Task { handle.cancel() }
         }
+    }
+
+    override fun targetOf(entity: Any): EntityTarget = bukkitTargetOf(entity)
+
+    // 归属判断直调适配器（编译期类型安全，无反射）：已退役/已移除的实体不属于任何区域，
+    // isOwnedByCurrentRegion 返回 false，调用方自然落入投递路径触发退休回调。
+    override fun isOwnedByCurrentThread(target: EntityTarget): Boolean {
+        return foliaAdapter().isOwnedByCurrentRegion(target.requireBukkitEntity())
+    }
+
+    override fun isOwnedByCurrentThread(location: Location): Boolean {
+        return foliaAdapter().isOwnedByCurrentRegion(location.requireBukkitLocation())
     }
 
     override fun entity(target: EntityTarget, onRetired: Runnable?): Scope {
@@ -99,4 +113,21 @@ internal class FoliaSchedulerBackend : PlatformScheduler {
             return handle?.let { Task { it.cancel() } } ?: Task { }
         }
     }
+}
+
+/** 跨平台位置转为 Bukkit 位置快照，世界必须已加载（与区域调度的校验口径一致）。 */
+private fun Location.requireBukkitLocation(): org.bukkit.Location {
+    return org.bukkit.Location(requireBukkitWorld(), x, y, z, yaw, pitch)
+}
+
+/**
+ * 获取 Folia 直调适配器；未就绪时抛出带明确信息的异常。
+ * 后端只在 Folia 环境装配，正常不会走到这里——抛出表示探测或初始化存在缺陷。
+ */
+private fun foliaAdapter(): FoliaAdapter {
+    return FoliaExecutor.adapter()
+        ?: throw IllegalStateException(
+            "Folia 适配器未就绪：当前不是 Folia 环境却走了归属调度路径，或适配器初始化失败",
+            FoliaExecutor.adapterError(),
+        )
 }

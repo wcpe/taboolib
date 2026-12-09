@@ -12,9 +12,13 @@ dependencies {
     implementation(project(":platform:platform-bukkit"))
     compileOnly(project(":common-util"))
     compileOnly(project(":common-platform-api"))
-    compileOnly("ink.ptms.core:v12104:12104:universal")
-    // Folia 调度类型可见性（探针直接引用 threadedregions 调度器接口）
+    // Folia 调度类型可见性（探针直接引用 threadedregions 调度器接口）。
+    // 必须先于 ink.ptms.core 声明：ptms core 的旧版 org.bukkit 类不含 teleportAsync 等
+    // Folia 方法，先声明者赢得 classpath 遮蔽，否则编译期不可见。
     compileOnly("io.paper:folia-api:1.20.4")
+    // folia-api 赢得遮蔽后 Player 父型追溯需要 adventure 类型
+    compileOnly("net.kyori:adventure-api:4.14.0")
+    compileOnly("ink.ptms.core:v12104:12104:universal")
 }
 
 tasks {
@@ -60,6 +64,9 @@ mcTestkit {
         platform = folia
         version = "1.20.4"
         port = 25700
+        // 模板注入 threaded-regions.threads=4：容器内 JVM 自动识别的 tick 线程数常为 1，
+        // 多区域竞争验证需要显式抬升区域调度线程池
+        templateDirectory("mc-testkit-folia-template")
         // 本地 publishToMavenLocal 不产生 .sha1 文件；dev 模式允许下载器自行生成校验值。
         // 同步等待超时压到 1 秒，让 tick 线程误用 sync 的诊断路径可在 E2E 时限内验证。
         env("JAVA_TOOL_OPTIONS", "-Dtaboolib.dev=true -Dtaboolib.syncExecutor.timeoutMillis=1000")
@@ -71,6 +78,11 @@ mcTestkit {
             username = "FoliaBot"
             action = "folia-thread-model"
         }
+    }
+
+    // 多区域真实竞争：无需 bot，ACTIVE 即跑（服务端内部构造双区域）
+    scenario("folia-multi-region") {
+        backend = "folia"
     }
 
     versionMatrix("nms") {

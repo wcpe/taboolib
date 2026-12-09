@@ -124,11 +124,24 @@ class TestFoliaOwnedExecution : Test() {
         }
 
         results += probe("区域线程调用 sync 超时后明确失败") {
-            val failure = supplyLocationOwned(location) {
-                runCatching { sync { Thread.currentThread() } }.exceptionOrNull()
-            }.await()
-            check(failure is IllegalStateException && failure.message?.contains("等待同步任务执行超时") == true) {
-                "区域线程误用 sync 未给出超时诊断: $failure"
+            // 确定性构造超时：先用闩锁任务占住全局车道，区域车道内的 sync 必然等不到执行。
+            // （多线程 Folia 下全局车道空闲时 sync 可能侥幸成功，环境概率不构成本探针的语义。）
+            val blockerEntered = java.util.concurrent.CountDownLatch(1)
+            val blockerRelease = java.util.concurrent.CountDownLatch(1)
+            taboolib.common.platform.function.submit {
+                blockerEntered.countDown()
+                blockerRelease.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            check(blockerEntered.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "全局车道阻塞任务未进入" }
+            try {
+                val failure = supplyLocationOwned(location) {
+                    runCatching { sync { Thread.currentThread() } }.exceptionOrNull()
+                }.await()
+                check(failure is IllegalStateException && failure.message?.contains("等待同步任务执行超时") == true) {
+                    "区域线程误用 sync 未给出超时诊断: $failure"
+                }
+            } finally {
+                blockerRelease.countDown()
             }
         }
 

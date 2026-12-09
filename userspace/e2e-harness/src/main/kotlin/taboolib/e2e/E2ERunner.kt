@@ -26,6 +26,7 @@ object E2ERunner {
 
     private val expectedTestClasses = setOf(
         "taboolib.e2e.TestFoliaDirectDispatch",
+        "taboolib.e2e.TestFoliaOwnedExecution",
         "taboolib.module.ai.test.TestSimpleAi",
         "taboolib.module.incision.test.TestIncision",
         "taboolib.module.nms.test.TestDataSerializer",

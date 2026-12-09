@@ -56,6 +56,23 @@ mcTestkit {
         pluginUnderTest(from = tasks.named<ShadowJar>("shadowJar"))
     }
 
+    backend("folia") {
+        platform = folia
+        version = "1.20.4"
+        port = 25700
+        // 本地 publishToMavenLocal 不产生 .sha1 文件；dev 模式允许下载器自行生成校验值。
+        // 同步等待超时压到 1 秒，让 tick 线程误用 sync 的诊断路径可在 E2E 时限内验证。
+        env("JAVA_TOOL_OPTIONS", "-Dtaboolib.dev=true -Dtaboolib.syncExecutor.timeoutMillis=1000")
+    }
+
+    scenario("folia-thread-model") {
+        backend = "folia"
+        bot {
+            username = "FoliaBot"
+            action = "folia-thread-model"
+        }
+    }
+
     versionMatrix("nms") {
         platform = paper
         portBase = 25600

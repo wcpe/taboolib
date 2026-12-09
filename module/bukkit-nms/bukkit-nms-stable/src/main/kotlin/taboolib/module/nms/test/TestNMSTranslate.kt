@@ -9,6 +9,7 @@ import org.bukkit.potion.PotionData
 import org.bukkit.potion.PotionEffectType
 import org.bukkit.potion.PotionType
 import taboolib.common.Test
+import taboolib.common.platform.function.supplyLocationOwned
 import taboolib.library.xseries.XMaterial
 import taboolib.module.nms.MinecraftVersion
 import taboolib.module.nms.getDisplayName
@@ -18,6 +19,7 @@ import taboolib.module.nms.getLanguageKey
 import taboolib.module.nms.getName
 import taboolib.platform.util.buildItem
 import taboolib.platform.util.modifyMeta
+import java.util.concurrent.TimeUnit
 
 /**
  * TabooLib
@@ -84,19 +86,23 @@ object TestNMSTranslate : Test() {
                 assert(PotionEffectType.values().filterNotNull().count { it.getI18nName() == "NO_LOCALE" })
             },
             sandbox("NMSTranslate:getI18nName(Entity)") {
-                // 和平难度禁止生成敌对生物，使用被动生物仍能覆盖实体语言键解析。
-                val entity1 = world.spawnEntity(world.spawnLocation, EntityType.COW)
-                val entity2 = world.spawnEntity(world.spawnLocation, EntityType.VILLAGER) as Villager
-                val entity3 = world.spawnEntity(world.spawnLocation, EntityType.VILLAGER) as Villager
-                entity3.profession = Villager.Profession.FARMER
-                val entities = listOf(entity1, entity2, entity3)
-                try {
-                    assert(entities.count { it.getI18nName() == "NO_LOCALE" })
-                    entity1.customName = "E2E_ENTITY"
-                    check(entity1.getDisplayName() == "E2E_ENTITY")
-                } finally {
-                    entities.forEach { it.remove() }
-                }
+                val spawn = world.spawnLocation
+                val ownedLocation = taboolib.common.util.Location(world.name, spawn.x, spawn.y, spawn.z)
+                supplyLocationOwned(ownedLocation) {
+                    // 和平难度禁止生成敌对生物，使用被动生物仍能覆盖实体语言键解析。
+                    val entity1 = world.spawnEntity(spawn, EntityType.COW)
+                    val entity2 = world.spawnEntity(spawn, EntityType.VILLAGER) as Villager
+                    val entity3 = world.spawnEntity(spawn, EntityType.VILLAGER) as Villager
+                    entity3.profession = Villager.Profession.FARMER
+                    val entities = listOf(entity1, entity2, entity3)
+                    try {
+                        assert(entities.count { it.getI18nName() == "NO_LOCALE" })
+                        entity1.customName = "E2E_ENTITY"
+                        check(entity1.getDisplayName() == "E2E_ENTITY")
+                    } finally {
+                        entities.forEach { it.remove() }
+                    }
+                }.get(10, TimeUnit.SECONDS)
             },
         )
     }

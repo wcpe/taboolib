@@ -62,10 +62,13 @@ class TypeBossBar : Type {
             return
         }
         if (sender is ProxyPlayer) {
-            val bossBar = Bukkit.createBossBar(text!!.translate(sender, *args).replaceWithOrder(*args), color, style)
-            bossBar.progress = if (method == "INCREASE") 0.0 else 1.0
             val player = sender.cast<org.bukkit.entity.Player>()
+            // BossBar 的创建、初始化与玩家关联全部收敛到玩家实体归属线程：
+            // 调用方线程未知（可能是任意区域线程或异步线程），在归属线程外操作
+            // BossBar 在 Folia 下违反线程模型。普通 Bukkit 语义不变（归属即主线程）。
             submitEntityOwned(player) {
+                val bossBar = Bukkit.createBossBar(text!!.translate(sender, *args).replaceWithOrder(*args), color, style)
+                bossBar.progress = if (method == "INCREASE") 0.0 else 1.0
                 bossBar.addPlayer(player)
                 submitEntityOwned(player, period = period) {
                     val progress = bossBar.progress + if (method == "INCREASE") step else -step

@@ -1,6 +1,6 @@
 package taboolib.common.util
 
-import taboolib.common.platform.function.isPrimaryThread
+import taboolib.common.platform.function.isGlobalThread
 import taboolib.common.platform.function.submit
 import taboolib.common.platform.service.PlatformExecutor
 import java.util.concurrent.CompletableFuture
@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * 默认 30 秒。可用系统属性 `taboolib.syncExecutor.timeoutMillis` 调整；设为不大于 0 的值无效。
  *
- * 为什么需要超时：这两个函数在「非主线程」调用时会先把任务经 [submit] 投递到
+ * 为什么需要超时：这两个函数在非全局调度线程调用时会先把任务经 [submit] 投递到
  * 同步调度线程（旧 Bukkit 主线程 / Folia 全局区域线程），再阻塞等待结果。正常情况下
  * 不会死锁——但若同步调度线程被反向阻塞（例如正等待当前线程持有的资源）或服务端卡死，
  * 无超时的 `join` 会永久悬挂。超时把「永久悬挂」变成「响亮失败」，便于定位真正的死锁源，
@@ -45,19 +45,19 @@ private enum class SyncSubmitState {
  * （`taboolib.common.platform.function.submitEntityOwned`/`submitLocationOwned` 等），
  * 否则违反 Folia 线程模型。此处只适合访问全局状态（如在线玩家名单）或纯内存逻辑。
  *
- * @throws IllegalStateException 如果当前线程为主线程
+ * @throws IllegalStateException 如果当前线程为全局调度线程
  * @return 任务返回值
  */
 fun <T> sync(func: () -> T): T {
-    if (isPrimaryThread) {
-        error("Cannot run sync task in main thread.")
+    if (isGlobalThread) {
+        error("Cannot run sync task in global thread.")
     }
     return submitSyncAndWait(func)
 }
 
 /**
  * 在异步线程执行一个同步任务，并等待其完成
- * 与 [sync] 不同，[runSync] 不会抛出异常，而是直接返回主线程执行
+ * 与 [sync] 不同，[runSync] 不会抛出异常，而是在全局调度线程直接执行
  *
  * Folia 语义警告：与 [sync] 相同，任务在 Folia 全局区域线程执行，**不可访问实体/区域状态**，
  * 实体操作须改用归属执行（`submitEntityOwned`/`submitLocationOwned` 等）。详见 [sync] 文档。
@@ -65,7 +65,7 @@ fun <T> sync(func: () -> T): T {
  * @return 任务返回值
  */
 fun <T> runSync(func: () -> T): T {
-    if (isPrimaryThread) {
+    if (isGlobalThread) {
         return func()
     }
     return submitSyncAndWait(func)

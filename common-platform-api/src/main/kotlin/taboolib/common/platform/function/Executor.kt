@@ -24,6 +24,10 @@ fun runTask(executor: Runnable): PlatformExecutor.PlatformTask {
 /**
  * 注册一个调度器
  *
+ * Folia 语义：`async = false` 时任务在全局区域线程执行，只能访问在线玩家名单、
+ * 计分板等全局状态或纯内存逻辑；不得访问实体、方块、区块等区域状态。此类操作应使用
+ * `submitEntityOwned` / `submitLocationOwned`（或 supply 变体）按目标归属执行。
+ *
  * @param now 是否立即执行
  * @param async 是否异步执行
  * @param delay 延迟执行时间

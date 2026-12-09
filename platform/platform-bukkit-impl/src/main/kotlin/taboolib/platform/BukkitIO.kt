@@ -31,7 +31,11 @@ class BukkitIO : PlatformIO {
         get() = plugin.description.version
 
     override val isPrimaryThread: Boolean
+        // 保留 Bukkit 原始语义：Folia 下表示任意 tick 线程，供遗留同步/异步上下文判断使用。
         get() = Bukkit.isPrimaryThread()
+
+    override val isGlobalThread: Boolean
+        get() = FoliaThreading.isGlobalThread()
 
     @Suppress("UNCHECKED_CAST")
     override fun <T> server(): T {

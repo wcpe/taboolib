@@ -55,6 +55,8 @@ internal class FoliaSchedulerBackend : PlatformScheduler {
 
     override fun async(): Scope = asyncScope
 
+    override fun isRegionized(): Boolean = true
+
     override fun region(location: Location): Scope {
         val target = location.requireBukkitLocation()
         return Scope { delay, period, task ->

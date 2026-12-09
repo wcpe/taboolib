@@ -21,6 +21,14 @@ interface PlatformScheduler {
     /** 不访问游戏世界或实体状态的任务。 */
     fun async(): Scope
 
+    /**
+     * 平台是否采用区域化线程模型（目前仅 Folia 为 true）。
+     *
+     * 跨平台模块可用它区分「为了区域归属必须切线程」与「普通 Bukkit 上的既有调度习惯」，
+     * 避免为了兼容 Folia 而改变旧 Bukkit 的调用线程语义。默认 false。
+     */
+    fun isRegionized(): Boolean = false
+
     /** 位置所属区域的任务；普通 Bukkit 上使用主线程。目标位置在此处快照。 */
     fun region(location: Location): Scope
 

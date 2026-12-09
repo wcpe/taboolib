@@ -14,6 +14,12 @@ interface PlatformIO {
 
     val isPrimaryThread: Boolean
 
+    /**
+     * 当前是否在全局调度线程。无区域模型的平台与 [isPrimaryThread] 相同。
+     */
+    val isGlobalThread: Boolean
+        get() = isPrimaryThread
+
     fun <T> server(): T
 
     fun info(vararg message: Any?)

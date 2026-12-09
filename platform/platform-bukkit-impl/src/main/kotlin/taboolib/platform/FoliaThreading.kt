@@ -21,7 +21,7 @@ internal object FoliaThreading {
         }
     }
 
-    fun isPrimaryThread(): Boolean {
+    fun isGlobalThread(): Boolean {
         if (!Folia.isFolia) {
             return Bukkit.isPrimaryThread()
         }

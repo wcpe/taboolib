@@ -26,19 +26,25 @@ import java.util.concurrent.TimeUnit
 object TestSimpleAi : Test() {
 
     override fun check(): List<Result> {
-        val worlds = Bukkit.getWorlds()
+        val worlds = snapshotWorlds()
         if (worlds.isEmpty()) {
             return listOf(Failure.of("AI:NO_WORLD"))
         }
         val world = worlds[0]
         val spawn = world.spawnLocation
+        // 玩家引用在全局车道快照；实体位置属实体状态，在实体归属线程取一次快照后传递，
+        // 避免在 mob 所属区域线程内跨区直读玩家位置。
+        val onlinePlayer = snapshotOnlinePlayer()
+        val playerLocation = onlinePlayer?.let { player ->
+            taboolib.common.platform.function.supplyEntityOwned(player) { player.location }.get(10, TimeUnit.SECONDS)
+        }
         val ownedLocation = taboolib.common.util.Location(world.name, spawn.x, spawn.y, spawn.z)
         return supplyLocationOwned(ownedLocation) {
-            checkInOwnedRegion(world)
+            checkInOwnedRegion(world, onlinePlayer, playerLocation)
         }.get(10, TimeUnit.SECONDS)
     }
 
-    private fun checkInOwnedRegion(world: World): List<Result> {
+    private fun checkInOwnedRegion(world: World, onlinePlayer: org.bukkit.entity.Player?, playerLocation: Location?): List<Result> {
         val results = arrayListOf<Result>()
         // 生成实体
         val mob = world.spawnEntity(world.spawnLocation, EntityType.VILLAGER) as Villager
@@ -200,7 +206,7 @@ object TestSimpleAi : Test() {
             }
         }
         results += sandbox("AI:navigationMove(Location)") {
-            val origin = prepareNavigationLocation(world)
+            val origin = prepareNavigationLocation(world, playerLocation)
             val navigationEntity = world.spawnEntity(origin, EntityType.VILLAGER) as Villager
             // Paper/Folia 都可能拒绝为同 tick 内尚未完成落地的新实体创建路径，等待实体稳定后验证真实导航行为。
             submitEntityOwned(navigationEntity, delay = 10) {
@@ -223,7 +229,7 @@ object TestSimpleAi : Test() {
             }
         }
         results += sandbox("AI:navigationMove(LivingEntity)") {
-            val origin = prepareNavigationLocation(world)
+            val origin = prepareNavigationLocation(world, playerLocation)
             val navigationEntity = world.spawnEntity(origin, EntityType.VILLAGER) as Villager
             val target = world.spawnEntity(origin.clone().add(3.0, 0.0, 0.0), EntityType.VILLAGER) as Villager
             // 等待导航实体与目标实体进入可寻路状态，避免把服务端实体初始化差异当作 API 失败。
@@ -262,11 +268,12 @@ object TestSimpleAi : Test() {
         results += sandbox("AI:controllerLookAt(Entity)") {
             try {
                 resetSelectors()
-                val target = Bukkit.getOnlinePlayers().firstOrNull() ?: error("AI player target is unavailable")
+                val target = onlinePlayer ?: error("AI player target is unavailable")
+                val targetLocation = playerLocation ?: error("AI player target location is unavailable")
                 mob.controllerLookAt(target)
                 val controller = pathfinderExecutor.getControllerLook(mob)
-                check(controller.getProperty<Double>(controllerWantedX, remap = controllerLookRemap) == target.location.x)
-                check(controller.getProperty<Double>(controllerWantedZ, remap = controllerLookRemap) == target.location.z)
+                check(controller.getProperty<Double>(controllerWantedX, remap = controllerLookRemap) == targetLocation.x)
+                check(controller.getProperty<Double>(controllerWantedZ, remap = controllerLookRemap) == targetLocation.z)
             } finally {
                 resetSelectors()
             }
@@ -290,7 +297,7 @@ object TestSimpleAi : Test() {
             }
         }
         results += sandbox("AI:lifecycle") {
-            val lifecycleEntity = world.spawnEntity(prepareNavigationLocation(world).add(0.0, 0.0, 1.0), EntityType.VILLAGER) as Villager
+            val lifecycleEntity = world.spawnEntity(prepareNavigationLocation(world, playerLocation).add(0.0, 0.0, 1.0), EntityType.VILLAGER) as Villager
             lifecycleEntity.clearGoalAi()
             var didShouldExecute = false
             var didContinueExecute = false
@@ -350,8 +357,8 @@ object TestSimpleAi : Test() {
         }
     }
 
-    private fun prepareNavigationLocation(world: World): Location {
-        val anchor = Bukkit.getOnlinePlayers().firstOrNull()?.location ?: world.spawnLocation
+    private fun prepareNavigationLocation(world: World, playerLocation: Location?): Location {
+        val anchor = playerLocation ?: world.spawnLocation
         val minHeight = if (MinecraftVersion.isUniversal) world.minHeight else 0
         val y = anchor.blockY.coerceIn(minHeight + 2, world.maxHeight - 2)
         val origin = Location(world, anchor.blockX + 4.5, y.toDouble(), anchor.blockZ + 0.5)

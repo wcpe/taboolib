@@ -32,7 +32,7 @@ object TestNMSTranslate : Test() {
 
     @Suppress("removal")
     override fun check(): List<Result> {
-        val worlds = Bukkit.getWorlds()
+        val worlds = snapshotWorlds()
         if (worlds.isEmpty()) {
             return listOf(Failure.of("NMSTranslate:NO_WORLD"))
         }

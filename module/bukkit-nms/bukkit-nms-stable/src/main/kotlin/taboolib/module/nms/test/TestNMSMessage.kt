@@ -21,7 +21,7 @@ import taboolib.module.nms.setRawTitle
 object TestNMSMessage : Test() {
 
     override fun check(): List<Result> {
-        val player = Bukkit.getOnlinePlayers().firstOrNull()
+        val player = snapshotOnlinePlayer()
         return if (player != null) {
             listOf(
                 sandbox("NMSMessage:implementation") {

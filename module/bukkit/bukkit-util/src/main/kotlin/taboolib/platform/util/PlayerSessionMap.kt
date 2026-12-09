@@ -11,6 +11,9 @@ import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.Schedule
 import taboolib.common.platform.event.EventPriority
 import taboolib.common.platform.event.SubscribeEvent
+import taboolib.common.platform.function.isGlobalThread
+import taboolib.common.platform.function.isPrimaryThread
+import taboolib.common.platform.function.submit
 import taboolib.common.util.runSync
 import java.io.Closeable
 import java.util.*
@@ -475,17 +478,26 @@ object PlayerSessionLifecycle {
     }
 
     /**
-     * 在第一次容器注册时，为当前在线玩家补齐会话代，保证后续查询可以立即生效。访问 Bukkit 名单时会强制切换到主线程。
+     * 在第一次容器注册时，为当前在线玩家补齐会话代。访问 Bukkit 名单时会强制切换到全局调度线程。
+     * Folia 的区域 tick 线程不能阻塞等待全局线程（会形成调度循环等待），该上下文下改为投递初始化；
+     * 其余上下文保留原有同步初始化语义。
      */
     private fun initializeOnlinePlayers() {
         // 仅在服务器启动后执行，避免在初始化阶段触发事件
         if (!isServerStarted) return
-        runSync {
+        val initialize = {
             Bukkit.getOnlinePlayers().forEach { player ->
                 val uuid = player.uniqueId
                 onlinePlayers += uuid
                 epochs.computeIfAbsent(uuid) { epochCounter.incrementAndGet() }
             }
+        }
+        if (isPrimaryThread && !isGlobalThread) {
+            submit {
+                initialize()
+            }
+        } else {
+            runSync(initialize)
         }
     }
 }

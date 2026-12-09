@@ -1,5 +1,6 @@
 package taboolib.module.effect
 
+import taboolib.common.platform.function.schedulerService
 import taboolib.common.platform.function.submit
 import taboolib.common.platform.function.submitLocationOwned
 import taboolib.common.platform.service.PlatformExecutor.PlatformTask
@@ -126,6 +127,17 @@ abstract class ParticleObj(var spawner: ParticleSpawner) {
         // 使调用方失去取消机会；推迟到下一 tick 才与普通 submit 的历史调度语义一致。
         val delay = if (period <= 0) 1L else 0L
         return submitLocationOwned(location, delay = delay, period = period, executor = executor)
+    }
+
+    /**
+     * 区域化平台按位置归属执行，非区域化平台保留调用点原有的异步调度语义。
+     */
+    protected fun submitAtLocationOrLegacyAsync(location: Location, period: Long, executor: PlatformTask.() -> Unit): PlatformTask {
+        return if (schedulerService?.isRegionized() == true) {
+            submitAtLocation(location, period, executor)
+        } else {
+            submit(async = true, period = period, executor = executor)
+        }
     }
 
     open fun alwaysShow() {

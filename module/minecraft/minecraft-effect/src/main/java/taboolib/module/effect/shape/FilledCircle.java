@@ -163,7 +163,7 @@ public class FilledCircle extends ParticleObj implements Playable {
         final int[] frame = {0};
         final int[] sample = {0};
 
-        submitAtLocation(getOrigin(), 1, task -> {
+        submitAtLocationOrLegacyAsync(getOrigin(), 1, task -> {
             if (frame[0] >= time) {
                 task.cancel();
                 return Unit.INSTANCE;

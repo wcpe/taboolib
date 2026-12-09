@@ -6,7 +6,7 @@ import org.bukkit.boss.BarStyle
 import taboolib.common.Inject
 import taboolib.common.LifeCycle
 import taboolib.common.platform.*
-import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
 import taboolib.common.platform.function.warning
 import taboolib.common.util.replaceWithOrder
 import taboolib.common.util.t
@@ -64,8 +64,11 @@ class TypeBossBar : Type {
         if (sender is ProxyPlayer) {
             val bossBar = Bukkit.createBossBar(text!!.translate(sender, *args).replaceWithOrder(*args), color, style)
             bossBar.progress = if (method == "INCREASE") 0.0 else 1.0
-            bossBar.addPlayer(sender.cast())
-            submit(period = period) {
+            val player = sender.cast<org.bukkit.entity.Player>()
+            submitEntityOwned(player) {
+                bossBar.addPlayer(player)
+            }
+            submitEntityOwned(player, period = period) {
                 val progress = bossBar.progress + if (method == "INCREASE") step else -step
                 if (progress in 0.0..1.0) {
                     bossBar.progress = progress

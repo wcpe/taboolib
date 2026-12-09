@@ -6,14 +6,12 @@ import com.google.gson.JsonObject
 import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
-import org.bukkit.advancement.Advancement
 import org.bukkit.entity.Player
 import org.tabooproject.reflex.Reflex.Companion.getProperty
 import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import org.tabooproject.reflex.Reflex.Companion.setProperty
 import taboolib.common.UnsupportedVersionException
 import taboolib.common.platform.function.submit
-import taboolib.common.platform.function.submitEntityOwned
 import taboolib.common.platform.function.warning
 import taboolib.common.util.t
 import taboolib.common.util.unsafeLazy
@@ -23,7 +21,6 @@ import taboolib.module.nms.type.Toast
 import taboolib.module.nms.type.ToastBackground
 import taboolib.module.nms.type.ToastFrame
 import taboolib.platform.BukkitPlugin
-import taboolib.platform.Folia
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 
@@ -103,27 +100,18 @@ fun Player.sendToast(icon: Material, message: String, frame: ToastFrame = ToastF
     }
     val cache = Toast(icon, message, frame)
     val jsonToast = toJsonToast(icon.invokeMethod<Any>("getKey").toString(), message, frame, background)
-    // 成就注册表归全局线程，玩家成就进度归玩家实体线程，两段必须分开归属执行
+    // 在主线程操作
     submit {
+        // 向服务器注册成就
         val namespaceKey = toastMap.getOrPut(cache) {
             injectAdvancement(NamespacedKey(BukkitPlugin.getInstance(), "toast_${UUID.randomUUID()}"), jsonToast)
         }
-        val advancement = Bukkit.getAdvancement(namespaceKey)
-        val cleanup: () -> Unit = {
-            if (Folia.isFolia) {
-                submit {
-                    ejectAdvancement(namespaceKey)
-                }
-            } else {
-                ejectAdvancement(namespaceKey)
-            }
-        }
-        submitEntityOwned(this@sendToast, onRetired = cleanup) {
-            awardAdvancement(this@sendToast, namespaceKey, advancement)
-            submitEntityOwned(this@sendToast, delay = 20, onRetired = cleanup) {
-                revokeAdvancement(this@sendToast, advancement)
-                cleanup()
-            }
+        // 向玩家注册成就
+        awardAdvancement(this@sendToast, namespaceKey)
+        // 延迟注销，否则会出问题
+        submit(delay = 20) {
+            revokeAdvancement(this@sendToast, namespaceKey)
+            ejectAdvancement(namespaceKey)
         }
     }
 }
@@ -131,7 +119,8 @@ fun Player.sendToast(icon: Material, message: String, frame: ToastFrame = ToastF
 /**
  * 赋予玩家成就
  */
-private fun awardAdvancement(player: Player, key: NamespacedKey, advancement: Advancement?) {
+private fun awardAdvancement(player: Player, key: NamespacedKey) {
+    val advancement = Bukkit.getAdvancement(key)
     if (advancement == null) {
         warning("Advancement $key not found.")
         return
@@ -146,7 +135,8 @@ private fun awardAdvancement(player: Player, key: NamespacedKey, advancement: Ad
 /**
  * 注销玩家成就
  */
-private fun revokeAdvancement(player: Player, advancement: Advancement?) {
+private fun revokeAdvancement(player: Player, key: NamespacedKey) {
+    val advancement = Bukkit.getAdvancement(key)
     if (advancement != null && player.getAdvancementProgress(advancement).isDone) {
         player.getAdvancementProgress(advancement).awardedCriteria.forEach {
             player.getAdvancementProgress(advancement).revokeCriteria(it)

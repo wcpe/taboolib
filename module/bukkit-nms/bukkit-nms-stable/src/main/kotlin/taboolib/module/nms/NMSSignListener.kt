@@ -5,10 +5,7 @@ import taboolib.common.Inject
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.event.SubscribeEvent
-import taboolib.common.platform.function.submit
-import taboolib.platform.BukkitPlugin
-import taboolib.platform.Folia
-import taboolib.platform.FoliaExecutor
+import taboolib.common.platform.function.submitEntityOwned
 import java.util.concurrent.ConcurrentHashMap
 
 // region NMSSignListener
@@ -51,12 +48,11 @@ internal object NMSSignListener {
                 MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_9) -> event.packet.read<Array<String>>("b")!!
                 else -> event.packet.read<Array<Any>>("b")!!.map { NMSSign.instance.deserialize(it) }.toTypedArray()
             }
-            if (Folia.isFolia) {
-                FoliaExecutor.REGION_SCHEDULER.run(BukkitPlugin.getInstance(), event.player.location) {
-                    function.invoke(lines)
-                }
-            } else {
-                submit { function.invoke(lines) }
+            // 用户回调通常操作玩家实体，回收牌子也读写玩家脚下的方块；
+            // 统一用实体归属执行（跟随玩家跨区），取代原先的 Folia 区域线程双轨分叉。
+            // 普通 Bukkit 落主线程、非 Bukkit 降级普通调度，行为与旧 submit 一致。
+            submitEntityOwned(event.player) {
+                function.invoke(lines)
             }
         }
     }

@@ -267,8 +267,11 @@ public class NMSLightImpl extends NMSLight {
                 // 再投递到查看者实体归属线程做距离过滤，避免跨线程读取实体或光照状态。
                 Object chunk1 = ((CraftWorld) chunk.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
                 Object packet = createLightUpdatePacket(chunk1);
+                String worldName = chunkWorldName(chunk1);
+                int targetX = chunkX(chunk1);
+                int targetZ = chunkZ(chunk1);
                 OwnedExecutionKt.submitEntityOwned(player, 0L, 0L, null, task -> {
-                    if (isViewerInRange(player, chunk1)) {
+                    if (isViewerInRange(player, worldName, targetX, targetZ)) {
                         sendPacket(player, packet);
                     }
                     return Unit.INSTANCE;
@@ -287,10 +290,40 @@ public class NMSLightImpl extends NMSLight {
         }
     }
 
-    private boolean isViewerInRange(Player player, Object chunk1) {
+    private boolean isViewerInRange(Player player, String targetWorldName, int targetX, int targetZ) {
         Object human = ((org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer) player).getHandle();
-        Object chunk2 = ((net.minecraft.server.v1_8_R3.EntityPlayer) human).getWorld().getChunkAtWorldCoords(((net.minecraft.server.v1_8_R3.EntityPlayer) human).getChunkCoordinates());
-        return distance(chunk2, chunk1) < distance(human);
+        Object playerChunk = ((net.minecraft.server.v1_8_R3.EntityPlayer) human).getWorld().getChunkAtWorldCoords(((net.minecraft.server.v1_8_R3.EntityPlayer) human).getChunkCoordinates());
+        if (!chunkWorldName(playerChunk).equals(targetWorldName)) {
+            return false;
+        }
+        double x = chunkX(playerChunk) - targetX;
+        double z = chunkZ(playerChunk) - targetZ;
+        return (int) Math.sqrt(x * x + z * z) < distance(human);
+    }
+
+    private String chunkWorldName(Object chunk) {
+        if (MinecraftVersion.INSTANCE.getMajor() >= 8) {
+            return ((WorldDataServer) ((net.minecraft.server.v1_16_R1.Chunk) chunk).getWorld().getWorldData()).getName();
+        }
+        return ((net.minecraft.server.v1_14_R1.Chunk) chunk).getWorld().getWorldData().getName();
+    }
+
+    private int chunkX(Object chunk) {
+        if (MinecraftVersion.INSTANCE.getMajor() >= 9) {
+            return ((net.minecraft.server.v1_14_R1.Chunk) chunk).getPos().x;
+        } else if (MinecraftVersion.INSTANCE.getMajor() >= 4) {
+            return ((net.minecraft.server.v1_12_R1.Chunk) chunk).locX;
+        }
+        return ((net.minecraft.server.v1_14_R1.Chunk) chunk).getPos().x;
+    }
+
+    private int chunkZ(Object chunk) {
+        if (MinecraftVersion.INSTANCE.getMajor() >= 9) {
+            return ((net.minecraft.server.v1_14_R1.Chunk) chunk).getPos().z;
+        } else if (MinecraftVersion.INSTANCE.getMajor() >= 4) {
+            return ((net.minecraft.server.v1_12_R1.Chunk) chunk).locZ;
+        }
+        return ((net.minecraft.server.v1_14_R1.Chunk) chunk).getPos().z;
     }
 
     @Override
@@ -312,8 +345,11 @@ public class NMSLightImpl extends NMSLight {
                 Object chunk1 = ((CraftWorld) chunk.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
                 Object packet = createUniversalLightUpdatePacket(block, lightType, chunk1);
                 if (packet != null) {
+                    String worldName = chunkWorldName(chunk1);
+                    int targetX = chunkX(chunk1);
+                    int targetZ = chunkZ(chunk1);
                     OwnedExecutionKt.submitEntityOwned(player, 0L, 0L, null, task -> {
-                        if (isViewerInRange(player, chunk1)) {
+                        if (isViewerInRange(player, worldName, targetX, targetZ)) {
                             sendPacket(player, packet);
                         }
                         return Unit.INSTANCE;
@@ -361,29 +397,11 @@ public class NMSLightImpl extends NMSLight {
     }
 
     private int distance(Object from, Object to) {
-        if (MinecraftVersion.INSTANCE.getMajor() >= 8) {
-            String name1 = ((WorldDataServer) ((net.minecraft.server.v1_16_R1.Chunk) from).getWorld().getWorldData()).getName();
-            String name2 = ((WorldDataServer) ((net.minecraft.server.v1_16_R1.Chunk) to).getWorld().getWorldData()).getName();
-            if (!name1.equals(name2)) {
-                return 100;
-            }
-        } else {
-            if (!((net.minecraft.server.v1_14_R1.Chunk) from).getWorld().getWorldData().getName().equals(((net.minecraft.server.v1_14_R1.Chunk) to).getWorld().getWorldData().getName())) {
-                return 100;
-            }
+        if (!chunkWorldName(from).equals(chunkWorldName(to))) {
+            return 100;
         }
-        double x;
-        double z;
-        if (MinecraftVersion.INSTANCE.getMajor() >= 9) {
-            x = ((net.minecraft.server.v1_14_R1.Chunk) to).getPos().x - ((net.minecraft.server.v1_14_R1.Chunk) from).getPos().x;
-            z = ((net.minecraft.server.v1_14_R1.Chunk) to).getPos().z - ((net.minecraft.server.v1_14_R1.Chunk) from).getPos().z;
-        } else if (MinecraftVersion.INSTANCE.getMajor() >= 4) {
-            x = ((net.minecraft.server.v1_12_R1.Chunk) to).locX - ((net.minecraft.server.v1_12_R1.Chunk) from).locX;
-            z = ((net.minecraft.server.v1_12_R1.Chunk) to).locZ - ((net.minecraft.server.v1_12_R1.Chunk) from).locZ;
-        } else {
-            x = ((net.minecraft.server.v1_14_R1.Chunk) to).getPos().x - ((net.minecraft.server.v1_14_R1.Chunk) from).getPos().x;
-            z = ((net.minecraft.server.v1_14_R1.Chunk) to).getPos().z - ((net.minecraft.server.v1_14_R1.Chunk) from).getPos().z;
-        }
+        double x = chunkX(to) - chunkX(from);
+        double z = chunkZ(to) - chunkZ(from);
         return (int) Math.sqrt(x * x + z * z);
     }
 

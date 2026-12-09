@@ -112,6 +112,9 @@ private fun Block.ownedLocation(): Location {
 }
 
 private fun <T> CompletableFuture<T>.joinPreservingCause(): T {
+    if (Bukkit.isPrimaryThread() && !isDone) {
+        error("同步光照操作不能跨 Folia 区域等待；请在非 tick 线程调用，或先切换到目标位置所属区域")
+    }
     return try {
         join()
     } catch (exception: CompletionException) {

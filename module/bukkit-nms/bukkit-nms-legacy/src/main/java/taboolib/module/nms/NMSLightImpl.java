@@ -255,69 +255,99 @@ public class NMSLightImpl extends NMSLight {
     @Override
     public void updateLight(@NotNull Chunk chunk, @NotNull Collection<? extends Player> viewers) {
         for (Player player : viewers) {
-            Object chunk1;
             if (isOwnedByCurrentThread(player)) {
                 Object human = ((org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer) player).getHandle();
-                chunk1 = ((CraftWorld) player.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
+                Object chunk1 = ((CraftWorld) player.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
                 Object chunk2 = ((net.minecraft.server.v1_8_R3.EntityPlayer) human).getWorld().getChunkAtWorldCoords(((net.minecraft.server.v1_8_R3.EntityPlayer) human).getChunkCoordinates());
-                if (distance(chunk2, chunk1) >= distance(human)) {
-                    continue;
+                if (distance(chunk2, chunk1) < distance(human)) {
+                    sendPacket(player, createLightUpdatePacket(chunk1));
                 }
             } else {
-                // 查看者位于其他 Folia 区域时不能读取其实体位置做距离过滤。
-                // 发包本身线程安全，保守发送给该查看者，由客户端丢弃无关光照包。
-                chunk1 = ((CraftWorld) chunk.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
-            }
-            if (MinecraftVersion.INSTANCE.getMajor() >= 8) {
-                sendPacket(player, new net.minecraft.server.v1_16_R1.PacketPlayOutLightUpdate(((net.minecraft.server.v1_16_R1.Chunk) chunk1).getPos(), ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider().getLightEngine(), true));
-            } else if (MinecraftVersion.INSTANCE.getMajor() >= 6) {
-                sendPacket(player, new PacketPlayOutLightUpdate(((net.minecraft.server.v1_14_R1.Chunk) chunk1).getPos(), ((net.minecraft.server.v1_14_R1.Chunk) chunk1).e()));
-            } else {
-                sendPacket(player, new net.minecraft.server.v1_14_R1.PacketPlayOutMapChunk((net.minecraft.server.v1_14_R1.Chunk) chunk1, 0x1ffff));
+                // 查看者位于其他 Folia 区域时，先在光照区块所属线程构造不可变包，
+                // 再投递到查看者实体归属线程做距离过滤，避免跨线程读取实体或光照状态。
+                Object chunk1 = ((CraftWorld) chunk.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
+                Object packet = createLightUpdatePacket(chunk1);
+                OwnedExecutionKt.submitEntityOwned(player, 0L, 0L, null, task -> {
+                    if (isViewerInRange(player, chunk1)) {
+                        sendPacket(player, packet);
+                    }
+                    return Unit.INSTANCE;
+                });
             }
         }
+    }
+
+    private Object createLightUpdatePacket(Object chunk1) {
+        if (MinecraftVersion.INSTANCE.getMajor() >= 8) {
+            return new net.minecraft.server.v1_16_R1.PacketPlayOutLightUpdate(((net.minecraft.server.v1_16_R1.Chunk) chunk1).getPos(), ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider().getLightEngine(), true);
+        } else if (MinecraftVersion.INSTANCE.getMajor() >= 6) {
+            return new PacketPlayOutLightUpdate(((net.minecraft.server.v1_14_R1.Chunk) chunk1).getPos(), ((net.minecraft.server.v1_14_R1.Chunk) chunk1).e());
+        } else {
+            return new net.minecraft.server.v1_14_R1.PacketPlayOutMapChunk((net.minecraft.server.v1_14_R1.Chunk) chunk1, 0x1ffff);
+        }
+    }
+
+    private boolean isViewerInRange(Player player, Object chunk1) {
+        Object human = ((org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer) player).getHandle();
+        Object chunk2 = ((net.minecraft.server.v1_8_R3.EntityPlayer) human).getWorld().getChunkAtWorldCoords(((net.minecraft.server.v1_8_R3.EntityPlayer) human).getChunkCoordinates());
+        return distance(chunk2, chunk1) < distance(human);
     }
 
     @Override
     public void updateLightUniversal(@NotNull Block block, @NotNull LightType lightType, @NotNull Collection<? extends Player> viewers) {
         Chunk chunk = block.getChunk();
         for (Player player : viewers) {
-            Object chunk1;
             if (isOwnedByCurrentThread(player)) {
                 Object human = ((org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer) player).getHandle();
-                chunk1 = ((CraftWorld) player.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
+                Object chunk1 = ((CraftWorld) player.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
                 Object chunk2 = ((net.minecraft.server.v1_8_R3.EntityPlayer) human).getWorld().getChunkAtWorldCoords(((net.minecraft.server.v1_8_R3.EntityPlayer) human).getChunkCoordinates());
-                if (distance(chunk2, chunk1) >= distance(human)) {
-                    continue;
+                if (distance(chunk2, chunk1) < distance(human)) {
+                    Object packet = createUniversalLightUpdatePacket(block, lightType, chunk, chunk1);
+                    if (packet != null) {
+                        sendPacket(player, packet);
+                    }
                 }
             } else {
-                // 与 updateLight 相同：跨区域查看者不做实体位置过滤，保守发包。
-                chunk1 = ((CraftWorld) chunk.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
+                // 与 updateLight 相同：先在光照区块所属线程构造包，再到查看者归属线程过滤。
+                Object chunk1 = ((CraftWorld) chunk.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
+                Object packet = createUniversalLightUpdatePacket(block, lightType, chunk, chunk1);
+                if (packet != null) {
+                    OwnedExecutionKt.submitEntityOwned(player, 0L, 0L, null, task -> {
+                        if (isViewerInRange(player, chunk1)) {
+                            sendPacket(player, packet);
+                        }
+                        return Unit.INSTANCE;
+                    });
+                }
             }
-            net.minecraft.server.v1_16_R1.IChunkProvider chunkProvider = ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider();
-            Object[] params = {net.minecraft.server.v1_16_R1.ChunkCoordIntPair.pair(chunk.getX(), chunk.getZ())};
-            net.minecraft.server.v1_16_R1.PlayerChunk playerChunk = Reflex.Companion.invokeMethod(chunkProvider, "getChunk", params, false, true, true, AnalyseMode.ASM_FIRST);
-            BitSet skyChangedLightSectionFilter = new BitSet();
-            BitSet blockChangedLightSectionFilter = new BitSet();
-            if (lightType == LightType.BLOCK) {
-                blockChangedLightSectionFilter.set((block.getY() >> 4) + 1);
-            } else if (lightType == LightType.SKY) {
-                skyChangedLightSectionFilter.set((block.getY() >> 4) + 1);
-            } else {
-                blockChangedLightSectionFilter.set((block.getY() >> 4) + 1);
-                skyChangedLightSectionFilter.set((block.getY() >> 4) + 1);
-            }
-            try {
-                sendPacket(player, packetPlayOutLightUpdateConstructor.newInstance(
-                        ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getPos(),
-                        ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider().getLightEngine(),
-                        skyChangedLightSectionFilter,
-                        blockChangedLightSectionFilter,
-                        true
-                ));
-            } catch (Throwable e) {
-                e.printStackTrace();
-            }
+        }
+    }
+
+    private Object createUniversalLightUpdatePacket(Block block, LightType lightType, Chunk chunk, Object chunk1) {
+        net.minecraft.server.v1_16_R1.IChunkProvider chunkProvider = ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider();
+        Object[] params = {net.minecraft.server.v1_16_R1.ChunkCoordIntPair.pair(chunk.getX(), chunk.getZ())};
+        net.minecraft.server.v1_16_R1.PlayerChunk playerChunk = Reflex.Companion.invokeMethod(chunkProvider, "getChunk", params, false, true, true, AnalyseMode.ASM_FIRST);
+        BitSet skyChangedLightSectionFilter = new BitSet();
+        BitSet blockChangedLightSectionFilter = new BitSet();
+        if (lightType == LightType.BLOCK) {
+            blockChangedLightSectionFilter.set((block.getY() >> 4) + 1);
+        } else if (lightType == LightType.SKY) {
+            skyChangedLightSectionFilter.set((block.getY() >> 4) + 1);
+        } else {
+            blockChangedLightSectionFilter.set((block.getY() >> 4) + 1);
+            skyChangedLightSectionFilter.set((block.getY() >> 4) + 1);
+        }
+        try {
+            return packetPlayOutLightUpdateConstructor.newInstance(
+                    ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getPos(),
+                    ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider().getLightEngine(),
+                    skyChangedLightSectionFilter,
+                    blockChangedLightSectionFilter,
+                    true
+            );
+        } catch (Throwable e) {
+            e.printStackTrace();
+            return null;
         }
     }
 

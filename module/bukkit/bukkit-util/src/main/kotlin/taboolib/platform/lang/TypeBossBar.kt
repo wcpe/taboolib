@@ -67,14 +67,14 @@ class TypeBossBar : Type {
             val player = sender.cast<org.bukkit.entity.Player>()
             submitEntityOwned(player) {
                 bossBar.addPlayer(player)
-            }
-            submitEntityOwned(player, period = period) {
-                val progress = bossBar.progress + if (method == "INCREASE") step else -step
-                if (progress in 0.0..1.0) {
-                    bossBar.progress = progress
-                } else {
-                    bossBar.removeAll()
-                    cancel()
+                submitEntityOwned(player, period = period) {
+                    val progress = bossBar.progress + if (method == "INCREASE") step else -step
+                    if (progress in 0.0..1.0) {
+                        bossBar.progress = progress
+                    } else {
+                        bossBar.removeAll()
+                        cancel()
+                    }
                 }
             }
         } else {

@@ -25,17 +25,17 @@ class ActionPlayer(val name: String, val operator: PlayerOperator, val method: P
                     // 玩家在写入执行前离线/退役（死亡、卸载）：写入跳过并让脚本继续，
                     // 对齐旧 runSync 时代「离线写入静默无效」的行为基线。
                     // 若此处异常完成，续体链异常传播后脚本会挂起且无任何提示——比跳过更糟。
-                    future.complete(null)
+                    future.complete(Unit)
                 }) {
                     try {
                         operator.writer?.func?.invoke(viewer, method, input) ?: error("Player \"$name\" is not writable.")
-                        future.complete(null)
+                        future.complete(Unit)
                     } catch (ex: NoSuchMethodError) {
                         viewer.sendMessage("§cPlayer \"$name\" is not supported for this minecraft version (or platform).")
-                        future.complete(null)
+                        future.complete(Unit)
                     } catch (ex: NoSuchFieldError) {
                         viewer.sendMessage("§cPlayer \"$name\" is not supported for this minecraft version (or platform).")
-                        future.complete(null)
+                        future.complete(Unit)
                     } catch (throwable: Throwable) {
                         // 写入自身失败：异常完成（维持旧 runSync 语义，由上层脚本框架处理）。
                         // 注意 kether 框架对异步异常完成不做重入（SimpleNamedFrame.process 的

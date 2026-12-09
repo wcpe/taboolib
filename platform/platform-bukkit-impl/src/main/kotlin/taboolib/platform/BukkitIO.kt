@@ -31,7 +31,8 @@ class BukkitIO : PlatformIO {
         get() = plugin.description.version
 
     override val isPrimaryThread: Boolean
-        get() = Bukkit.isPrimaryThread()
+        // Folia 没有唯一主线程；这里的跨平台抽象定义为全局调度线程。
+        get() = FoliaThreading.isPrimaryThread()
 
     @Suppress("UNCHECKED_CAST")
     override fun <T> server(): T {

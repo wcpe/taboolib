@@ -23,7 +23,7 @@ import java.lang.reflect.Constructor
 object TestNMSSign : Test() {
 
     override fun check(): List<Result> {
-        val player = Bukkit.getOnlinePlayers().firstOrNull()
+        val player = snapshotOnlinePlayer()
         val results = arrayListOf<Result>()
         results += sandbox("NMSSign:historicalExchange") {
             val paperId = Exchanges.MAPPING_PAPER

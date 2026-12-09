@@ -3,6 +3,8 @@ dependencies {
     compileOnly(project(":common-util"))
     compileOnly(project(":common-platform-api"))
     compileOnly(project(":module:bukkit-nms"))
+    // 测试夹具经 callGlobal 读取全局状态快照
+    compileOnly(project(":platform:platform-bukkit"))
     // 服务端
     compileOnly("ink.ptms:nms-all:1.0.0")
     compileOnly("ink.ptms.core:v12104:12104:mapped")

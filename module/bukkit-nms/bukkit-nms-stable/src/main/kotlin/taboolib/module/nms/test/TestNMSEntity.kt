@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 object TestNMSEntity : Test() {
 
     override fun check(): List<Result> {
-        val worlds = Bukkit.getWorlds()
+        val worlds = snapshotWorlds()
         if (worlds.isEmpty()) {
             return listOf(Failure.of("AI:NO_WORLD"))
         }

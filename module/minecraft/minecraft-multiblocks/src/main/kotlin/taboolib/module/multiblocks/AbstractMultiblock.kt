@@ -1,5 +1,6 @@
 package taboolib.module.multiblocks
 
+import org.bukkit.Bukkit
 import org.bukkit.World
 import taboolib.common.platform.function.supplyLocationOwned
 import taboolib.common.util.Location
@@ -44,14 +45,39 @@ abstract class AbstractMultiblock : IMultiblock {
 
     override fun validate(world: World, anchor: BlockPos, rotation: MultiblockRotation): Boolean {
         // 多方块可能横跨多个 Folia 区域，不能只按锚点归属读取全部方块。
-        // 对每个方块分别归属执行并并发等待；这不提供跨区原子快照，但不会越权访问区域状态。
+        // 同步 API 逐个检查：第一个不匹配就停止，避免继续触碰其余区块；
+        // 若需要在 tick 线程上等待其他区域，则必须失败而不是造成区域线程互相等待。
+        for (result in simulate(anchor, rotation)) {
+            val pos = result.worldPosition
+            val check = supplyLocationOwned(pos.toLocation(world)) {
+                result.stateMatcher.test(world.getBlockAt(pos.x, pos.y, pos.z))
+            }
+            if (!check.joinForSyncValidation()) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
+     * 异步验证指定旋转方向是否存在该结构。
+     *
+     * 跨 Folia 区域的结构无法用同步 API 安全等待出结果；调用方在 tick 线程上
+     * 需要检查这类结构时应使用本方法。并行检查不提供跨区原子快照。
+     */
+    override fun validateAsync(world: World, anchor: BlockPos, rotation: MultiblockRotation): CompletableFuture<Boolean> {
         val checks = simulate(anchor, rotation).map { result ->
             val pos = result.worldPosition
             supplyLocationOwned(pos.toLocation(world)) {
                 result.stateMatcher.test(world.getBlockAt(pos.x, pos.y, pos.z))
             }
         }
-        return checks.all { it.joinPreservingCause() }
+        if (checks.isEmpty()) {
+            return CompletableFuture.completedFuture(true)
+        }
+        return CompletableFuture.allOf(*checks.toTypedArray()).thenApply {
+            checks.all { it.joinPreservingCause() }
+        }
     }
 
     override fun test(world: World, anchor: BlockPos, x: Int, y: Int, z: Int, rotation: MultiblockRotation): Boolean {
@@ -62,11 +88,19 @@ abstract class AbstractMultiblock : IMultiblock {
         return supplyLocationOwned(worldPos.toLocation(world)) {
             val block = world.getBlockAt(worldPos.x, worldPos.y, worldPos.z)
             result.stateMatcher.test(block)
-        }.joinPreservingCause()
+        }.joinForSyncValidation()
     }
 
     private fun BlockPos.toLocation(world: World): Location {
         return Location(world.name, x.toDouble(), y.toDouble(), z.toDouble())
+    }
+
+
+    private fun <T> CompletableFuture<T>.joinForSyncValidation(): T {
+        if (Bukkit.isPrimaryThread() && !isDone) {
+            error("同步结构验证不能跨 Folia 区域等待；请在非 tick 线程调用或使用 validateAsync")
+        }
+        return joinPreservingCause()
     }
 
     private fun <T> CompletableFuture<T>.joinPreservingCause(): T {

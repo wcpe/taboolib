@@ -53,6 +53,26 @@ internal object Actions {
     fun actionWait() = scriptParser {
         val ticks = it.next(ArgTypes.DURATION).toMillis() / 50L
         actionFuture { f ->
+            val sender = script().sender
+            if (sender != null && schedulerService?.isRegionized() == true) {
+                // 区域化平台（Folia）：脚本 wait 后必须在 sender 实体的归属线程续体。
+                // 若继续走 submit 的全局车道，续体与后续动作会失去玩家/位置所有权
+                // （实体状态读取会直接被服务端拒绝）；sender 不是可包装实体时
+                // submitEntityOwned 自动降级为全局调度，行为与旧路径一致。
+                val task = submitEntityOwned(sender, delay = ticks, onRetired = {
+                    // 玩家在 wait 期间退役（下线/移除）：终止脚本而不是让 future 悬挂
+                    ScriptService.terminateQuest(script())
+                }) {
+                    // 如果玩家在等待过程中离线则终止脚本
+                    if (script().sender?.isOnline() == false) {
+                        ScriptService.terminateQuest(script())
+                        return@submitEntityOwned
+                    }
+                    f.complete(null)
+                }
+                addClosable(AutoCloseable { task.cancel() })
+                return@actionFuture null
+            }
             val task = submit(delay = ticks, async = !isPrimaryThread) {
                 // 如果玩家在等待过程中离线则终止脚本
                 if (script().sender?.isOnline() == false) {

@@ -1,13 +1,14 @@
 package taboolib.platform
 
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import org.bukkit.Bukkit
 import org.bukkit.Location
-import org.bukkit.World
 import org.bukkit.entity.Entity
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 实体在任务执行前退役（死亡、移除、卸载），归属作用域永远不会再执行该任务。
@@ -54,12 +55,10 @@ private val syncTimeoutMillis: Long =
 /**
  * 全局作用域重入标记：经本件投递的全局任务执行期间置位。
  *
- * 为什么不能靠「记录执行线程」识别全局上下文：Folia 的工作线程由全局 tick 与普通
- * 区域 tick 共享——同一线程这一刻跑全局任务、下一刻可能跑某区域任务。线程身份
- * 无法表达「当前是否处于全局 tick 上下文」，误判会让区域上下文里的 callGlobal
- * 跳过调度直执，只允许全局区域的操作随即被 Folia 拒绝。故只标记经本件投递的
- * 执行链路：重入直执覆盖嵌套调用这一真实死锁源；未经本件进入全局上下文再调
- * callGlobal 的极端路径由超时机制兜底（响亮失败而非永久悬挂）。
+ * Folia 的 isGlobalTickThread 按「当前正在处理的 tick 任务是否为全局 tick 任务」
+ * 判定（不是线程身份），因此在全局 tick 上下文中是可靠的。本件在此基础上再叠加
+ * 本标记覆盖投递链路：complete 触发的 whenComplete/thenApply 同步延续回调即便
+ * 发生在任务收尾、tick 任务上下文交接的边界，语义上也仍处于全局作用域。
  */
 private val inGlobalScope = ThreadLocal<Boolean>()
 
@@ -68,7 +67,64 @@ private fun isInGlobalScope(): Boolean {
     if (!Folia.isFolia) {
         return Bukkit.isPrimaryThread()
     }
-    return inGlobalScope.get() == true
+    if (inGlobalScope.get() == true) {
+        return true
+    }
+    // isGlobalTickThread 校验的是当前 ticking task 是否为全局 tick 任务，
+    // 与工作线程池复用无关：全局 tick 任务内调用 callGlobal 直接内联，
+    // 否则会再投递一个下一 tick 的任务并阻塞当前全局线程直到超时。
+    return foliaAdapterOrThrow().isGlobalTickThread()
+}
+
+// ----------------------------------------
+// 可撤销归属任务（超时不留挂起操作的语义）
+// ----------------------------------------
+
+/** 归属任务生命周期状态，仲裁「任务开始执行」与「调用方放弃等待」之间的竞争。 */
+private enum class OwnedScopeState {
+
+    /** 已入队，尚未开始执行。 */
+    PENDING,
+
+    /** 已开始执行（不可回滚）。 */
+    RUNNING,
+
+    /** 在执行前被撤销（任务体保证不会运行）。 */
+    CANCELLED,
+}
+
+/**
+ * 带撤销钩子的归属作用域 future。
+ *
+ * 语义与 SyncExecutor 一致：同步等待超时/中断时，若任务尚未开始执行，
+ * 撤销后操作保证不会发生——不允许「调用方收到失败、任务却照常生效」。
+ * 公开 API 仍返回 CompletableFuture 类型，撤销能力经内部类型恢复。
+ */
+private class OwnedScopeFuture<T>(
+    private val state: AtomicReference<OwnedScopeState>,
+    private val cancelHook: () -> Unit,
+) : CompletableFuture<T>() {
+
+    override fun cancel(mayInterruptIfRunning: Boolean): Boolean {
+        state.compareAndSet(OwnedScopeState.PENDING, OwnedScopeState.CANCELLED)
+        val result = super.cancel(mayInterruptIfRunning)
+        if (result) {
+            runCatching { cancelHook() }
+        }
+        return result
+    }
+}
+
+/** 任务体开场白：只有抢占到「开始执行」才运行，否则丢弃本任务。 */
+private fun tryBegin(state: AtomicReference<OwnedScopeState>): Boolean {
+    return state.compareAndSet(OwnedScopeState.PENDING, OwnedScopeState.RUNNING)
+}
+
+/** 同步等待路径的撤销入口：仅内部类型具备撤销语义。 */
+private fun CompletableFuture<*>.revokeOwnedScope() {
+    if (this is OwnedScopeFuture<*>) {
+        cancel(true)
+    }
 }
 
 /** 在置位全局作用域标记的前提下执行任务。 */
@@ -153,9 +209,15 @@ fun <T> submitAtEntity(entity: Entity, action: () -> T): CompletableFuture<T> {
     if (isOwnedByCurrentRegion(entity)) {
         return completedWith(action)
     }
-    val future = CompletableFuture<T>()
+    val state = AtomicReference(OwnedScopeState.PENDING)
+    var cancelHook: () -> Unit = { }
+    val future = OwnedScopeFuture<T>(state) { cancelHook() }
     if (!Folia.isFolia) {
-        runOnMainThread { future.completeWith(action) }
+        runOnMainThread {
+            if (tryBegin(state)) {
+                future.completeWith(action)
+            }
+        }
         return future
     }
     val adapter = foliaAdapterOrThrow()
@@ -164,15 +226,23 @@ fun <T> submitAtEntity(entity: Entity, action: () -> T): CompletableFuture<T> {
         future.completeExceptionally(IllegalStateException("插件已禁用，拒绝投递实体归属任务"))
         return future
     }
-    // execute 返回 false 表示实体在投递时已退役——两个回调都不会再执行，
+    // run 返回 null 表示实体在投递时已退役——两个回调都不会再执行，
     // 若不就地补全异常，future 与协程等待方会悬挂到超时。
-    val accepted = adapter.entityScheduler(entity).execute(plugin, Runnable {
-        future.completeWith(action)
+    // 使用 run 而非 execute：run 返回 ScheduledTask 句柄，
+    // 同步等待超时时才能真正撤销尚未开始的任务（execute 无句柄可撤销）。
+    val handle: ScheduledTask? = adapter.entityScheduler(entity).run(plugin, {
+        if (tryBegin(state)) {
+            future.completeWith(action)
+        }
     }, Runnable {
+        if (tryBegin(state)) {
+            future.completeExceptionally(EntityRetiredException(entity))
+        }
+    })
+    if (handle == null) {
         future.completeExceptionally(EntityRetiredException(entity))
-    }, 0L)
-    if (!accepted) {
-        future.completeExceptionally(EntityRetiredException(entity))
+    } else {
+        cancelHook = { handle.cancel() }
     }
     return future
 }
@@ -182,24 +252,33 @@ fun <T> submitAtLocation(location: Location, action: () -> T): CompletableFuture
     if (isOwnedByCurrentRegion(location)) {
         return completedWith(action)
     }
-    val future = CompletableFuture<T>()
+    val state = AtomicReference(OwnedScopeState.PENDING)
+    var cancelHook: () -> Unit = { }
+    val future = OwnedScopeFuture<T>(state) { cancelHook() }
     if (!Folia.isFolia) {
-        runOnMainThread { future.completeWith(action) }
+        runOnMainThread {
+            if (tryBegin(state)) {
+                future.completeWith(action)
+            }
+        }
         return future
     }
-    val world = location.world
-        ?: return CompletableFuture<T>().apply {
-            completeExceptionally(IllegalStateException("位置缺少世界引用，无法确定归属区域"))
-        }
+    if (location.world == null) {
+        future.completeExceptionally(IllegalStateException("位置缺少世界引用，无法确定归属区域"))
+        return future
+    }
     val plugin = BukkitPlugin.getInstance()
     if (!plugin.isEnabled) {
         future.completeExceptionally(IllegalStateException("插件已禁用，拒绝投递位置归属任务"))
         return future
     }
     val adapter = foliaAdapterOrThrow()
-    adapter.regionScheduler().execute(plugin, world, location.blockX shr 4, location.blockZ shr 4, Runnable {
-        future.completeWith(action)
-    })
+    val handle: ScheduledTask = adapter.regionScheduler().run(plugin, location) {
+        if (tryBegin(state)) {
+            future.completeWith(action)
+        }
+    }
+    cancelHook = { handle.cancel() }
     return future
 }
 
@@ -209,25 +288,41 @@ fun <T> submitGlobal(action: () -> T): CompletableFuture<T> {
         if (Bukkit.isPrimaryThread()) {
             return completedWith(action)
         }
-        val future = CompletableFuture<T>()
-        runOnMainThread { future.completeWith(action) }
+        val state = AtomicReference(OwnedScopeState.PENDING)
+        val future = OwnedScopeFuture<T>(state) { }
+        runOnMainThread {
+            if (tryBegin(state)) {
+                future.completeWith(action)
+            }
+        }
         return future
     }
-    val future = CompletableFuture<T>()
+    // 已在全局作用域时内联执行（与 submitAtEntity/submitAtLocation 的已归属内联语义一致）。
+    // 否则嵌套 submitGlobal 会把任务投回当前所在的全局调度器——
+    // 等待方若在全局线程内阻塞等待，队列里的任务永远等不到执行机会。
+    if (isInGlobalScope()) {
+        return completedWith(action)
+    }
+    val state = AtomicReference(OwnedScopeState.PENDING)
+    var cancelHook: () -> Unit = { }
+    val future = OwnedScopeFuture<T>(state) { cancelHook() }
     val plugin = BukkitPlugin.getInstance()
     if (!plugin.isEnabled) {
         future.completeExceptionally(IllegalStateException("插件已禁用，拒绝投递全局归属任务"))
         return future
     }
     val adapter = foliaAdapterOrThrow()
-    adapter.globalRegionScheduler().execute(plugin, Runnable {
+    val handle: ScheduledTask = adapter.globalRegionScheduler().run(plugin) {
         // 标记必须覆盖 complete 本身：whenComplete/thenApply 等同步延续回调就在
         // 全局线程上就地触发，它们语义上仍处于全局执行上下文——若标记已清，
         // 回调里的 callGlobal 会把任务投回当前全局调度器并阻塞它直到超时。
         withinGlobalScopeMarker {
-            future.completeWith(action)
+            if (tryBegin(state)) {
+                future.completeWith(action)
+            }
         }
-    })
+    }
+    cancelHook = { handle.cancel() }
     return future
 }
 
@@ -298,17 +393,25 @@ internal fun <T> CompletableFuture<T>.completeWith(action: () -> T) {
 /**
  * 同步等待并带超时保护。超时意味着归属线程从未执行本任务——死锁或服务端卡死，
  * 两者都必须响亮失败而不是永久悬挂；异常信息带作用域定位与可调参数提示。
+ *
+ * 超时/中断时撤销尚未开始执行的任务：等待方已经收到「失败」，任务不能在随后
+ * 悄悄生效（SyncExecutor 同款语义）。任务若已开始执行则操作不可回滚，撤销无效，
+ * 但任务体本身仍在归属线程内执行完毕，不会破坏所有权模型。
  */
 private fun <T> CompletableFuture<T>.awaitSync(scopeDescription: String): T {
     try {
         return get(syncTimeoutMillis, TimeUnit.MILLISECONDS)
     } catch (exception: TimeoutException) {
+        // 撤销尚未开始的任务：动作保证不会发生。
+        revokeOwnedScope()
         throw IllegalStateException(
             "等待归属作用域执行超时（${syncTimeoutMillis}ms）：$scopeDescription。" +
                 "归属线程可能正反向等待当前线程（循环等待死锁）或服务端已卡死；" +
                 "能挂起的调用方应改用 withXxxScope 协程变体，超时阈值由系统属性 taboolib.folia.syncTimeoutMillis 调整",
         )
     } catch (exception: InterruptedException) {
+        // 中断同样撤销未开始的任务，语义与超时一致。
+        revokeOwnedScope()
         Thread.currentThread().interrupt()
         throw RuntimeException("等待归属作用域执行时被中断：$scopeDescription", exception)
     } catch (exception: ExecutionException) {

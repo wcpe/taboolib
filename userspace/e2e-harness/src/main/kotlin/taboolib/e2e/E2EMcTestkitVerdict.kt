@@ -19,10 +19,10 @@ object E2EMcTestkitVerdict {
 
     fun isServeScenario(): Boolean = scenarioId() == SERVE_SCENARIO
 
-    /** full-* 需要玩家（bot）入服后再跑；其余（smoke-* 等）ACTIVE 即跑。 */
+    /** full-* 与 Folia 线程模型场景需要玩家（bot）入服后再跑；其余（smoke-* 等）ACTIVE 即跑。 */
     fun requiresPlayer(): Boolean {
         val id = scenarioId() ?: return false
-        return id.startsWith("full-") || id.startsWith("taboolib-full")
+        return id.startsWith("full-") || id.startsWith("taboolib-full") || id == "folia-thread-model"
     }
 
     fun resultFile(): File? {

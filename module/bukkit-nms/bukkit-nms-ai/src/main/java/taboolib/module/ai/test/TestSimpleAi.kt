@@ -11,8 +11,10 @@ import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import org.tabooproject.reflex.Reflex.Companion.setProperty
 import taboolib.common.Test
 import taboolib.common.platform.function.submitEntityOwned
+import taboolib.common.platform.function.supplyLocationOwned
 import taboolib.module.ai.*
 import taboolib.module.nms.MinecraftVersion
+import java.util.concurrent.TimeUnit
 
 /**
  * TabooLib
@@ -28,8 +30,16 @@ object TestSimpleAi : Test() {
         if (worlds.isEmpty()) {
             return listOf(Failure.of("AI:NO_WORLD"))
         }
-        val results = arrayListOf<Result>()
         val world = worlds[0]
+        val spawn = world.spawnLocation
+        val ownedLocation = taboolib.common.util.Location(world.name, spawn.x, spawn.y, spawn.z)
+        return supplyLocationOwned(ownedLocation) {
+            checkInOwnedRegion(world)
+        }.get(10, TimeUnit.SECONDS)
+    }
+
+    private fun checkInOwnedRegion(world: World): List<Result> {
+        val results = arrayListOf<Result>()
         // 生成实体
         val mob = world.spawnEntity(world.spawnLocation, EntityType.VILLAGER) as Villager
         try {
@@ -192,7 +202,7 @@ object TestSimpleAi : Test() {
         results += sandbox("AI:navigationMove(Location)") {
             val origin = prepareNavigationLocation(world)
             val navigationEntity = world.spawnEntity(origin, EntityType.VILLAGER) as Villager
-            // Paper 会拒绝为同 tick 内尚未完成落地的新实体创建路径，等待实体稳定后验证真实导航行为。
+            // Paper/Folia 都可能拒绝为同 tick 内尚未完成落地的新实体创建路径，等待实体稳定后验证真实导航行为。
             submitEntityOwned(navigationEntity, delay = 10) {
                 try {
                     if (MinecraftVersion.isLower(MinecraftVersion.V1_14)) {

@@ -58,6 +58,45 @@ module.exports = async function runTaboolibFull (context) {
     }
   }
 
+  function collectText (value) {
+    if (value === null || value === undefined) return ''
+    if (typeof value === 'string') return value
+    if (Array.isArray(value)) return value.map(collectText).join('')
+    if (typeof value === 'object') return Object.values(value).map(collectText).join('')
+    return ''
+  }
+
+  function inspectScoreboardPacket (packet) {
+    if ((packet.action === 0 || packet.action === 2) && collectText(packet.displayText).includes('UPDATED')) {
+      e2eScoreboardName = packet.name
+      emitProbe('SCOREBOARD_TITLE')
+    }
+    if (packet.action === 1 && packet.name === e2eScoreboardName) emitProbe('SCOREBOARD_REMOVED')
+  }
+
+  let signReplyTimer = null
+  function replySignEditor (packet) {
+    if (signReplyTimer !== null) clearTimeout(signReplyTimer)
+    signReplyTimer = setTimeout(() => {
+      signReplyTimer = null
+      try {
+        bot._client.write('update_sign', {
+          location: packet.location,
+          isFrontText: packet.isFrontText !== false,
+          text1: 'E2E',
+          text2: '',
+          text3: '',
+          text4: ''
+        })
+      } catch (error) {
+        log(`sign reply failed: ${error.message}`)
+      }
+    }, 100)
+  }
+  bot.once('end', () => {
+    if (signReplyTimer !== null) clearTimeout(signReplyTimer)
+  })
+
   bot.on('spawn', () => {
     log(`spawn as ${username}, action=${config.action}`)
   })
@@ -80,6 +119,22 @@ module.exports = async function runTaboolibFull (context) {
   bot.on('teamCreated', inspectTeam)
   bot.on('teamUpdated', inspectTeam)
 
+  function reportProbes () {
+    return `E2E_PROBES:${Array.from(probes).join(',')}`
+  }
+
+  // Folia 1.20.4 的系统广播未必会触发 mineflayer 的 message 事件；
+  // 探针集合变化时主动回报，服务端监听器会在任意时刻合并，不依赖收集广播。
+  let lastReportedProbes = ''
+  const probeReportTimer = setInterval(() => {
+    const payload = reportProbes()
+    if (probes.size > 0 && payload !== lastReportedProbes) {
+      lastReportedProbes = payload
+      bot.chat(payload)
+    }
+  }, 500)
+  bot.once('end', () => clearInterval(probeReportTimer))
+
   bot.on('message', (message) => {
     const text = message.toString()
     if (text.includes('E2E_PROBE_COLLECT')) {
@@ -97,6 +152,12 @@ module.exports = async function runTaboolibFull (context) {
   bot._client.on('packet', (data, packetMeta) => {
     if (packetMeta.name === 'scoreboard_team' || packetMeta.name === 'teams') {
       inspectTeamPacket(data)
+    }
+    if (packetMeta.name === 'scoreboard_objective') {
+      inspectScoreboardPacket(data)
+    }
+    if (packetMeta.name === 'open_sign_entity') {
+      replySignEditor(data)
     }
   })
 

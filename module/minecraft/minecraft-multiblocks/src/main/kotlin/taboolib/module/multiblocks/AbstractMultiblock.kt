@@ -47,16 +47,17 @@ abstract class AbstractMultiblock : IMultiblock {
         // 多方块可能横跨多个 Folia 区域，不能只按锚点归属读取全部方块。
         // 同步 API 逐个检查：第一个不匹配就停止，避免继续触碰其余区块；
         // 若需要在 tick 线程上等待其他区域，则必须失败而不是造成区域线程互相等待。
-        for (result in simulate(anchor, rotation)) {
-            val pos = result.worldPosition
-            val check = supplyLocationOwned(pos.toLocation(world)) {
-                result.stateMatcher.test(world.getBlockAt(pos.x, pos.y, pos.z))
-            }
-            if (!check.joinForSyncValidation()) {
-                return false
-            }
+        val results = simulate(anchor, rotation)
+        if (results.isEmpty()) {
+            return true
         }
-        return true
+        // 先检查首个方块：若不匹配直接返回，不触碰其余区块。
+        if (!checkBlock(world, results.first()).joinForSyncValidation()) {
+            return false
+        }
+        // 首个方块匹配后并行投递其余检查。非 tick 线程可以安全等待；同一区域内的任务仍会内联完成，
+        // 跨区域检查在 tick 线程上会由 joinForSyncValidation 明确拒绝。
+        return results.drop(1).map { checkBlock(world, it) }.all { it.joinForSyncValidation() }
     }
 
     /**
@@ -66,12 +67,7 @@ abstract class AbstractMultiblock : IMultiblock {
      * 需要检查这类结构时应使用本方法。并行检查不提供跨区原子快照。
      */
     override fun validateAsync(world: World, anchor: BlockPos, rotation: MultiblockRotation): CompletableFuture<Boolean> {
-        val checks = simulate(anchor, rotation).map { result ->
-            val pos = result.worldPosition
-            supplyLocationOwned(pos.toLocation(world)) {
-                result.stateMatcher.test(world.getBlockAt(pos.x, pos.y, pos.z))
-            }
-        }
+        val checks = simulate(anchor, rotation).map { checkBlock(world, it) }
         if (checks.isEmpty()) {
             return CompletableFuture.completedFuture(true)
         }
@@ -89,6 +85,14 @@ abstract class AbstractMultiblock : IMultiblock {
             val block = world.getBlockAt(worldPos.x, worldPos.y, worldPos.z)
             result.stateMatcher.test(block)
         }.joinForSyncValidation()
+    }
+
+
+    private fun checkBlock(world: World, result: SimulateResult): CompletableFuture<Boolean> {
+        val pos = result.worldPosition
+        return supplyLocationOwned(pos.toLocation(world)) {
+            result.stateMatcher.test(world.getBlockAt(pos.x, pos.y, pos.z))
+        }
     }
 
     private fun BlockPos.toLocation(world: World): Location {

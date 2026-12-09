@@ -302,7 +302,7 @@ public class NMSLightImpl extends NMSLight {
                 Object chunk1 = ((CraftWorld) player.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
                 Object chunk2 = ((net.minecraft.server.v1_8_R3.EntityPlayer) human).getWorld().getChunkAtWorldCoords(((net.minecraft.server.v1_8_R3.EntityPlayer) human).getChunkCoordinates());
                 if (distance(chunk2, chunk1) < distance(human)) {
-                    Object packet = createUniversalLightUpdatePacket(block, lightType, chunk, chunk1);
+                    Object packet = createUniversalLightUpdatePacket(block, lightType, chunk1);
                     if (packet != null) {
                         sendPacket(player, packet);
                     }
@@ -310,7 +310,7 @@ public class NMSLightImpl extends NMSLight {
             } else {
                 // 与 updateLight 相同：先在光照区块所属线程构造包，再到查看者归属线程过滤。
                 Object chunk1 = ((CraftWorld) chunk.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
-                Object packet = createUniversalLightUpdatePacket(block, lightType, chunk, chunk1);
+                Object packet = createUniversalLightUpdatePacket(block, lightType, chunk1);
                 if (packet != null) {
                     OwnedExecutionKt.submitEntityOwned(player, 0L, 0L, null, task -> {
                         if (isViewerInRange(player, chunk1)) {
@@ -323,10 +323,7 @@ public class NMSLightImpl extends NMSLight {
         }
     }
 
-    private Object createUniversalLightUpdatePacket(Block block, LightType lightType, Chunk chunk, Object chunk1) {
-        net.minecraft.server.v1_16_R1.IChunkProvider chunkProvider = ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider();
-        Object[] params = {net.minecraft.server.v1_16_R1.ChunkCoordIntPair.pair(chunk.getX(), chunk.getZ())};
-        net.minecraft.server.v1_16_R1.PlayerChunk playerChunk = Reflex.Companion.invokeMethod(chunkProvider, "getChunk", params, false, true, true, AnalyseMode.ASM_FIRST);
+    private Object createUniversalLightUpdatePacket(Block block, LightType lightType, Object chunk1) {
         BitSet skyChangedLightSectionFilter = new BitSet();
         BitSet blockChangedLightSectionFilter = new BitSet();
         if (lightType == LightType.BLOCK) {

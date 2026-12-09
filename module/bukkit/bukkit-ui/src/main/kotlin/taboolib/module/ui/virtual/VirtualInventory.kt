@@ -9,6 +9,15 @@ import org.bukkit.inventory.InventoryHolder
 import org.bukkit.inventory.ItemStack
 import taboolib.common.util.t
 
+
+private fun List<ItemStack>.padStorageContents(): List<ItemStack> {
+    return if (size < 36) {
+        this + List(36 - size) { ItemStack(Material.AIR) }
+    } else {
+        this
+    }
+}
+
 /**
  * TabooLib
  * taboolib.module.ui.virtual.VirtualInventory
@@ -22,14 +31,9 @@ class VirtualInventory(val bukkitInventory: Inventory, storageContents: List<Ite
     var remoteInventory: RemoteInventory? = null
 
     /** 玩家背包内容 */
-    var storageContents: List<ItemStack>? = storageContents
+    var storageContents: List<ItemStack>? = storageContents?.padStorageContents()
         private set(value) {
-            // 如果不满 36 则补齐
-            field = if (value != null && value.size < 36) {
-                value + List(36 - value.size) { ItemStack(Material.AIR) }
-            } else {
-                value
-            }
+            field = value?.padStorageContents()
         }
 
     init {

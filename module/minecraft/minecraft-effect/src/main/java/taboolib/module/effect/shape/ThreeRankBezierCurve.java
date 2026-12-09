@@ -1,7 +1,6 @@
 package taboolib.module.effect.shape;
 
 import kotlin.Unit;
-import taboolib.common.platform.function.ExecutorKt;
 import taboolib.common.util.Location;
 import taboolib.common.util.Vector;
 import taboolib.module.effect.ParticleObj;
@@ -44,6 +43,7 @@ public class ThreeRankBezierCurve extends ParticleObj implements Playable {
      */
     public ThreeRankBezierCurve(Location p0, Location p1, Location p2, Location p3, double step, ParticleSpawner spawner) {
         super(spawner);
+        setOrigin(p0);
         this.p0 = p0;
         this.p1 = p1;
         this.p2 = p2;
@@ -101,7 +101,7 @@ public class ThreeRankBezierCurve extends ParticleObj implements Playable {
 
     @Override
     public void play() {
-        ExecutorKt.submit(false, false, 0, getPeriod(), task -> {
+        submitAtLocation(getP0(), getPeriod(), task -> {
             // 进行关闭
             if (currentSample + 1 == locations.size()) {
                 task.cancel();
@@ -127,6 +127,7 @@ public class ThreeRankBezierCurve extends ParticleObj implements Playable {
     }
 
     public ThreeRankBezierCurve setP0(Location p0) {
+        setOrigin(p0);
         this.p0 = p0;
         resetLocations();
         return this;

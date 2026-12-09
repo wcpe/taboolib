@@ -1,7 +1,6 @@
 package taboolib.module.effect.shape;
 
 import kotlin.Unit;
-import taboolib.common.platform.function.ExecutorKt;
 import taboolib.common.util.Location;
 import taboolib.common.util.Vector;
 import taboolib.module.effect.ParticleObj;
@@ -49,6 +48,10 @@ public class NRankBezierCurve extends ParticleObj implements Playable {
      */
     public NRankBezierCurve(List<Location> locations, double step, ParticleSpawner spawner) {
         super(spawner);
+        if (locations.isEmpty()) {
+            throw new IllegalArgumentException("locations cannot be empty");
+        }
+        setOrigin(locations.get(0));
         this.locations = locations;
         this.step = step;
         resetLocation();
@@ -107,7 +110,7 @@ public class NRankBezierCurve extends ParticleObj implements Playable {
 
     @Override
     public void play() {
-        ExecutorKt.submit(false, false, 0, getPeriod(), task -> {
+        submitAtLocation(locations.get(0), getPeriod(), task -> {
             // 进行关闭
             if (currentSample + 1 == points.size()) {
                 task.cancel();

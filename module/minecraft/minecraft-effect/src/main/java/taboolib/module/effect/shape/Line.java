@@ -1,7 +1,6 @@
 package taboolib.module.effect.shape;
 
 import kotlin.Unit;
-import taboolib.common.platform.function.ExecutorKt;
 import taboolib.common.util.Location;
 import taboolib.common.util.Vector;
 import taboolib.module.effect.ParticleObj;
@@ -64,6 +63,7 @@ public class Line extends ParticleObj implements Playable {
      */
     public Line(Location start, Location end, double step, long period, ParticleSpawner spawner) {
         super(spawner);
+        setOrigin(start);
         this.start = start;
         this.end = end;
         this.step = step;
@@ -100,7 +100,7 @@ public class Line extends ParticleObj implements Playable {
 
     @Override
     public void play() {
-        ExecutorKt.submit(false, false, 0, getPeriod(), task -> {
+        submitAtLocation(getStart(), getPeriod(), task -> {
             // 进行关闭
             if (currentStep > length) {
                 task.cancel();
@@ -140,6 +140,7 @@ public class Line extends ParticleObj implements Playable {
      * @return {@link Line}
      */
     public Line setStart(Location start) {
+        setOrigin(start);
         this.start = start;
         resetVector();
         return this;

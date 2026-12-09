@@ -1,6 +1,8 @@
 package taboolib.module.effect
 
+import taboolib.common.platform.function.schedulerService
 import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitLocationOwned
 import taboolib.common.platform.service.PlatformExecutor.PlatformTask
 import taboolib.common.util.Location
 import taboolib.module.effect.math.Matrix
@@ -104,10 +106,44 @@ abstract class ParticleObj(var spawner: ParticleSpawner) {
 
     abstract fun calculateLocations(): List<Location>
 
+
+    /**
+     * 未显式设置原点的自定义特效以首个计算点作为调度锚点，避免新增归属调度破坏既有子类。
+     */
+    protected fun ownedAnchor(): Location {
+        if (::origin.isInitialized) {
+            return origin
+        }
+        return calculateLocations().firstOrNull() ?: error("特效没有任何可调度位置")
+    }
+
+    /**
+     * 在特效锚点所属位置线程执行周期任务。
+     *
+     * Java 形状类经本方法复用统一的归属调度入口，避免散落直接调用顶层函数。
+     */
+    protected fun submitAtLocation(location: Location, period: Long, executor: PlatformTask.() -> Unit): PlatformTask {
+        // period=0 是一次性任务。归属 API 的零延迟内联路径会让它在启动调用返回前执行，
+        // 使调用方失去取消机会；推迟到下一 tick 才与普通 submit 的历史调度语义一致。
+        val delay = if (period <= 0) 1L else 0L
+        return submitLocationOwned(location, delay = delay, period = period, executor = executor)
+    }
+
+    /**
+     * 区域化平台按位置归属执行，非区域化平台保留调用点原有的异步调度语义。
+     */
+    protected fun submitAtLocationOrLegacyAsync(location: Location, period: Long, executor: PlatformTask.() -> Unit): PlatformTask {
+        return if (schedulerService?.isRegionized() == true) {
+            submitAtLocation(location, period, executor)
+        } else {
+            submit(async = true, period = period, executor = executor)
+        }
+    }
+
     open fun alwaysShow() {
         fun start() {
             running = true
-            task = submit(period = period) {
+            task = submitAtLocation(ownedAnchor(), period) {
                 if (running) {
                     show()
                 }
@@ -160,7 +196,7 @@ abstract class ParticleObj(var spawner: ParticleSpawner) {
 
         fun start() {
             running = true
-            task = submit(period = period) {
+            task = submitAtLocation(ownedAnchor(), period) {
                 if (running) {
                     playable.playNextPoint()
                 }

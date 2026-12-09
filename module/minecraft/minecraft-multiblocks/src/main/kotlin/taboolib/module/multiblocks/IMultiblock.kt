@@ -67,7 +67,9 @@ interface IMultiblock {
      * @param rotation 旋转方向
      * @return 验证结果
      */
-    fun validateAsync(world: World, anchor: BlockPos, rotation: MultiblockRotation): CompletableFuture<Boolean>
+    fun validateAsync(world: World, anchor: BlockPos, rotation: MultiblockRotation): CompletableFuture<Boolean> {
+        return CompletableFuture.supplyAsync { validate(world, anchor, rotation) }
+    }
 
     /**
      * 测试结构中某个相对位置的方块是否匹配

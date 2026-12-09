@@ -19,8 +19,8 @@ final class XSeriesFoliaScheduler {
 
     static XSeriesScheduler.FoliaTaskHandle runAsync(Plugin plugin, Runnable runnable, long delay, long period) {
         ScheduledTask task;
-        if (period <= 0) {
-            // Bukkit 对非正周期按单次任务处理；Folia 的 fixedRate 不接受非正周期，必须改用一次性入口。
+        if (period < 0) {
+            // Bukkit 将负周期视为单次任务；周期 0 是错误值并会按每 tick 重复执行。
             if (delay <= 0) {
                 task = asyncScheduler().runNow(plugin, scheduledTask -> runnable.run());
             } else {
@@ -31,7 +31,7 @@ final class XSeriesFoliaScheduler {
                     plugin,
                     scheduledTask -> runnable.run(),
                     ticksToMillis(Math.max(delay, 1)),
-                    ticksToMillis(period),
+                    ticksToMillis(Math.max(period, 1)),
                     TimeUnit.MILLISECONDS
             );
         }
@@ -40,7 +40,7 @@ final class XSeriesFoliaScheduler {
 
     static XSeriesScheduler.FoliaTaskHandle runEntity(Plugin plugin, Entity entity, Runnable runnable, Runnable retiredCallback, long delay, long period) {
         ScheduledTask task;
-        if (period <= 0) {
+        if (period < 0) {
             if (delay <= 0) {
                 task = FoliaExecutor.getEntityScheduler(entity).run(plugin, scheduledTask -> runnable.run(), retiredCallback);
             } else {
@@ -52,7 +52,7 @@ final class XSeriesFoliaScheduler {
                     scheduledTask -> runnable.run(),
                     retiredCallback,
                     Math.max(delay, 1),
-                    period
+                    Math.max(period, 1)
             );
         }
         if (task == null) {

@@ -664,7 +664,13 @@ public final class NoteBlockMusic {
 
             @Override
             public void run() {
-                player.playNote(playTo.getLocation(), instrument, Note.natural(1, Note.Tone.values()[ascendLevel - repeating]));
+                Note.Tone[] tones = Note.Tone.values();
+                int toneIndex = ascendLevel - repeating;
+                if (toneIndex >= tones.length) {
+                    cancel();
+                    return;
+                }
+                player.playNote(playTo.getLocation(), instrument, Note.natural(1, tones[toneIndex]));
                 if (repeating-- == 0) cancel();
             }
         }.runTaskTimerOwnedBy(plugin, playTo, 0, delay);

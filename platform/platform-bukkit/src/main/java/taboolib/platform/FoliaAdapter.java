@@ -34,4 +34,7 @@ public interface FoliaAdapter {
 
     /** 对应 Bukkit.isOwnedByCurrentRegion(Entity)。 */
     boolean isOwnedByCurrentRegion(Entity entity);
+
+    /** 对应 Bukkit.isGlobalTickThread()。 */
+    boolean isGlobalTickThread();
 }

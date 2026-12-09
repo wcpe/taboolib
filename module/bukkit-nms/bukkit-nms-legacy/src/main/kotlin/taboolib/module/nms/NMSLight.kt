@@ -2,9 +2,16 @@ package taboolib.module.nms
 
 import org.bukkit.Bukkit
 import org.bukkit.Chunk
+import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
 import taboolib.common.UnsupportedVersionException
+import taboolib.common.platform.function.schedulerService
+import taboolib.common.platform.function.submitLocationOwned
+import taboolib.common.platform.function.supplyLocationOwned
+import taboolib.common.util.Location
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import taboolib.module.nms.type.LightType
 
 /**
@@ -25,14 +32,16 @@ fun Block.createLight(
     if (MinecraftVersion.isLower(MinecraftVersion.V1_12)) {
         throw UnsupportedVersionException()
     }
-    if (nmsProxy<NMSLight>().getRawLightLevel(this, lightType) > lightLevel) {
-        nmsProxy<NMSLight>().deleteLight(this, lightType)
-    }
-    val result = nmsProxy<NMSLight>().createLight(this, lightType, lightLevel)
-    if (update) {
-        updateLight(lightType, viewers)
-    }
-    return result
+    return supplyLocationOwned(ownedLocation()) {
+        if (nmsProxy<NMSLight>().getRawLightLevel(this, lightType) > lightLevel) {
+            nmsProxy<NMSLight>().deleteLight(this, lightType)
+        }
+        val result = nmsProxy<NMSLight>().createLight(this, lightType, lightLevel)
+        if (update) {
+            updateLight(lightType, viewers)
+        }
+        result
+    }.joinPreservingCause()
 }
 
 /**
@@ -51,11 +60,13 @@ fun Block.deleteLight(
     if (MinecraftVersion.isLower(MinecraftVersion.V1_12)) {
         throw UnsupportedVersionException()
     }
-    val result = nmsProxy<NMSLight>().deleteLight(this, lightType)
-    if (update) {
-        updateLight(lightType, viewers)
-    }
-    return result
+    return supplyLocationOwned(ownedLocation()) {
+        val result = nmsProxy<NMSLight>().deleteLight(this, lightType)
+        if (update) {
+            updateLight(lightType, viewers)
+        }
+        result
+    }.joinPreservingCause()
 }
 
 /**
@@ -63,14 +74,54 @@ fun Block.deleteLight(
  */
 @Deprecated("停止维护")
 fun Block.updateLight(lightType: LightType, viewers: Collection<Player>) {
-    if (MinecraftVersion.isUniversal) {
-        nmsProxy<NMSLight>().updateLightUniversal(this, lightType, viewers)
-    } else {
-        // 更新邻边区块 (为了防止光只在一个区块的尴尬局面)
-        (-1..1).forEach { x ->
-            (-1..1).forEach { z ->
-                nmsProxy<NMSLight>().updateLight(world.getChunkAt(chunk.x + x, chunk.z + z), viewers)
+    supplyLocationOwned(ownedLocation()) {
+        if (MinecraftVersion.isUniversal) {
+            nmsProxy<NMSLight>().updateLightUniversal(this, lightType, viewers)
+        } else {
+            // 更新邻边区块 (为了防止光只在一个区块的尴尬局面)
+            (-1..1).forEach { x ->
+                (-1..1).forEach { z ->
+                    updateLightChunkOwned(world, chunk.x + x, chunk.z + z, y, viewers)
+                }
             }
+        }
+    }.joinPreservingCause()
+}
+
+private fun updateLightChunkOwned(world: World, chunkX: Int, chunkZ: Int, y: Int, viewers: Collection<Player>) {
+    val location = Location(world.name, chunkX * 16 + 8.0, y.toDouble(), chunkZ * 16 + 8.0)
+    val update = {
+        nmsProxy<NMSLight>().updateLight(world.getChunkAt(chunkX, chunkZ), viewers)
+    }
+    val owned = schedulerService?.let { scheduler ->
+        runCatching { scheduler.isOwnedByCurrentThread(location) }.getOrDefault(false)
+    } ?: true
+    if (owned) {
+        update()
+    } else {
+        // 邻接区块可能属于其他 Folia 区域。同步 API 不能跨区等待，
+        // 投递到邻接区块所属区域执行；普通 Bukkit 主线程拥有全部位置，仍同步执行。
+        submitLocationOwned(location) {
+            update()
+        }
+    }
+}
+
+private fun Block.ownedLocation(): Location {
+    return Location(world.name, x.toDouble(), y.toDouble(), z.toDouble())
+}
+
+private fun <T> CompletableFuture<T>.joinPreservingCause(): T {
+    if (Bukkit.isPrimaryThread() && !isDone) {
+        error("同步光照操作不能跨 Folia 区域等待；请在非 tick 线程调用，或先切换到目标位置所属区域")
+    }
+    return try {
+        join()
+    } catch (exception: CompletionException) {
+        when (val cause = exception.cause) {
+            is RuntimeException -> throw cause
+            is Error -> throw cause
+            else -> throw exception
         }
     }
 }

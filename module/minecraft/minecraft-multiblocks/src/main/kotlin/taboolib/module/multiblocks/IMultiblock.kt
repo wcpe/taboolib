@@ -1,6 +1,7 @@
 package taboolib.module.multiblocks
 
 import org.bukkit.World
+import java.util.concurrent.CompletableFuture
 
 /**
  * 多方块结构接口
@@ -54,6 +55,21 @@ interface IMultiblock {
      * @return 是否匹配
      */
     fun validate(world: World, anchor: BlockPos, rotation: MultiblockRotation): Boolean
+
+    /**
+     * 异步验证世界中指定位置、指定旋转方向是否存在该结构。
+     *
+     * 跨 Folia 区域的结构无法在 tick 线程上用同步 API 安全等待出结果，
+     * 这类场景应使用异步入口。逐区域检查不提供跨区原子快照。
+     *
+     * @param world 世界
+     * @param anchor 锚点坐标
+     * @param rotation 旋转方向
+     * @return 验证结果
+     */
+    fun validateAsync(world: World, anchor: BlockPos, rotation: MultiblockRotation): CompletableFuture<Boolean> {
+        return CompletableFuture.supplyAsync { validate(world, anchor, rotation) }
+    }
 
     /**
      * 测试结构中某个相对位置的方块是否匹配

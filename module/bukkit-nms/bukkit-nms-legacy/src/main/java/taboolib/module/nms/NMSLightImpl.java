@@ -8,9 +8,14 @@ import org.bukkit.block.Block;
 import org.bukkit.craftbukkit.v1_13_R2.CraftWorld;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
+import kotlin.Unit;
 import org.tabooproject.reflex.AnalyseMode;
 import org.tabooproject.reflex.Reflex;
 import taboolib.common.platform.function.IOKt;
+import taboolib.common.platform.function.OwnedExecutionKt;
+import taboolib.common.platform.function.SchedulerKt;
+import taboolib.common.platform.service.PlatformScheduler;
+import taboolib.common.util.Location;
 import taboolib.module.nms.type.LightType;
 
 import java.lang.reflect.Constructor;
@@ -194,77 +199,188 @@ public class NMSLightImpl extends NMSLight {
     @Override
     public void recalculateLightAround(Block block, LightType lightType, int lightLevel) {
         // 不能重新计算光源方块 否则光就没了
-        if (getRawLightLevel(block.getRelative(1, 0, 0), lightType) < lightLevel) {
-            recalculateLight(block.getRelative(1, 0, 0), lightType);
+        recalculateLightIfNeeded(block.getRelative(1, 0, 0), lightType, lightLevel);
+        recalculateLightIfNeeded(block.getRelative(-1, 0, 0), lightType, lightLevel);
+        recalculateLightIfNeeded(block.getRelative(0, 1, 0), lightType, lightLevel);
+        recalculateLightIfNeeded(block.getRelative(0, -1, 0), lightType, lightLevel);
+        recalculateLightIfNeeded(block.getRelative(0, 0, 1), lightType, lightLevel);
+        recalculateLightIfNeeded(block.getRelative(0, 0, -1), lightType, lightLevel);
+    }
+
+    private void recalculateLightIfNeeded(Block block, LightType lightType, int lightLevel) {
+        if (isOwnedByCurrentThread(block)) {
+            if (getRawLightLevel(block, lightType) < lightLevel) {
+                recalculateLight(block, lightType);
+            }
+        } else {
+            // 邻接方块可能跨过 Folia 区域边界；同步 API 不能在当前区域线程等待另一区域，
+            // 因而投递到邻接方块所属区域执行。普通 Bukkit 主线程拥有全部位置，仍同步执行。
+            OwnedExecutionKt.submitLocationOwned(ownedLocation(block), 0L, 0L, task -> {
+                if (getRawLightLevel(block, lightType) < lightLevel) {
+                    recalculateLight(block, lightType);
+                }
+                return Unit.INSTANCE;
+            });
         }
-        if (getRawLightLevel(block.getRelative(-1, 0, 0), lightType) < lightLevel) {
-            recalculateLight(block.getRelative(-1, 0, 0), lightType);
+    }
+
+    private boolean isOwnedByCurrentThread(Block block) {
+        PlatformScheduler scheduler = SchedulerKt.getSchedulerService();
+        if (scheduler == null) {
+            return true;
         }
-        if (getRawLightLevel(block.getRelative(0, 1, 0), lightType) < lightLevel) {
-            recalculateLight(block.getRelative(0, 1, 0), lightType);
+        try {
+            return scheduler.isOwnedByCurrentThread(ownedLocation(block));
+        } catch (Throwable ignored) {
+            return false;
         }
-        if (getRawLightLevel(block.getRelative(0, -1, 0), lightType) < lightLevel) {
-            recalculateLight(block.getRelative(0, -1, 0), lightType);
+    }
+
+    private boolean isOwnedByCurrentThread(Player player) {
+        PlatformScheduler scheduler = SchedulerKt.getSchedulerService();
+        if (scheduler == null) {
+            return true;
         }
-        if (getRawLightLevel(block.getRelative(0, 0, 1), lightType) < lightLevel) {
-            recalculateLight(block.getRelative(0, 0, 1), lightType);
+        try {
+            return scheduler.isOwnedByCurrentThread(scheduler.targetOf(player));
+        } catch (Throwable ignored) {
+            return false;
         }
-        if (getRawLightLevel(block.getRelative(0, 0, -1), lightType) < lightLevel) {
-            recalculateLight(block.getRelative(0, 0, -1), lightType);
-        }
+    }
+
+    private Location ownedLocation(Block block) {
+        return new Location(block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
     }
 
     @Override
     public void updateLight(@NotNull Chunk chunk, @NotNull Collection<? extends Player> viewers) {
         for (Player player : viewers) {
-            Object human = ((org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer) player).getHandle();
-            Object chunk1 = ((CraftWorld) player.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
-            Object chunk2 = ((net.minecraft.server.v1_8_R3.EntityPlayer) human).getWorld().getChunkAtWorldCoords(((net.minecraft.server.v1_8_R3.EntityPlayer) human).getChunkCoordinates());
-            if (distance(chunk2, chunk1) < distance(human)) {
-                if (MinecraftVersion.INSTANCE.getMajor() >= 8) {
-                    sendPacket(player, new net.minecraft.server.v1_16_R1.PacketPlayOutLightUpdate(((net.minecraft.server.v1_16_R1.Chunk) chunk1).getPos(), ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider().getLightEngine(), true));
-                } else if (MinecraftVersion.INSTANCE.getMajor() >= 6) {
-                    sendPacket(player, new PacketPlayOutLightUpdate(((net.minecraft.server.v1_14_R1.Chunk) chunk1).getPos(), ((net.minecraft.server.v1_14_R1.Chunk) chunk1).e()));
-                } else {
-                    sendPacket(player, new net.minecraft.server.v1_14_R1.PacketPlayOutMapChunk((net.minecraft.server.v1_14_R1.Chunk) chunk1, 0x1ffff));
+            if (isOwnedByCurrentThread(player)) {
+                Object human = ((org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer) player).getHandle();
+                Object chunk1 = ((CraftWorld) player.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
+                Object chunk2 = ((net.minecraft.server.v1_8_R3.EntityPlayer) human).getWorld().getChunkAtWorldCoords(((net.minecraft.server.v1_8_R3.EntityPlayer) human).getChunkCoordinates());
+                if (distance(chunk2, chunk1) < distance(human)) {
+                    sendPacket(player, createLightUpdatePacket(chunk1));
                 }
+            } else {
+                // 查看者位于其他 Folia 区域时，先在光照区块所属线程构造不可变包，
+                // 再投递到查看者实体归属线程做距离过滤，避免跨线程读取实体或光照状态。
+                Object chunk1 = ((CraftWorld) chunk.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
+                Object packet = createLightUpdatePacket(chunk1);
+                String worldName = chunkWorldName(chunk1);
+                int targetX = chunkX(chunk1);
+                int targetZ = chunkZ(chunk1);
+                OwnedExecutionKt.submitEntityOwned(player, 0L, 0L, null, task -> {
+                    if (isViewerInRange(player, worldName, targetX, targetZ)) {
+                        sendPacket(player, packet);
+                    }
+                    return Unit.INSTANCE;
+                });
             }
         }
+    }
+
+    private Object createLightUpdatePacket(Object chunk1) {
+        if (MinecraftVersion.INSTANCE.getMajor() >= 8) {
+            return new net.minecraft.server.v1_16_R1.PacketPlayOutLightUpdate(((net.minecraft.server.v1_16_R1.Chunk) chunk1).getPos(), ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider().getLightEngine(), true);
+        } else if (MinecraftVersion.INSTANCE.getMajor() >= 6) {
+            return new PacketPlayOutLightUpdate(((net.minecraft.server.v1_14_R1.Chunk) chunk1).getPos(), ((net.minecraft.server.v1_14_R1.Chunk) chunk1).e());
+        } else {
+            return new net.minecraft.server.v1_14_R1.PacketPlayOutMapChunk((net.minecraft.server.v1_14_R1.Chunk) chunk1, 0x1ffff);
+        }
+    }
+
+    private boolean isViewerInRange(Player player, String targetWorldName, int targetX, int targetZ) {
+        Object human = ((org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer) player).getHandle();
+        Object playerChunk = ((net.minecraft.server.v1_8_R3.EntityPlayer) human).getWorld().getChunkAtWorldCoords(((net.minecraft.server.v1_8_R3.EntityPlayer) human).getChunkCoordinates());
+        if (!chunkWorldName(playerChunk).equals(targetWorldName)) {
+            return false;
+        }
+        double x = chunkX(playerChunk) - targetX;
+        double z = chunkZ(playerChunk) - targetZ;
+        return (int) Math.sqrt(x * x + z * z) < distance(human);
+    }
+
+    private String chunkWorldName(Object chunk) {
+        if (MinecraftVersion.INSTANCE.getMajor() >= 8) {
+            return ((WorldDataServer) ((net.minecraft.server.v1_16_R1.Chunk) chunk).getWorld().getWorldData()).getName();
+        }
+        return ((net.minecraft.server.v1_14_R1.Chunk) chunk).getWorld().getWorldData().getName();
+    }
+
+    private int chunkX(Object chunk) {
+        if (MinecraftVersion.INSTANCE.getMajor() >= 9) {
+            return ((net.minecraft.server.v1_14_R1.Chunk) chunk).getPos().x;
+        } else if (MinecraftVersion.INSTANCE.getMajor() >= 4) {
+            return ((net.minecraft.server.v1_12_R1.Chunk) chunk).locX;
+        }
+        return ((net.minecraft.server.v1_14_R1.Chunk) chunk).getPos().x;
+    }
+
+    private int chunkZ(Object chunk) {
+        if (MinecraftVersion.INSTANCE.getMajor() >= 9) {
+            return ((net.minecraft.server.v1_14_R1.Chunk) chunk).getPos().z;
+        } else if (MinecraftVersion.INSTANCE.getMajor() >= 4) {
+            return ((net.minecraft.server.v1_12_R1.Chunk) chunk).locZ;
+        }
+        return ((net.minecraft.server.v1_14_R1.Chunk) chunk).getPos().z;
     }
 
     @Override
     public void updateLightUniversal(@NotNull Block block, @NotNull LightType lightType, @NotNull Collection<? extends Player> viewers) {
         Chunk chunk = block.getChunk();
         for (Player player : viewers) {
-            Object human = ((org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer) player).getHandle();
-            Object chunk1 = ((CraftWorld) player.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
-            Object chunk2 = ((net.minecraft.server.v1_8_R3.EntityPlayer) human).getWorld().getChunkAtWorldCoords(((net.minecraft.server.v1_8_R3.EntityPlayer) human).getChunkCoordinates());
-            if (distance(chunk2, chunk1) < distance(human)) {
-                net.minecraft.server.v1_16_R1.IChunkProvider chunkProvider = ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider();
-                Object[] params = {net.minecraft.server.v1_16_R1.ChunkCoordIntPair.pair(chunk.getX(), chunk.getZ())};
-                net.minecraft.server.v1_16_R1.PlayerChunk playerChunk = Reflex.Companion.invokeMethod(chunkProvider, "getChunk", params, false, true, true, AnalyseMode.ASM_FIRST);
-                BitSet skyChangedLightSectionFilter = new BitSet();
-                BitSet blockChangedLightSectionFilter = new BitSet();
-                if (lightType == LightType.BLOCK) {
-                    blockChangedLightSectionFilter.set((block.getY() >> 4) + 1);
-                } else if (lightType == LightType.SKY) {
-                    skyChangedLightSectionFilter.set((block.getY() >> 4) + 1);
-                } else {
-                    blockChangedLightSectionFilter.set((block.getY() >> 4) + 1);
-                    skyChangedLightSectionFilter.set((block.getY() >> 4) + 1);
+            if (isOwnedByCurrentThread(player)) {
+                Object human = ((org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer) player).getHandle();
+                Object chunk1 = ((CraftWorld) player.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
+                Object chunk2 = ((net.minecraft.server.v1_8_R3.EntityPlayer) human).getWorld().getChunkAtWorldCoords(((net.minecraft.server.v1_8_R3.EntityPlayer) human).getChunkCoordinates());
+                if (distance(chunk2, chunk1) < distance(human)) {
+                    Object packet = createUniversalLightUpdatePacket(block, lightType, chunk1);
+                    if (packet != null) {
+                        sendPacket(player, packet);
+                    }
                 }
-                try {
-                    sendPacket(player, packetPlayOutLightUpdateConstructor.newInstance(
-                            ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getPos(),
-                            ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider().getLightEngine(),
-                            skyChangedLightSectionFilter,
-                            blockChangedLightSectionFilter,
-                            true
-                    ));
-                } catch (Throwable e) {
-                    e.printStackTrace();
+            } else {
+                // 与 updateLight 相同：先在光照区块所属线程构造包，再到查看者归属线程过滤。
+                Object chunk1 = ((CraftWorld) chunk.getWorld()).getHandle().getChunkAt(chunk.getX(), chunk.getZ());
+                Object packet = createUniversalLightUpdatePacket(block, lightType, chunk1);
+                if (packet != null) {
+                    String worldName = chunkWorldName(chunk1);
+                    int targetX = chunkX(chunk1);
+                    int targetZ = chunkZ(chunk1);
+                    OwnedExecutionKt.submitEntityOwned(player, 0L, 0L, null, task -> {
+                        if (isViewerInRange(player, worldName, targetX, targetZ)) {
+                            sendPacket(player, packet);
+                        }
+                        return Unit.INSTANCE;
+                    });
                 }
             }
+        }
+    }
+
+    private Object createUniversalLightUpdatePacket(Block block, LightType lightType, Object chunk1) {
+        BitSet skyChangedLightSectionFilter = new BitSet();
+        BitSet blockChangedLightSectionFilter = new BitSet();
+        if (lightType == LightType.BLOCK) {
+            blockChangedLightSectionFilter.set((block.getY() >> 4) + 1);
+        } else if (lightType == LightType.SKY) {
+            skyChangedLightSectionFilter.set((block.getY() >> 4) + 1);
+        } else {
+            blockChangedLightSectionFilter.set((block.getY() >> 4) + 1);
+            skyChangedLightSectionFilter.set((block.getY() >> 4) + 1);
+        }
+        try {
+            return packetPlayOutLightUpdateConstructor.newInstance(
+                    ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getPos(),
+                    ((net.minecraft.server.v1_16_R1.Chunk) chunk1).getWorld().getChunkProvider().getLightEngine(),
+                    skyChangedLightSectionFilter,
+                    blockChangedLightSectionFilter,
+                    true
+            );
+        } catch (Throwable e) {
+            e.printStackTrace();
+            return null;
         }
     }
 
@@ -281,29 +397,11 @@ public class NMSLightImpl extends NMSLight {
     }
 
     private int distance(Object from, Object to) {
-        if (MinecraftVersion.INSTANCE.getMajor() >= 8) {
-            String name1 = ((WorldDataServer) ((net.minecraft.server.v1_16_R1.Chunk) from).getWorld().getWorldData()).getName();
-            String name2 = ((WorldDataServer) ((net.minecraft.server.v1_16_R1.Chunk) to).getWorld().getWorldData()).getName();
-            if (!name1.equals(name2)) {
-                return 100;
-            }
-        } else {
-            if (!((net.minecraft.server.v1_14_R1.Chunk) from).getWorld().getWorldData().getName().equals(((net.minecraft.server.v1_14_R1.Chunk) to).getWorld().getWorldData().getName())) {
-                return 100;
-            }
+        if (!chunkWorldName(from).equals(chunkWorldName(to))) {
+            return 100;
         }
-        double x;
-        double z;
-        if (MinecraftVersion.INSTANCE.getMajor() >= 9) {
-            x = ((net.minecraft.server.v1_14_R1.Chunk) to).getPos().x - ((net.minecraft.server.v1_14_R1.Chunk) from).getPos().x;
-            z = ((net.minecraft.server.v1_14_R1.Chunk) to).getPos().z - ((net.minecraft.server.v1_14_R1.Chunk) from).getPos().z;
-        } else if (MinecraftVersion.INSTANCE.getMajor() >= 4) {
-            x = ((net.minecraft.server.v1_12_R1.Chunk) to).locX - ((net.minecraft.server.v1_12_R1.Chunk) from).locX;
-            z = ((net.minecraft.server.v1_12_R1.Chunk) to).locZ - ((net.minecraft.server.v1_12_R1.Chunk) from).locZ;
-        } else {
-            x = ((net.minecraft.server.v1_14_R1.Chunk) to).getPos().x - ((net.minecraft.server.v1_14_R1.Chunk) from).getPos().x;
-            z = ((net.minecraft.server.v1_14_R1.Chunk) to).getPos().z - ((net.minecraft.server.v1_14_R1.Chunk) from).getPos().z;
-        }
+        double x = chunkX(to) - chunkX(from);
+        double z = chunkZ(to) - chunkZ(from);
         return (int) Math.sqrt(x * x + z * z);
     }
 

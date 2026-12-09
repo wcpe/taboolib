@@ -23,6 +23,7 @@ public abstract class PorticusMission {
     protected Consumer<String[]> consumer;
     protected Runnable runnable;
     protected String[] command;
+    protected Object target;
     protected long timeout = TimeUnit.SECONDS.toMillis(10);
     private long start;
 
@@ -47,6 +48,7 @@ public abstract class PorticusMission {
      * @param target 发送目标，根据服务端类型传入对应玩家对象，当 API 类型为 SERVER 时传入 ProxyPlayer 类型，为 CLIENT 时则传入 Player 类型。
      */
     public void run(@NotNull Object target) {
+        this.target = target;
         if (consumer != null || runnable != null) {
             Porticus.INSTANCE.getMissions().add(this);
         }
@@ -114,6 +116,11 @@ public abstract class PorticusMission {
     @Nullable
     public Runnable getTimeoutRunnable() {
         return runnable;
+    }
+
+    @Nullable
+    public Object getTarget() {
+        return target;
     }
 
     @Nullable

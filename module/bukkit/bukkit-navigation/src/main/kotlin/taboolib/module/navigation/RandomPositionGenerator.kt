@@ -1,7 +1,6 @@
 package taboolib.module.navigation
 
 import org.bukkit.util.Vector
-import taboolib.platform.Folia
 import taboolib.platform.util.callRegion
 import java.util.*
 import kotlin.math.*
@@ -147,18 +146,10 @@ object RandomPositionGenerator {
             }
             if (aboveLand) {
                 result = moveUp(result, 0, 256) {
-                    if (Folia.isFolia) {
-                        world.getBlockAtIfLoaded(it)?.type?.isSolid == true
-                    } else {
-                        world.getBlockAt(it.toLocation(world)).type.isSolid
-                    }
+                    world.getBlockAt(it.toLocation(world)).type.isSolid
                 }
             }
-            val blockType = if (Folia.isFolia) {
-                world.getBlockAtIfLoaded(result)?.type
-            } else {
-                world.getBlockAt(result.toLocation(world)).type
-            }
+            val blockType = world.getBlockAt(result.toLocation(world)).type
             if (onWater || blockType?.isWater() == true) {
                 val type = navigation.getTypeAsWalkable(world, result)
                 if (nodeEntity.getPathfindingMalus(type) == 0.0f) {

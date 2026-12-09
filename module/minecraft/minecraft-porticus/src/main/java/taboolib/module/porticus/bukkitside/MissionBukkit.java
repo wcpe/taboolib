@@ -1,10 +1,11 @@
 package taboolib.module.porticus.bukkitside;
 
-import org.bukkit.Bukkit;
+import kotlin.Unit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
+import taboolib.common.platform.function.ExecutorKt;
 import taboolib.module.porticus.Porticus;
 import taboolib.module.porticus.PorticusMission;
 import taboolib.module.porticus.common.MessageBuilder;
@@ -41,7 +42,7 @@ public class MissionBukkit extends PorticusMission {
     }
 
     public void sendBukkitMessage(Player player, String[] command) {
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+        ExecutorKt.submit(false, true, 0, 0, task -> {
             try {
                 for (byte[] bytes : MessageBuilder.create(command)) {
                     player.sendPluginMessage(plugin, Porticus.INSTANCE.getChannelId(), bytes);
@@ -49,6 +50,7 @@ public class MissionBukkit extends PorticusMission {
             } catch (IOException e) {
                 e.printStackTrace();
             }
+            return Unit.INSTANCE;
         });
     }
 }

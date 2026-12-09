@@ -6,12 +6,14 @@ import com.google.gson.JsonObject
 import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
+import org.bukkit.advancement.Advancement
 import org.bukkit.entity.Player
 import org.tabooproject.reflex.Reflex.Companion.getProperty
 import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import org.tabooproject.reflex.Reflex.Companion.setProperty
 import taboolib.common.UnsupportedVersionException
 import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
 import taboolib.common.platform.function.warning
 import taboolib.common.util.t
 import taboolib.common.util.unsafeLazy
@@ -21,6 +23,7 @@ import taboolib.module.nms.type.Toast
 import taboolib.module.nms.type.ToastBackground
 import taboolib.module.nms.type.ToastFrame
 import taboolib.platform.BukkitPlugin
+import taboolib.platform.Folia
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 
@@ -100,18 +103,27 @@ fun Player.sendToast(icon: Material, message: String, frame: ToastFrame = ToastF
     }
     val cache = Toast(icon, message, frame)
     val jsonToast = toJsonToast(icon.invokeMethod<Any>("getKey").toString(), message, frame, background)
-    // 在主线程操作
+    // 成就注册表属于全局状态，先在主/全局线程注册并取出引用。
     submit {
-        // 向服务器注册成就
         val namespaceKey = toastMap.getOrPut(cache) {
             injectAdvancement(NamespacedKey(BukkitPlugin.getInstance(), "toast_${UUID.randomUUID()}"), jsonToast)
         }
-        // 向玩家注册成就
-        awardAdvancement(this@sendToast, namespaceKey)
-        // 延迟注销，否则会出问题
-        submit(delay = 20) {
-            revokeAdvancement(this@sendToast, namespaceKey)
-            ejectAdvancement(namespaceKey)
+        val advancement = Bukkit.getAdvancement(namespaceKey)
+        submitEntityOwned(this@sendToast, onRetired = {
+            // 玩家在写入前退役时也要回收全局注册表，避免虚拟成就残留。
+            submit(delay = 20) {
+                ejectAdvancement(namespaceKey)
+            }
+        }) {
+            // 玩家成就进度属于实体状态，必须在玩家归属线程读写。
+            awardAdvancement(this@sendToast, namespaceKey, advancement)
+            // 延迟注销，否则会出问题；注销完成后回到全局线程回收注册表。
+            submitEntityOwned(this@sendToast, delay = 20, onRetired = {
+                ejectAdvancementFromOwnedThread(namespaceKey)
+            }) {
+                revokeAdvancement(this@sendToast, advancement)
+                ejectAdvancementFromOwnedThread(namespaceKey)
+            }
         }
     }
 }
@@ -119,8 +131,7 @@ fun Player.sendToast(icon: Material, message: String, frame: ToastFrame = ToastF
 /**
  * 赋予玩家成就
  */
-private fun awardAdvancement(player: Player, key: NamespacedKey) {
-    val advancement = Bukkit.getAdvancement(key)
+private fun awardAdvancement(player: Player, key: NamespacedKey, advancement: Advancement?) {
     if (advancement == null) {
         warning("Advancement $key not found.")
         return
@@ -135,8 +146,7 @@ private fun awardAdvancement(player: Player, key: NamespacedKey) {
 /**
  * 注销玩家成就
  */
-private fun revokeAdvancement(player: Player, key: NamespacedKey) {
-    val advancement = Bukkit.getAdvancement(key)
+private fun revokeAdvancement(player: Player, advancement: Advancement?) {
     if (advancement != null && player.getAdvancementProgress(advancement).isDone) {
         player.getAdvancementProgress(advancement).awardedCriteria.forEach {
             player.getAdvancementProgress(advancement).revokeCriteria(it)
@@ -183,6 +193,17 @@ private fun unwrap(newAdvancements: Any): MutableMap<Any, Any> {
     val newMap = (newAdvancements as Map<Any, Any>).toMutableMap()
     minecraftServerObject.invokeMethod<Any>("getAdvancements")!!.setProperty("advancements", newMap)
     return newMap
+}
+
+/** 普通 Bukkit 主线程同时是全局线程，直接执行以保持旧版同 tick 注销语义。 */
+private fun ejectAdvancementFromOwnedThread(key: NamespacedKey) {
+    if (!Folia.isFolia && Bukkit.isPrimaryThread()) {
+        ejectAdvancement(key)
+    } else {
+        submit {
+            ejectAdvancement(key)
+        }
+    }
 }
 
 /**

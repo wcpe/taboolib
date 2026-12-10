@@ -1,11 +1,13 @@
 package taboolib.e2e
 
+import org.bukkit.Bukkit
 import taboolib.common.Inject
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Plugin
 import taboolib.common.platform.function.info
 import taboolib.common.platform.function.submit
 import taboolib.common.platform.function.warning
+import taboolib.platform.FoliaExecutor
 
 /**
  * E2E 测试 Harness 插件主入口（mc-testkit 消费方）。
@@ -25,6 +27,19 @@ object E2EPlugin : Plugin() {
     private val waitPlayerLegacy = System.getProperty("taboolib.e2e.wait-player") == "true"
     private var started = false
 
+    /** onActive 执行时的线程取证：Folia 上必须落在全局 tick 线程（由回归探针断言）。 */
+    @Volatile
+    var onActiveThreadName: String? = null
+        private set
+
+    @Volatile
+    var onActiveWasGlobalTick: Boolean? = null
+        private set
+
+    @Volatile
+    var onActiveWasPrimaryThread: Boolean = false
+        private set
+
     override fun onLoad() {
         info("[E2E] TabooLib E2E Harness 加载完成 scenario=${E2EMcTestkitVerdict.scenarioId() ?: "(none)"}")
     }
@@ -34,6 +49,13 @@ object E2EPlugin : Plugin() {
     }
 
     override fun onActive() {
+        // 生命周期线程取证：ACTIVE 回调当前落在哪个线程。
+        // Folia 下若为异步调度线程而非全局 tick 线程，即可直接证明 onActive 语义漂移。
+        val thread = Thread.currentThread()
+        onActiveThreadName = thread.name
+        onActiveWasPrimaryThread = Bukkit.isPrimaryThread()
+        onActiveWasGlobalTick = runCatching { FoliaExecutor.adapter()?.isGlobalTickThread() }.getOrNull()
+        info("[E2E] onActive 线程: ${Thread.currentThread().name}")
         if (E2EMcTestkitVerdict.isServeScenario()) {
             info("[E2E] serve 场景，空闲待手测")
             return

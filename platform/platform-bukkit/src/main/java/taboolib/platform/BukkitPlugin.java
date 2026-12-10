@@ -111,7 +111,11 @@ public class BukkitPlugin extends JavaPlugin {
         if (!TabooLib.isStopped()) {
             // 创建调度器，执行 onActive() 方法
             if (Folia.isFolia) {
-                FoliaExecutor.ASYNC_SCHEDULER.runNow(this, task -> invokeActive());
+                // ACTIVE 生命周期回调可能注册调度任务、初始化平台状态，
+                // 语义对应普通 Bukkit 的主线程下一 tick，Folia 下归属全局区域线程。
+                // 不能用异步调度线程：它没有全局状态所有权，插件在 onActive 里
+                // 读取在线名单、注册监听器或触碰世界状态都会违反线程模型。
+                FoliaExecutor.GLOBAL_REGION_SCHEDULER.run(this, task -> invokeActive());
             } else {
                 Bukkit.getScheduler().runTask(this, this::invokeActive);
             }

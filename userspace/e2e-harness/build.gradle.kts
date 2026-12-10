@@ -4,7 +4,19 @@ plugins {
     id("top.wcpe.mc-testkit")
 }
 
-val localMavenRepository = file("${System.getProperty("user.home")}/.m2/repository").toURI().toString().removeSuffix("/")
+// 本机 Maven settings.xml 可重定向 localRepository。
+// e2e 服务端按文件路径读仓库，必须与 Gradle publishToMavenLocal 的实际落点一致，
+// 否则 -local 构件明明发布成功、服务端却按错误路径报「无法下载」。
+fun resolveLocalMavenRepository(): String {
+    System.getProperty("maven.repo.local")?.takeIf { it.isNotBlank() }?.let { return it }
+    val settingsFile = file("${System.getProperty("user.home")}/.m2/settings.xml")
+    if (settingsFile.isFile) {
+        val match = Regex("<localRepository>([^<]+)</localRepository>").find(settingsFile.readText())
+        match?.groupValues?.get(1)?.takeIf { it.isNotBlank() }?.let { return it }
+    }
+    return file("${System.getProperty("user.home")}/.m2/repository").absolutePath
+}
+val localMavenRepository = file(resolveLocalMavenRepository()).toURI().toString().removeSuffix("/")
 val localTabooLibVersion = "${project.version}-local"
 
 dependencies {
@@ -12,6 +24,8 @@ dependencies {
     implementation(project(":platform:platform-bukkit"))
     compileOnly(project(":common-util"))
     compileOnly(project(":common-platform-api"))
+    // wait 归属续体回归探针需要直接驱动 kether 脚本
+    compileOnly(project(":module:minecraft:minecraft-kether"))
     // Folia 调度类型可见性（探针直接引用 threadedregions 调度器接口）。
     // 必须先于 ink.ptms.core 声明：ptms core 的旧版 org.bukkit 类不含 teleportAsync 等
     // Folia 方法，先声明者赢得 classpath 遮蔽，否则编译期不可见。
@@ -62,14 +76,15 @@ mcTestkit {
 
     backend("folia") {
         platform = folia
-        version = "1.20.4"
+        // Folia 版本可按场景覆盖：-PfoliaVersion=1.20.1 / 1.20.4
+        version = (project.findProperty("foliaVersion") as String?) ?: "1.20.4"
         port = 25700
         // 模板注入 threaded-regions.threads=4：容器内 JVM 自动识别的 tick 线程数常为 1，
         // 多区域竞争验证需要显式抬升区域调度线程池
         templateDirectory("mc-testkit-folia-template")
         // 本地 publishToMavenLocal 不产生 .sha1 文件；dev 模式允许下载器自行生成校验值。
-        // 同步等待超时压到 1 秒，让 tick 线程误用 sync 的诊断路径可在 E2E 时限内验证。
-        env("JAVA_TOOL_OPTIONS", "-Dtaboolib.dev=true -Dtaboolib.syncExecutor.timeoutMillis=1000")
+        // 同步等待超时压到 1 秒，让 tick 线程误用 sync/callGlobal 的诊断路径可在 E2E 时限内验证。
+        env("JAVA_TOOL_OPTIONS", "-Dtaboolib.dev=true -Dtaboolib.syncExecutor.timeoutMillis=1000 -Dtaboolib.folia.syncTimeoutMillis=1000")
     }
 
     scenario("folia-thread-model") {

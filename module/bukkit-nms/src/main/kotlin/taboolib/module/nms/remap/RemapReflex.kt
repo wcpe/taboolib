@@ -26,9 +26,10 @@ abstract class RemapReflex : ReflexRemapper {
     val methodRemapCacheMap = Exchanges.getOrPut("reflex_remap_method_cache") { ConcurrentHashMap<String, String>() }
     val descriptorTypeCacheMap = Exchanges.getOrPut("reflex_remap_descriptor_type_cache") { ConcurrentHashMap<String, List<Class<*>>>() }
 
-    // 映射信息
-    val spigotMapping = MinecraftVersion.spigotMapping
-    val paperMapping = MinecraftVersion.paperMapping
+    // 映射信息（懒加载：映射表全量构建约十万对象，仅在真实发生 NMS 成员查找时才解析，
+    // 不使用 NMS 的插件不为映射表付出内存。委托本身线程安全，反射查找并发下只构建一次。）
+    val spigotMapping by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { MinecraftVersion.spigotMapping }
+    val paperMapping by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { MinecraftVersion.paperMapping }
 
     init {
         if (isDevelopmentMode) {
@@ -58,6 +59,11 @@ abstract class RemapReflex : ReflexRemapper {
      */
     fun matchName(name: String): Pair<String?, String?> {
         val className = name.replace('/', '.')
+        // 非 NMS 类不可能命中映射表（表内仅 net.minecraft 条目），提前返回避免为无关反射触发映射表构建。
+        // 未加守卫前，框架对任意类的首次 reflex 调用都会经此加载全量映射（十万余对象），与是否使用 NMS 无关。
+        if (!className.startsWith("net.minecraft.")) {
+            return null to null
+        }
         var spigotName = paperMapping.classMapMojangToSpigot[className]
         val mojangName: String?
         // 不为空说明 name 是 Mojang 名

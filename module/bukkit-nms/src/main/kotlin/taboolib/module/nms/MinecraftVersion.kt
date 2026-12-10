@@ -214,9 +214,9 @@ object MinecraftVersion {
                     disablePlugin()
                     throw UnsupportedVersionException()
                 }
-                Mapping.spigot(
-                    FileInputStream("assets/${current.combined.substring(0, 2)}/${current.combined}"),
-                    FileInputStream("assets/${current.fields.substring(0, 2)}/${current.fields}"),
+                Mapping.spigotLazy(
+                    { FileInputStream("assets/${current.combined.substring(0, 2)}/${current.combined}") },
+                    { FileInputStream("assets/${current.fields.substring(0, 2)}/${current.fields}") },
                 ).exchange(Exchanges.MAPPING_SPIGOT)
             }
         }

@@ -14,6 +14,10 @@ dependencies {
     compileOnly("org.ow2.asm:asm:9.8")
     compileOnly("org.ow2.asm:asm-util:9.8")
     compileOnly("org.ow2.asm:asm-commons:9.8")
+
+    // 单测：dispatchPacket 只依赖 OpenContainer/OpenResult（无 netty/Bukkit 类型）
+    testImplementation(project(":common"))
+    testImplementation(project(":common-util"))
 }
 
 gradle.buildFinished {

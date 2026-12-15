@@ -68,7 +68,7 @@ class RawTitleOpenListener : OpenListener {
             isRawTitleInVanillaInventoryEnabled = true
             return OpenResult.successful()
         }
-        return OpenResult.failed()
+        return OpenResult.unhandled()
     }
 }
 

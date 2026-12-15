@@ -3,5 +3,6 @@ dependencies {
     compileOnly(project(":common-env"))
     compileOnly(project(":common-util"))
 
+    testImplementation(project(":common"))
     testImplementation(project(":common-util"))
 }

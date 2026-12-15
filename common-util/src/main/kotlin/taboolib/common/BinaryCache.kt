@@ -1,6 +1,7 @@
 package taboolib.common
 
 import taboolib.common.io.digest
+import taboolib.common.io.extraLoadedFiles
 import taboolib.common.io.groupId
 import taboolib.common.io.isDevelopmentMode
 import taboolib.common.io.newFile
@@ -26,8 +27,27 @@ object BinaryCache {
         "unknown"
     }
 
-    /** 当前插件源码与 TabooLib 版本共同组成的缓存版本 */
-    val primarySrcVersion = PrimitiveSettings.TABOOLIB_VERSION + ':' + primarySrcDigest
+    /**
+     * 已加载 TabooLib 模块 jar 的集合摘要。
+     *
+     * 模块是运行时按插件声明的 install 逐个下载的，首次写缓存时可能尚有模块未落地
+     * （下载失败会在后续启动时补下）。只按插件主 jar 判版本会让这份残缺缓存被永久命中，
+     * 模块里的 @Awake 类（如 bukkit-nms 的 ProtocolHandler）此后永远扫不到、醒不来。
+     * 把模块集合的摘要并入缓存版本后，模块一出现（或变化）缓存即自动失效重扫。
+     */
+    val modulesDigest: String
+        get() = try {
+            extraLoadedFiles
+                .sortedBy { it.absolutePath }
+                .joinToString("|") { "${it.name}:${it.digest()}" }
+                .digest()
+        } catch (ex: Throwable) {
+            "unknown"
+        }
+
+    /** 当前插件源码与 TabooLib 版本（含已加载模块摘要）共同组成的缓存版本 */
+    val primarySrcVersion: String
+        get() = PrimitiveSettings.TABOOLIB_VERSION + ':' + primarySrcDigest + ':' + modulesDigest
 
     fun <T> read(name: String, version: String, block: (bytes: ByteArray) -> T): T? {
         // 是否有缓存文件

@@ -87,30 +87,16 @@ object ProtocolHandler : OpenListener {
      * @return 返回值将会替换原始数据包，如果为 null 则表示已被拦截
      */
     fun handlePacket(method: String, sender: Player?, channel: Channel, packet: Any): Any? {
-        var current = packet
-        var isCancelled = false
-        containers.forEach {
-            // 派发失败隔离失败域（不修语义只修健壮性）：容器调用抛出的任何异常都视为
-            // 该插件运行时死体/半启用的证据——逐出容器集合并跳过，绝不按取消论处吞包。
-            // 逐出按容器实例身份键控：热重载产生新实例，不受前化身逐出污染。
-            if (it in ejectedContainers) return@forEach
-            val result = try {
-                it.call(method, arrayOf(sender, channel, current))
-            } catch (ex: OutOfMemoryError) {
-                throw ex
-            } catch (ex: Throwable) {
-                ejectedContainers += it
-                warning("数据包派发到插件 ${it.name} 失败（${ex.javaClass.name}: ${ex.message}），该容器已逐出数据包共享——其失败不再毒杀全服管线")
-                return@forEach
-            }
-            if (result.isSuccessful) {
-                current = result.value ?: current
-            } else {
-                isCancelled = true
-                // debug("Packet ${packet.javaClass.name} cancelled by ${it.name}.")
-            }
-        }
-        return if (isCancelled) null else current
+        return dispatchPacket(
+            containers = containers,
+            ejectedContainers = ejectedContainers,
+            method = method,
+            args = { current -> arrayOf(sender, channel, current) },
+            onContainerEjected = { container, ex ->
+                warning("数据包派发到插件 ${container.name} 失败（${ex.javaClass.name}: ${ex.message}），该容器已逐出数据包共享——其失败不再毒杀全服管线")
+            },
+            packet = packet,
+        )
     }
 
     /**
@@ -256,6 +242,52 @@ object ProtocolHandler : OpenListener {
                 }
             }
         }
-        return OpenResult.failed()
+        // 不认识的方法名：这是「没有认领」，不是「取消」，必须区分开。
+        return OpenResult.unhandled()
     }
+}
+
+/**
+ * 数据包派发的纯逻辑核心（与 netty/Bukkit 类型解耦，便于单测）。
+ *
+ * 规则：
+ * - 容器调用抛异常（OOME 除外）→ 按实例身份逐出该容器并跳过，不按取消论处吞包；
+ * - 返回 successful → 用 `value` 替换当前包（null 表示不改）；
+ * - 返回 unhandled → 该容器没认领这个方法（它没参与），放行、不算取消；
+ * - 返回非 unhandled 的 failed → 该容器**显式取消**了这个包 → 最终返回 null（拦截）。
+ *
+ * @return 处理后的包对象；返回 null 表示被拦截。
+ */
+internal fun dispatchPacket(
+    containers: List<OpenContainer>,
+    ejectedContainers: MutableSet<OpenContainer>,
+    method: String,
+    args: (Any) -> Array<Any?>,
+    onContainerEjected: (OpenContainer, Throwable) -> Unit,
+    packet: Any,
+): Any? {
+    var current = packet
+    var isCancelled = false
+    containers.forEach {
+        if (it in ejectedContainers) return@forEach
+        val result = try {
+            it.call(method, args(current))
+        } catch (ex: OutOfMemoryError) {
+            throw ex
+        } catch (ex: Throwable) {
+            ejectedContainers += it
+            onContainerEjected(it, ex)
+            return@forEach
+        }
+        if (result.isSuccessful) {
+            current = result.value ?: current
+        } else if (result.isUnhandled) {
+            // 「我没参与」不是「我取消」，绝不能当作取消吞掉全服数据包。
+            // 历史事故：某插件的 ProtocolHandler 未醒来时，它的 OpenAPI.call 会走到
+            // OpenAPI 尾部返回 failed()，被这里当取消，导致全服入站包被吞、没人能进服。
+        } else {
+            isCancelled = true
+        }
+    }
+    return if (isCancelled) null else current
 }

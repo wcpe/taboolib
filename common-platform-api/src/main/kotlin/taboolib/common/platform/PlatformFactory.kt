@@ -50,7 +50,20 @@ object PlatformFactory {
 
             val time = System.nanoTime()
             // 是否有缓存
-            val useCache = BinaryCache.read(injectCacheName, BinaryCache.primarySrcVersion) { injectByCache(it, time) }
+            val useCache = BinaryCache.read(injectCacheName, BinaryCache.primarySrcVersion) { bytes ->
+                // 覆盖度校验：缓存里的唤醒类必须覆盖当前所有带 @Awake 的类，
+                // 否则说明这份缓存是残缺的（典型来源：写缓存时某个 TabooLib 模块尚未下载落地，
+                // 模块里的 @Awake 类不在缓存名单里且版本校验发现不了）。
+                // 残缺缓存直接弃用回退全量扫描，避免模块类永远醒不来。
+                val missing = missingAwakeClasses(bytes, includedClasses)
+                if (missing.isNotEmpty()) {
+                    PrimitiveIO.warning("跨平台注入缓存缺少 {0} 个唤醒类（{1}），已弃用并重新扫描。", missing.size, missing.take(5))
+                    null
+                } else {
+                    injectByCache(bytes, time)
+                    Unit
+                }
+            }
             if (useCache == null) {
                 inject(includedClasses, time)
             }
@@ -115,13 +128,54 @@ object PlatformFactory {
 
     private data class CachedAwakeInstance(val meta: AwakeClass, val instance: Any)
 
-    private fun injectByCache(bytes: ByteArray, time: Long) {
+    /**
+     * 注入缓存字节的解析结果。
+     */
+    private data class InjectCacheData(
+        val envNames: List<String>,
+        val mainName: String?,
+        val awakeClasses: List<AwakeClass>,
+    )
+
+    /**
+     * 按 [inject] 的写出格式解析注入缓存字节。
+     *
+     * 缓存格式只在此处维护：覆盖度校验（[readCachedAwakeNames]）与回放（[injectByCache]）共用，
+     * 避免两处各自解析格式、调整格式时漏改导致错位。
+     */
+    private fun parseInjectCache(bytes: ByteArray): InjectCacheData {
         val reader = BinaryReader(bytes)
         val envNames = reader.readList { reader.readString() }
         val mainName = reader.readNullableString()
         val awakeClasses = reader.readList {
             AwakeClass(reader.readString(), reader.readBoolean(), reader.readList { reader.readString() })
         }
+        return InjectCacheData(envNames, mainName, awakeClasses)
+    }
+
+    /**
+     * 读取缓存里记录的唤醒类名单（只读解析，不产生任何副作用）。
+     */
+    internal fun readCachedAwakeNames(bytes: ByteArray): List<String> {
+        return parseInjectCache(bytes).awakeClasses.map { it.name }
+    }
+
+    /**
+     * 覆盖度校验：返回「当前扫描到带 @Awake 但缓存里缺失」的类名。
+     *
+     * 空列表表示缓存完整可用。非空说明这份缓存写于某个类尚未进入扫描范围时
+     * （典型是 TabooLib 模块尚未下载落地），必须弃用重扫。
+     */
+    internal fun missingAwakeClasses(bytes: ByteArray, includedClasses: Set<ReflexClass>): List<String> {
+        val cached = readCachedAwakeNames(bytes).toSet()
+        return includedClasses
+            .filter { it.hasAnnotation(Awake::class.java) }
+            .map { it.name!! }
+            .filter { it !in cached }
+    }
+
+    private fun injectByCache(bytes: ByteArray, time: Long) {
+        val (envNames, mainName, awakeClasses) = parseInjectCache(bytes)
 
         // 先解析依赖清单并完成依赖注入，保持缓存回放与非缓存路径的初始化顺序一致。
         val envClasses = envNames.map { name ->

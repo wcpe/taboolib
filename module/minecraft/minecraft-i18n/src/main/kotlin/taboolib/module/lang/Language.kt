@@ -144,7 +144,7 @@ object Language : OpenListener {
             "taboolib:language_reload" -> OpenResult.successful(reload())
             "taboolib:language_code" -> OpenResult.successful(languageCode)
             "taboolib:language_file" -> OpenResult.successful(languageFile.keys)
-            else -> OpenResult.failed()
+            else -> OpenResult.unhandled()
         }
     }
 }

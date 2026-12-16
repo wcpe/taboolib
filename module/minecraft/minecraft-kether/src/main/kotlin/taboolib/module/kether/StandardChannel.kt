@@ -89,7 +89,7 @@ object StandardChannel : OpenListener {
                     OpenResult.failed()
                 }
             }
-            else -> OpenResult.failed()
+            else -> OpenResult.unhandled()
         }
     }
 }

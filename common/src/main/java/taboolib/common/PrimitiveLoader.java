@@ -3,6 +3,8 @@ package taboolib.common;
 import me.lucko.jarrelocator.JarRelocator;
 import me.lucko.jarrelocator.Relocation;
 import taboolib.common.classloader.IsolatedClassLoader;
+import taboolib.common.classloader.SharedLibrarySpace;
+import taboolib.common.shares.ReflexVersionNegotiator;
 
 import java.io.File;
 import java.io.IOException;
@@ -62,16 +64,51 @@ public class PrimitiveLoader {
     }
 
     /**
-     * 默认的重定向规则
+     * 框架根包：这些包下的类保持每插件隔离（生命周期、事件、唤醒等静态状态按插件设计）。
+     * <p>
+     * 新增框架模块时必须在此登记，否则该模块不会被打上插件前缀，会与其它插件冲突。
+     */
+    public static final String[] FRAMEWORK_ROOTS = {"common", "expansion", "module", "platform", "type"};
+
+    /**
+     * 默认的重定向规则（保持旧行为：叶子库与框架类都带插件前缀）
      */
     static List<String[]> rule() {
+        return rule(null, null);
+    }
+
+    /**
+     * 重定向规则。
+     *
+     * @param leafNamespace   叶子库统一命名空间（如 {@code taboolib}）；null 表示保持旧行为
+     *                        （叶子库也使用插件前缀命名空间）
+     * @param reflexNamespace reflex/analyser 的版本键命名空间（如
+     *                        {@code taboolib.library.reflex.v1_2_5_wcpe_1}）；null 表示不单独指定
+     */
+    static List<String[]> rule(String leafNamespace, String reflexNamespace) {
         ArrayList<String[]> rule = new ArrayList<>();
-        rule.add(new String[]{TABOOPROJECT_GROUP, TABOOLIB_PACKAGE_NAME + ".library"});
+        // reflex 专用规则必须先于通用 tabooproject 规则（jar-relocator 取首个匹配项）
+        if (reflexNamespace != null) {
+            rule.add(new String[]{TABOOPROJECT_GROUP + ".reflex", reflexNamespace});
+        }
+        // 叶子库规则：共享时为统一命名空间（不带插件前缀），否则沿用插件前缀
+        rule.add(new String[]{TABOOPROJECT_GROUP, leafNamespace != null ? leafNamespace + ".library" : TABOOLIB_PACKAGE_NAME + ".library"});
         rule.add(new String[]{JR_GROUP + ".", JR_GROUP + "15."});
         rule.add(new String[]{ASM_GROUP + ".", ASM_GROUP + "9."});
         // 不跳过 TabooLib 重定向
         if (!SKIP_TABOOLIB_RELOCATE) {
-            rule.add(new String[]{PrimitiveSettings.ID, TABOOLIB_PACKAGE_NAME});
+            if (leafNamespace != null) {
+                // 共享模式：框架根包逐个加插件前缀，taboolib.library.* 不再被前缀
+                for (String root : FRAMEWORK_ROOTS) {
+                    rule.add(new String[]{PrimitiveSettings.ID + "." + root, TABOOLIB_PACKAGE_NAME + "." + root});
+                }
+                // 框架 jar 对 reflex 的引用指向版本键命名空间，与 reflex jar 自身的落点一致
+                if (reflexNamespace != null) {
+                    rule.add(new String[]{PrimitiveSettings.ID + ".library.reflex", reflexNamespace});
+                }
+            } else {
+                rule.add(new String[]{PrimitiveSettings.ID, TABOOLIB_PACKAGE_NAME});
+            }
         }
         return rule;
     }
@@ -98,13 +135,293 @@ public class PrimitiveLoader {
             for (String[] i : deps()) {
                 load(REPO_CENTRAL, i[0], i[1], i[2], IS_ISOLATED_MODE, true, rule());
             }
-            // 加载反射模块（wcpe 优先，官方仓库兜底）
-            load(REPO_REFLEX_LIST, TABOOPROJECT_GROUP + ".reflex", "reflex", ReflexVersion.VERSION, IS_ISOLATED_MODE, true, rule());
-            load(REPO_REFLEX_LIST, TABOOPROJECT_GROUP + ".reflex", "analyser", ReflexVersion.VERSION, IS_ISOLATED_MODE, true, rule());
+            // 反射模块（reflex/analyser）进入共享空间
+            SharedReflexContext ctx = negotiateReflexNamespace();
+            if (ctx != null) {
+                loadSharedReflexPair(ctx);
+                // 把协商出的命名空间登记到系统属性，供 PluginLifecycle 关闭阶段动态查找
+                // （不能写 PluginLifecycle 的静态字段：common 模块的类可能存在两份副本——
+                // IsolatedClassLoader 与插件加载器各一份，静态字段互不可见）
+                registerReflexNamespace(ctx.fullNamespace);
+                // reflex 命名空间已最终确定（含合并/回退结果），据此计算模块加载规则
+                activeRelocate = rule(SHARED_LEAF_PACKAGE, ctx.fullNamespace);
+            } else {
+                // 共享关闭或协商失败：沿用旧行为
+                activeRelocate = null;
+                load(REPO_REFLEX_LIST, TABOOPROJECT_GROUP + ".reflex", "reflex", ReflexVersion.VERSION, IS_ISOLATED_MODE, true, rule());
+                load(REPO_REFLEX_LIST, TABOOPROJECT_GROUP + ".reflex", "analyser", ReflexVersion.VERSION, IS_ISOLATED_MODE, true, rule());
+            }
         });
         PrimitiveIO.debug("基础依赖加载完成，用时 {0} 毫秒。", time);
         // 加载完整模块
         loadAll();
+    }
+
+    /**
+     * 把协商出的 reflex 命名空间登记到系统属性（键带插件前缀，避免不同插件互相覆盖）。
+     */
+    static void registerReflexNamespace(String fullNamespace) {
+        System.getProperties().put(SharedLibrarySpace.REGISTRY_PREFIX + "reflex-ns." + TABOOLIB_PACKAGE_NAME, fullNamespace);
+    }
+
+    /**
+     * 共享叶子库的协商结果。
+     */
+    static class SharedReflexContext {
+        String namespaceKey;         // 版本键（如 v1_2_5_wcpe_1）
+        String fullNamespace;        // 完整命名空间（如 taboolib.library.reflex.v1_2_5_wcpe_1）
+        String targetVersion;        // 目标版本（组内最高版本）
+        boolean merged;              // 是否发生了跨版本合并
+    }
+
+    /**
+     * init() 期间最终采用的重定向规则，供 loadAll() 使用。
+     * 必须在 reflex 命名空间确定（含合并/回退结果）之后再计算。
+     */
+    static List<String[]> activeRelocate;
+
+    /**
+     * 由版本键构造 reflex 完整命名空间。
+     */
+    static String reflexNamespaceOf(String namespaceKey) {
+        return SHARED_LEAF_PACKAGE + ".library.reflex." + namespaceKey;
+    }
+
+    /**
+     * 协商 reflex 的共享命名空间。
+     *
+     * @return 共享上下文；shared-space 关闭或不共享时为 null
+     */
+    static SharedReflexContext negotiateReflexNamespace() {
+        if (!IS_SHARED_SPACE) {
+            return null;
+        }
+        ReflexVersionNegotiator.Mode mode = ReflexVersionNegotiator.Mode.parse(SHARED_SPACE_VERSION_NEGOTIATION);
+        if (mode == ReflexVersionNegotiator.Mode.OFF) {
+            return null;
+        }
+        SharedReflexContext ctx = new SharedReflexContext();
+        try {
+            // 先确保本插件请求版本的 jar 已下载（否则无法计算指纹，且首启无法收敛）
+            File requestedJar = locateLibraryJar(TABOOPROJECT_GROUP + ".reflex", "reflex", ReflexVersion.VERSION);
+            if (requestedJar == null) {
+                downloadJar(REPO_REFLEX_LIST, TABOOPROJECT_GROUP + ".reflex", "reflex", ReflexVersion.VERSION);
+                requestedJar = locateLibraryJar(TABOOPROJECT_GROUP + ".reflex", "reflex", ReflexVersion.VERSION);
+            }
+            if (requestedJar == null) {
+                // 仍拿不到 jar（离线首启）：保守地按自身版本命名空间，不做合并
+                applyNamespace(ctx, ReflexVersionNegotiator.sanitizeVersionKey(ReflexVersion.VERSION), ReflexVersion.VERSION, false);
+                return ctx;
+            }
+            // 收集本地已下载的同族候选（libraries/org/tabooproject/reflex/reflex/*/*.jar）
+            List<ReflexVersionNegotiator.Candidate> candidates = collectReflexCandidates();
+            if (candidates.isEmpty()) {
+                candidates.add(new ReflexVersionNegotiator.Candidate(ReflexVersion.VERSION, requestedJar));
+            }
+            ReflexVersionNegotiator.Result result = ReflexVersionNegotiator.negotiate(
+                    ReflexVersion.VERSION, requestedJar, candidates, mode, "org/tabooproject/reflex");
+            if (result == null) {
+                return null;
+            }
+            applyNamespace(ctx, result.getNamespaceKey(), result.getTargetVersion(), result.isMerged());
+            if (ctx.merged) {
+                PrimitiveIO.println(t(
+                        "叶子库共享空间：反射库 {0} 并入共享版本 {1}（ABI 兼容组）",
+                        "Leaf library shared space: reflex {0} merged into shared version {1} (ABI-compatible group)"
+                ), ReflexVersion.VERSION, ctx.targetVersion);
+            }
+            return ctx;
+        } catch (Throwable ex) {
+            PrimitiveIO.debug("反射库版本协商失败，回退每插件隔离：{0}", ex.toString());
+            return null;
+        }
+    }
+
+    private static void applyNamespace(SharedReflexContext ctx, String namespaceKey, String targetVersion, boolean merged) {
+        ctx.namespaceKey = namespaceKey;
+        ctx.fullNamespace = reflexNamespaceOf(namespaceKey);
+        ctx.targetVersion = targetVersion;
+        ctx.merged = merged;
+    }
+
+    /**
+     * 在本地库目录中定位指定构件的 jar。
+     */
+    static File locateLibraryJar(String group, String name, String version) {
+        String path = String.format("%s/%s/%s/%s-%s.jar", group.replace(".", "/"), name, version, name, version);
+        File jar = new File(getLibraryFile(), path);
+        return jar.isFile() ? jar : null;
+    }
+
+    /**
+     * 收集本地已下载的同族 reflex 候选版本（扫描 libraries/org/tabooproject/reflex/reflex）。
+     */
+    static List<ReflexVersionNegotiator.Candidate> collectReflexCandidates() {
+        List<ReflexVersionNegotiator.Candidate> out = new ArrayList<>();
+        File base = new File(getLibraryFile(), "org/tabooproject/reflex/reflex");
+        File[] versions = base.listFiles();
+        if (versions == null) {
+            return out;
+        }
+        for (File dir : versions) {
+            if (!dir.isDirectory()) continue;
+            String version = dir.getName();
+            File jar = new File(dir, "reflex-" + version + ".jar");
+            if (jar.isFile() && jar.length() > 0) {
+                out.add(new ReflexVersionNegotiator.Candidate(version, jar));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 加载共享叶子库（reflex + analyser，同一命名空间成对处理）。
+     *
+     * 共享语义：
+     * - 若该命名空间已由其它插件注入（登记命中）且当前插件可以经类查找解析到它
+     *   （服务端跨插件查找 / 共享加载器兜底），则跳过重复注入——这是跨插件共享成立的唯一方式：
+     *   第二个插件的加载器本地没有该 jar，查找时会落到先注入者的共享类上；
+     * - 登记命中但解析失败（服务器不支持跨插件查找）时回退为每插件注入（不共享但正确）；
+     * - 目标版本 jar 拉不到时回退自身版本命名空间（不做跨版本合并，但同版本插件仍可共享）。
+     *
+     * 失败语义与旧行为一致：彻底无法加载时抛异常中断插件初始化。
+     * （经 Runnable 执行无法声明受检异常，统一包装为 RuntimeException）
+     */
+    static void loadSharedReflexPair(SharedReflexContext ctx) {
+        String registryKey = "reflex:" + ctx.namespaceKey;
+        List<String[]> relocate = rule(SHARED_LEAF_PACKAGE, ctx.fullNamespace);
+        boolean isolated = IS_ISOLATED_MODE;
+        ClassLoader resolveLoader = ClassAppender.getClassLoader();
+        // 1. 登记命中：尝试跳过重复注入（命中跨插件共享）
+        if (SharedLibrarySpace.isInjected(registryKey)) {
+            if (canResolve(ctx.fullNamespace + ".Reflex", resolveLoader)) {
+                PrimitiveIO.debug("叶子库 reflex 已存在于共享空间（{0}），跳过重复注入。", ctx.fullNamespace);
+                return;
+            }
+            // 登记存在但当前插件解析不到：服务器不支持跨插件查找，回退每插件注入
+            PrimitiveIO.debug("共享空间已登记 {0} 但当前插件无法解析，回退为本插件注入。", ctx.fullNamespace);
+        }
+        // 2. 注入目标版本（可能为合并后的高版本）
+        boolean okReflex = injectLeaf(relocate, "reflex", ctx.targetVersion, isolated);
+        boolean okAnalyser = okReflex && injectLeaf(relocate, "analyser", ctx.targetVersion, isolated);
+        if (okReflex && okAnalyser) {
+            SharedLibrarySpace.markInjected(registryKey);
+            return;
+        }
+        // 3. 目标版本失败：回退自身版本（命名空间随之改变）
+        if (!ctx.targetVersion.equals(ReflexVersion.VERSION)) {
+            PrimitiveIO.println(t(
+                    "无法加载共享版本 {0} 的反射库，回退到插件自身版本 {1}（不参与跨版本合并）",
+                    "Failed to load shared reflex version {0}, falling back to own version {1} (no cross-version merge)"
+            ), ctx.targetVersion, ReflexVersion.VERSION);
+            applyNamespace(ctx, ReflexVersionNegotiator.sanitizeVersionKey(ReflexVersion.VERSION), ReflexVersion.VERSION, false);
+            List<String[]> fallbackRelocate = rule(SHARED_LEAF_PACKAGE, ctx.fullNamespace);
+            boolean fb1 = injectLeaf(fallbackRelocate, "reflex", ReflexVersion.VERSION, isolated);
+            boolean fb2 = fb1 && injectLeaf(fallbackRelocate, "analyser", ReflexVersion.VERSION, isolated);
+            if (fb1 && fb2) {
+                SharedLibrarySpace.markInjected("reflex:" + ctx.namespaceKey);
+                return;
+            }
+        }
+        throw new IllegalStateException(t(
+                "无法加载反射库 " + ctx.targetVersion + "，插件初始化中断。",
+                "Failed to load reflex " + ctx.targetVersion + ", plugin initialization aborted."
+        ));
+    }
+
+    /**
+     * 注入单个共享叶子库构件。
+     *
+     * @return 是否成功
+     */
+    static boolean injectLeaf(List<String[]> relocate, String name, String version, boolean isolated) {
+        String group = TABOOPROJECT_GROUP + ".reflex";
+        if (!isolated) {
+            // 非隔离模式：注入插件自己的类加载器，跨插件共享由服务端插件加载器组完成
+            return load(REPO_REFLEX_LIST, group, name, version, false, true, relocate);
+        }
+        // 隔离模式：注入进程级共享加载器，IsolatedClassLoader 经共享查找兜底解析
+        try {
+            File jarFile = downloadJar(REPO_REFLEX_LIST, group, name, version);
+            if (jarFile == null) {
+                return false;
+            }
+            ClassLoader parent = SharedLibrarySpace.findSharedParent(
+                    PrimitiveLoader.class.getClassLoader(), "system".equalsIgnoreCase(SHARED_SPACE_PARENT));
+            java.net.URLClassLoader shared = SharedLibrarySpace.join(parent);
+            File relocated = relocateJar(jarFile, relocate);
+            if (relocated == null) {
+                return false;
+            }
+            ClassAppender.addPath(relocated.toPath(), shared);
+            return true;
+        } catch (Throwable ex) {
+            PrimitiveIO.debug("共享空间注入失败（{0}）：{1}", name, ex.toString());
+            return false;
+        }
+    }
+
+    /**
+     * 判断类能否经指定加载器解析（不触发初始化）。
+     */
+    static boolean canResolve(String className, ClassLoader loader) {
+        try {
+            Class.forName(className, false, loader);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * 只下载 jar（不加载）。返回下载后的本地文件，失败返回 null。
+     */
+    static File downloadJar(String[] repos, String group, String name, String version) {
+        String resolvedFileName = null;
+        if (version.endsWith("-SNAPSHOT")) {
+            for (String repo : repos) {
+                resolvedFileName = resolveSnapshotFileName(repo, group, name, version);
+                if (resolvedFileName != null) break;
+            }
+        }
+        String localFileName = resolvedFileName != null ? resolvedFileName : String.format("%s-%s.jar", name, version);
+        File envFile = new File(getLibraryFile(), String.format("%s/%s/%s/%s", group.replace(".", "/"), name, version, localFileName));
+        File shaFile = new File(getLibraryFile(), String.format("%s/%s/%s/%s.sha1", group.replace(".", "/"), name, version, localFileName));
+        if (!PrimitiveIO.validation(envFile, shaFile)) {
+            for (String repo : repos) {
+                if (tryDownload(repo, group, name, version, resolvedFileName, envFile, shaFile)) {
+                    break;
+                }
+            }
+        }
+        return PrimitiveIO.validation(envFile, shaFile) ? envFile : null;
+    }
+
+    /**
+     * 把 jar 重定位到缓存目录（共享空间注入用；规则指纹参与缓存键，规则变化自动重建）。
+     */
+    static File relocateJar(File file, List<String[]> relocate) {
+        if (relocate.isEmpty()) {
+            return file;
+        }
+        try {
+            List<Relocation> rel = new ArrayList<>();
+            for (String[] r : relocate) {
+                rel.add(new Relocation(r[0], r[1]));
+            }
+            String hash = relocateCacheHash(file, relocate);
+            String baseName = file.getName().substring(0, file.getName().lastIndexOf('.'));
+            File jar = new File(getCacheFile(), baseName + "-shared-" + hash.substring(0, 8) + ".jar");
+            if (!isCacheUsable(jar, hash)) {
+                jar.getParentFile().mkdirs();
+                new JarRelocator(PrimitiveIO.copyFile(file, File.createTempFile(file.getName(), ".jar")), jar, rel).run();
+                writeCacheMarker(jar, hash);
+            }
+            return jar;
+        } catch (Throwable ex) {
+            PrimitiveIO.debug("共享重定向失败（{0}）：{1}", file.getName(), ex.toString());
+            return null;
+        }
     }
 
     /**
@@ -244,7 +561,8 @@ public class PrimitiveLoader {
             return;
         }
         long time = TabooLib.execution(() -> {
-            List<String[]> rule = rule();
+            // reflex 命名空间确定后计算的共享规则；共享关闭时回退旧规则
+            List<String[]> rule = activeRelocate != null ? activeRelocate : rule();
             // 加载 env 启动 Kotlin 环境
             load(REPO_TABOOLIB_LIST, TABOOLIB_GROUP, "common-env", TABOOLIB_VERSION, IS_ISOLATED_MODE, true, rule);
             // 如果 Kotlin 环境启动失败

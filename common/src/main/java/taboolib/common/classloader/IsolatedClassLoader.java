@@ -114,6 +114,12 @@ public class IsolatedClassLoader extends URLClassLoader {
             if (findClass == null && checkParents) {
                 findClass = loadClassFromParentOrNull(name);
             }
+            // 共享空间兜底：叶子库（reflex 等）注入进程级共享加载器后，隔离空间中的框架类
+            // 需要经这里解析到它们。共享加载器与插件加载器是兄弟关系，无法靠 parent 链到达，
+            // 只能在此显式查找。查找结果不缓存为本地定义（共享类由共享加载器定义，身份唯一）。
+            if (findClass == null) {
+                findClass = loadClassFromSharedSpaceOrNull(name);
+            }
             if (findClass == null) {
                 throw new ClassNotFoundException(name);
             }
@@ -122,6 +128,21 @@ public class IsolatedClassLoader extends URLClassLoader {
             }
             return findClass;
         }
+    }
+
+    /**
+     * 经进程级共享库空间解析类（叶子库共享用）。
+     * 若尚未创建共享空间或共享空间中不存在该类，返回 null。
+     */
+    private Class<?> loadClassFromSharedSpaceOrNull(String name) {
+        try {
+            ClassLoader shared = SharedLibrarySpace.get();
+            if (shared != null && shared != this) {
+                return shared.loadClass(name);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     private Class<?> findClassOrNull(String name) {

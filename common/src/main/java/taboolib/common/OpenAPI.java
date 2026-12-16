@@ -16,7 +16,8 @@ public class OpenAPI {
     @NotNull
     public static OpenResult call(String name, Object[] data) {
         // PrimitiveIO.debug("OpenAPI call {0}", name);
-        boolean handled = false;
+        // 是否有监听器明确表达了「已处理但失败/取消」（非 unhandled），这种 failed 必须向上透传
+        boolean explicitlyFailed = false;
         for (Map.Entry<String, Object> entry : TabooLib.getAwakenedClasses().entrySet()) {
             if (entry.getValue() instanceof OpenListener) {
                 OpenResult result = ((OpenListener) entry.getValue()).call(name, data);
@@ -27,11 +28,11 @@ public class OpenAPI {
                 // 监听器明确表达了处理结果（如事件被取消）而不是「不认识这个方法」，
                 // 这种 failed 是有意义的取消信号，必须向上透传。
                 if (!result.isUnhandled()) {
-                    handled = true;
+                    explicitlyFailed = true;
                 }
             }
         }
         // 没有任何监听器认领该调用：返回 unhandled，派发方据此放行而不是当取消吞包。
-        return handled ? OpenResult.failed() : OpenResult.unhandled();
+        return explicitlyFailed ? OpenResult.failed() : OpenResult.unhandled();
     }
 }

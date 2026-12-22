@@ -40,27 +40,54 @@ class Mapping(
 
     /**
      * 将数据写入 Exchanges 空间。
-     * 类名映射总是写入；成员条目数组仅在「非未膨胀懒加载列表」时写入——
-     * 懒加载列表由 MemberInflater 在实际膨胀时自行写入数组，
-     * 这里若强行读取 fields/methods 会把懒加载当场击穿。
+     * 类名映射写出后即可被其他插件复用；成员表由 MemberInflater 在首次真正用到时
+     * 解析并以列式存储写入 Exchanges（见 [MemberColumns]），这里不触碰 fields/methods。
      */
     fun exchange(id: String): Mapping {
         Exchanges["$id#classMapSpigotS2F"] = classMapSpigotS2F
         Exchanges["$id#classMapSpigotToMojang"] = classMapSpigotToMojang
         Exchanges["$id#classMapMojangS2F"] = classMapMojangS2F
         Exchanges["$id#classMapMojangToSpigot"] = classMapMojangToSpigot
-        if (!isUninflatedLazy(fields)) {
-            Exchanges["$id#fields"] = fields.map { arrayOf(it.path, it.mojangName, it.translateName) }
-        }
-        if (!isUninflatedLazy(methods)) {
-            Exchanges["$id#methods"] = methods.map { arrayOf(it.path, it.mojangName, it.translateName, it.descriptor) }
-        }
         Exchanges[id] = true
         return this
     }
 
-    private fun isUninflatedLazy(list: MutableList<*>): Boolean {
-        return list is LazyMemberList<*> && !list.inflated()
+    /**
+     * 按所属类名（path）取该类的字段映射：只物化该类的成员，不触碰其他类的十几万条目。
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun fieldsByPath(path: String): List<Field> {
+        val list = fields
+        return if (list is LazyMemberList<*>) (list as LazyMemberList<Field>).byPath(path) else list.filter { it.path == path }
+    }
+
+    /**
+     * 按所属类名（path）取该类的方法映射：只物化该类的成员。
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun methodsByPath(path: String): List<Method> {
+        val list = methods
+        return if (list is LazyMemberList<*>) (list as LazyMemberList<Method>).byPath(path) else list.filter { it.path == path }
+    }
+
+    /**
+     * 在一组候选类名（类层次）中按谓词查找字段映射。
+     */
+    fun findFieldInPaths(paths: Collection<String>, predicate: (Field) -> Boolean): Field? {
+        for (path in paths) {
+            fieldsByPath(path).firstOrNull(predicate)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * 在一组候选类名（类层次）中按谓词查找方法映射。
+     */
+    fun findMethodInPaths(paths: Collection<String>, predicate: (Method) -> Boolean): Method? {
+        for (path in paths) {
+            methodsByPath(path).firstOrNull(predicate)?.let { return it }
+        }
+        return null
     }
 
     /**
@@ -145,9 +172,13 @@ class Mapping(
             val mapping = Mapping()
             inputStreamCombined.use { parseSpigotClasses(it, mapping) }
             val dedup = HashMap<String, String>()
-            val (fieldArrays, methodArrays) = inputStreamFields.use { parseSpigotMembers(it, dedup) }
-            fieldArrays.mapTo(mapping.fields) { Field(it[0], it[1], it[2]) }
-            methodArrays.mapTo(mapping.methods) { Method(it[0], it[1], it[2], it[3]) }
+            val (fieldColumns, methodColumns) = inputStreamFields.use { parseSpigotMembers(it, dedup) }
+            for (i in 0 until fieldColumns.size) {
+                mapping.fields += Field(fieldColumns[0][i], fieldColumns[1][i], fieldColumns[2][i])
+            }
+            for (i in 0 until methodColumns.size) {
+                mapping.methods += Method(methodColumns[0][i], methodColumns[1][i], methodColumns[2][i], methodColumns[3][i])
+            }
             PrimitiveIO.debug("Spigot 映射表已加载，用时 {0} 毫秒。", System.currentTimeMillis() - time)
             PrimitiveIO.debug("Classes: ${mapping.classMapSpigotS2F.size}, Fields: ${mapping.fields.size}, Methods: ${mapping.methods.size}")
             return mapping
@@ -186,12 +217,17 @@ class Mapping(
         }
 
         /**
-         * 解析 Spigot 成员表为原始字符串数组（字符串经 dedup 去重，数组即可跨插件安全共享）。
+         * 解析 Spigot 成员表为列式字符串数组（字符串经 dedup 去重，数组即可跨插件安全共享）。
          */
-        private fun parseSpigotMembers(inputStream: InputStream, dedup: HashMap<String, String>): Pair<List<Array<String>>, List<Array<String>>> {
+        private fun parseSpigotMembers(inputStream: InputStream, dedup: HashMap<String, String>): Pair<MemberColumns, MemberColumns> {
             fun String.shared(): String = dedup.getOrPut(this) { this }
-            val fieldArrays = ArrayList<Array<String>>()
-            val methodArrays = ArrayList<Array<String>>()
+            val fieldPath = ArrayList<String>()
+            val fieldObf = ArrayList<String>()
+            val fieldDeobf = ArrayList<String>()
+            val methodPath = ArrayList<String>()
+            val methodObf = ArrayList<String>()
+            val methodDeobf = ArrayList<String>()
+            val methodDesc = ArrayList<String>()
             inputStream.bufferedReader().forEachLine { line ->
                 if (line.startsWith('#')) {
                     return@forEachLine
@@ -202,13 +238,19 @@ class Mapping(
                     if (args[2].startsWith('(')) {
                         val name = args.last()
                         val parameter = args[args.size - 2]
-                        methodArrays += arrayOf(args[0].replace('/', '.').shared(), args[1], name, parameter.shared())
+                        methodPath += args[0].replace('/', '.').shared()
+                        methodObf += args[1]
+                        methodDeobf += name
+                        methodDesc += parameter.shared()
                     } else {
-                        fieldArrays += arrayOf(args[0].replace('/', '.').shared(), args[1], args[2])
+                        fieldPath += args[0].replace('/', '.').shared()
+                        fieldObf += args[1]
+                        fieldDeobf += args[2]
                     }
                 }
             }
-            return fieldArrays to methodArrays
+            return MemberColumns.of(arrayOf(fieldPath.toTypedArray(), fieldObf.toTypedArray(), fieldDeobf.toTypedArray())) to
+                    MemberColumns.of(arrayOf(methodPath.toTypedArray(), methodObf.toTypedArray(), methodDeobf.toTypedArray(), methodDesc.toTypedArray()))
         }
 
         /**
@@ -284,13 +326,18 @@ class Mapping(
         }
 
         /**
-         * 解析 Paper 成员表为原始字符串数组。成员行归属类上下文，
+         * 解析 Paper 成员表为列式字符串数组。成员行归属类上下文，
          * 因此类行仍需顺次跟踪（仅取包名，不写类名映射）。
          */
-        private fun parsePaperMembers(inputStream: InputStream, dedup: HashMap<String, String>): Pair<List<Array<String>>, List<Array<String>>> {
+        private fun parsePaperMembers(inputStream: InputStream, dedup: HashMap<String, String>): Pair<MemberColumns, MemberColumns> {
             fun String.shared(): String = dedup.getOrPut(this) { this }
-            val fieldArrays = ArrayList<Array<String>>()
-            val methodArrays = ArrayList<Array<String>>()
+            val fieldPath = ArrayList<String>()
+            val fieldObf = ArrayList<String>()
+            val fieldDeobf = ArrayList<String>()
+            val methodPath = ArrayList<String>()
+            val methodObf = ArrayList<String>()
+            val methodDeobf = ArrayList<String>()
+            val methodDesc = ArrayList<String>()
             var i = 0
             var mojangName = ""
             inputStream.bufferedReader().forEachLine { line ->
@@ -302,34 +349,30 @@ class Mapping(
                 // 方法
                 // Paper 在运行时会将方法转换为 Mojang Deobf 名，但 Spigot 不会（Spigot 环境时，方法名为 Mojang Obf 名）
                 else if (args[1] == "m" && !args[3].startsWith("lambda\$")) {
-                    methodArrays += arrayOf(
-                        mojangName,
-                        args[4], // Mojang obf
-                        args[3], // Mojang DeObf
-                        args[2].shared()  // descriptor
-                    )
+                    methodPath += mojangName
+                    methodObf += args[4] // Mojang obf
+                    methodDeobf += args[3] // Mojang DeObf
+                    methodDesc += args[2].shared()  // descriptor
                 }
                 // 字段
                 else if (args[1] == "f") {
-                    fieldArrays += arrayOf(
-                        mojangName,
-                        args[4], // Mojang obf
-                        args[3]  // Mojang DeObf
-                    )
+                    fieldPath += mojangName
+                    fieldObf += args[4] // Mojang obf
+                    fieldDeobf += args[3]  // Mojang DeObf
                 }
             }
-            return fieldArrays to methodArrays
+            return MemberColumns.of(arrayOf(fieldPath.toTypedArray(), fieldObf.toTypedArray(), fieldDeobf.toTypedArray())) to
+                    MemberColumns.of(arrayOf(methodPath.toTypedArray(), methodObf.toTypedArray(), methodDeobf.toTypedArray(), methodDesc.toTypedArray()))
         }
 
         /**
-         * 装配懒加载成员表：首次访问时经 MemberInflater 统一膨胀——优先读 Exchanges 共享数组，
-         * 没有则自行解析并把数组写回 Exchanges 供后续插件复用。
+         * 装配懒加载成员表：首次访问时经 MemberInflater 统一膨胀——优先读 Exchanges 共享列，
+         * 没有则自行解析并把列写回 Exchanges 供后续插件复用。
          */
-        private fun lazyMemberLists(exchangeId: String, parse: () -> Pair<List<Array<String>>, List<Array<String>>>): Pair<MutableList<Field>, MutableList<Method>> {
-            val fieldBacking = ArrayList<Field>()
-            val methodBacking = ArrayList<Method>()
-            val inflater = MemberInflater(exchangeId, fieldBacking, methodBacking, parse)
-            return LazyMemberList<Field>(inflater, fieldBacking) to LazyMemberList<Method>(inflater, methodBacking)
+        private fun lazyMemberLists(exchangeId: String, parse: () -> Pair<MemberColumns, MemberColumns>): Pair<MutableList<Field>, MutableList<Method>> {
+            val inflater = MemberInflater(exchangeId, parse)
+            return LazyMemberList<Field>(inflater, 0) { columns, index -> Field(columns[0][index], columns[1][index], columns[2][index]) } to
+                    LazyMemberList<Method>(inflater, 1) { columns, index -> Method(columns[0][index], columns[1][index], columns[2][index], columns[3][index]) }
         }
 
         /**
@@ -358,7 +401,7 @@ class Mapping(
                     } else {
                         val current = SpigotMapping.current
                         if (current == null) {
-                            emptyList<Array<String>>() to emptyList()
+                            MemberColumns.EMPTY to MemberColumns.EMPTY
                         } else {
                             val dedup = HashMap<String, String>()
                             FileInputStream("assets/${current.fields.substring(0, 2)}/${current.fields}").use { parseSpigotMembers(it, dedup) }
@@ -380,82 +423,162 @@ class Mapping(
 }
 
 /**
- * 成员表统一膨胀器：fields 与 methods 共享一次解析，无论先访问哪边都只膨胀一次。
- * 膨胀优先复用 Exchanges 中其他插件已解析的字符串数组；没有则自行解析并写回。
+ * 成员表的列式存储：只保存字符串引用，不为十万级条目各建一个对象。
+ * 字段表列为 [path, mojangName, translateName]，方法表多一列 descriptor。
+ * 一旦解析完成即写入 Exchanges 供后续插件共享，同一进程内只保留一份。
  */
-internal class MemberInflater(
-    private val exchangeId: String,
-    private val fieldBacking: ArrayList<Mapping.Field>,
-    private val methodBacking: ArrayList<Mapping.Method>,
-    private val parse: () -> Pair<List<Array<String>>, List<Array<String>>>,
+internal class MemberColumns private constructor(
+    private val columns: Array<Array<String>>,
+    // 按字典序排列的类名，行已按类名分组排序（starts[i] until starts[i + 1] 为第 i 个类的行区间）
+    private val paths: Array<String>,
+    private val starts: IntArray,
 ) {
 
-    @Volatile
-    var inflated = false
-        private set
+    val size: Int = if (columns.isEmpty()) 0 else columns[0].size
 
-    fun inflate() {
-        if (inflated) return
-        synchronized(this) {
-            if (inflated) return
-            val fieldArrays: List<Array<String>>
-            val methodArrays: List<Array<String>>
-            if ("$exchangeId#fields" in Exchanges && "$exchangeId#methods" in Exchanges) {
-                fieldArrays = Exchanges["$exchangeId#fields"]
-                methodArrays = Exchanges["$exchangeId#methods"]
+    operator fun get(column: Int): Array<String> = columns[column]
+
+    /**
+     * 按所属类名（path）二分查找行号区间，找不到返回 null。
+     */
+    fun rangeOf(path: String): IntRange? {
+        var low = 0
+        var high = paths.size - 1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val cmp = paths[mid].compareTo(path)
+            if (cmp < 0) {
+                low = mid + 1
+            } else if (cmp > 0) {
+                high = mid - 1
             } else {
-                val time = System.currentTimeMillis()
-                val parsed = parse()
-                fieldArrays = parsed.first
-                methodArrays = parsed.second
-                Exchanges["$exchangeId#fields"] = fieldArrays
-                Exchanges["$exchangeId#methods"] = methodArrays
-                PrimitiveIO.debug("成员映射表已解析，字段 {0} 条、方法 {1} 条，用时 {2} 毫秒。", fieldArrays.size, methodArrays.size, System.currentTimeMillis() - time)
+                return starts[mid] until starts[mid + 1]
             }
-            fieldArrays.mapTo(fieldBacking) { Mapping.Field(it[0], it[1], it[2]) }
-            methodArrays.mapTo(methodBacking) { Mapping.Method(it[0], it[1], it[2], it[3]) }
-            inflated = true
+        }
+        return null
+    }
+
+    companion object {
+
+        // 空表（非混淆服务端等场景）：无任何成员
+        val EMPTY = MemberColumns(emptyArray(), emptyArray(), IntArray(1))
+
+        /**
+         * 由列式数组构建：按 path 排序分组后重排各列，并记录每个类的起始行号。
+         * 排序后同一类的成员连续，按类查找只需二分 + 区间遍历。
+         */
+        fun of(columns: Array<Array<String>>): MemberColumns {
+            val size = if (columns.isEmpty()) 0 else columns[0].size
+            if (size == 0) {
+                return EMPTY
+            }
+            val pathColumn = columns[0]
+            // 临时分组表，构建完成后即丢弃
+            val grouped = HashMap<String, MutableList<Int>>(size / 8 + 16)
+            for (i in pathColumn.indices) {
+                grouped.getOrPut(pathColumn[i]) { ArrayList() }.add(i)
+            }
+            val sortedPaths = grouped.keys.sorted().toTypedArray()
+            val order = IntArray(size)
+            val starts = IntArray(sortedPaths.size + 1)
+            var position = 0
+            for (i in sortedPaths.indices) {
+                starts[i] = position
+                for (row in grouped[sortedPaths[i]]!!) {
+                    order[position++] = row
+                }
+            }
+            starts[sortedPaths.size] = position
+            val sorted = Array(columns.size) { c ->
+                val source = columns[c]
+                Array(size) { i -> source[order[i]] }
+            }
+            return MemberColumns(sorted, sortedPaths, starts)
         }
     }
 }
 
 /**
- * 懒膨胀成员列表：首次任何访问触发 MemberInflater 统一膨胀，之后退化为普通 ArrayList 委托。
- * 线程语义与原 LinkedList 一致（ inflation 本身同步，膨胀后并发约束与此前相同）。
+ * 成员表统一膨胀器：fields 与 methods 共享一次解析，无论先访问哪边都只膨胀一次。
+ * 解析结果为列式存储（[MemberColumns]），写入 Exchanges 供后续插件复用。
+ */
+internal class MemberInflater(
+    private val exchangeId: String,
+    private val parse: () -> Pair<MemberColumns, MemberColumns>,
+) {
+
+    @Volatile
+    private var store: Pair<MemberColumns, MemberColumns>? = null
+
+    fun obtain(side: Int): MemberColumns {
+        store?.let { return if (side == 0) it.first else it.second }
+        synchronized(this) {
+            store?.let { return if (side == 0) it.first else it.second }
+            val value = load()
+            store = value
+            return if (side == 0) value.first else value.second
+        }
+    }
+
+    private fun load(): Pair<MemberColumns, MemberColumns> {
+        // 其他插件已解析过：直接复用其列式存储，不再各自解析 10 万行
+        val sharedFields: Any? = Exchanges["$exchangeId#fieldColumns"]
+        val sharedMethods: Any? = Exchanges["$exchangeId#methodColumns"]
+        if (sharedFields is MemberColumns && sharedMethods is MemberColumns) {
+            return sharedFields to sharedMethods
+        }
+        val time = System.currentTimeMillis()
+        val parsed = parse()
+        Exchanges["$exchangeId#fieldColumns"] = parsed.first
+        Exchanges["$exchangeId#methodColumns"] = parsed.second
+        PrimitiveIO.debug("成员映射表已解析，字段 {0} 条、方法 {1} 条，用时 {2} 毫秒。", parsed.first.size, parsed.second.size, System.currentTimeMillis() - time)
+        return parsed
+    }
+}
+
+/**
+ * 按「所属类名(path)」索引、按需物化的懒加载成员表。
+ *
+ * 底层只持有列式字符串数组，不再为全部条目各建 Field/Method 对象；
+ * 只有真正被查到（[byPath] 或按下标访问）的行才会物化并缓存。
  */
 internal class LazyMemberList<T>(
     private val inflater: MemberInflater,
-    private val backing: ArrayList<T>,
-) : java.util.AbstractList<T>(), MutableList<T> {
+    private val side: Int,
+    private val factory: (MemberColumns, Int) -> T,
+) : java.util.AbstractList<T>(), MutableList<T>, RandomAccess {
 
-    fun inflated(): Boolean = inflater.inflated
+    @Volatile
+    private var columns: MemberColumns? = null
+    private val materialized = HashMap<Int, T>(16)
 
-    private fun inflate() = inflater.inflate()
+    private fun columns(): MemberColumns {
+        columns?.let { return it }
+        val value = inflater.obtain(side)
+        columns = value
+        return value
+    }
 
     override val size: Int
-        get() {
-            inflate()
-            return backing.size
-        }
+        get() = columns().size
 
     override fun get(index: Int): T {
-        inflate()
-        return backing[index]
+        val cols = columns()
+        synchronized(materialized) {
+            materialized[index]?.let { return it }
+        }
+        val value = factory(cols, index)
+        synchronized(materialized) {
+            return materialized.getOrPut(index) { value }
+        }
     }
 
-    override fun set(index: Int, element: T): T {
-        inflate()
-        return backing.set(index, element)
-    }
-
-    override fun add(index: Int, element: T) {
-        inflate()
-        backing.add(index, element)
-    }
-
-    override fun removeAt(index: Int): T {
-        inflate()
-        return backing.removeAt(index)
+    /**
+     * 该类的全部成员（只物化该类）
+     */
+    fun byPath(path: String): List<T> {
+        val range = columns().rangeOf(path) ?: return emptyList()
+        return range.map { get(it) }
     }
 }
 

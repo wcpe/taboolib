@@ -23,9 +23,9 @@ class RemapReflexPaper : RemapReflex() {
                 return field
             }
             // 还原
-            val obf = spigotMapping.fields.find { it.path == spigotName && (it.translateName == field || it.mojangName == field) }?.mojangName
+            val obf = spigotMapping.fieldsByPath(spigotName).firstOrNull { it.translateName == field || it.mojangName == field }?.mojangName
             // 重映射
-            val deobf = paperMapping.fields.find { it.path == mojangName && it.mojangName == obf }?.translateName ?: field
+            val deobf = paperMapping.fieldsByPath(mojangName).firstOrNull { it.mojangName == obf }?.translateName ?: field
             saveField(namespace, field, deobf)
             deobf
         }
@@ -43,14 +43,14 @@ class RemapReflexPaper : RemapReflex() {
             }
             val pArray: Array<Any?> = arrayOf(*parameter)
             // 还原
-            val findObf = spigotMapping.methods.find {
+            val findObf = spigotMapping.methodsByPath(spigotName).firstOrNull {
                 // 判断方法描述符获取准确方法
-                it.path == spigotName && (it.translateName == method || it.mojangName == method) && RemapHelper.checkParameterType(pArray, it.descriptor)
+                (it.translateName == method || it.mojangName == method) && RemapHelper.checkParameterType(pArray, it.descriptor)
             }
             val obf = findObf?.mojangName ?: method
             // 重映射
-            val findDeobf = paperMapping.methods.find {
-                it.path == mojangName && it.mojangName == obf && RemapHelper.checkParameterType(pArray, it.descriptor)
+            val findDeobf = paperMapping.methodsByPath(mojangName).firstOrNull {
+                it.mojangName == obf && RemapHelper.checkParameterType(pArray, it.descriptor)
             }
             val deobf = findDeobf?.translateName ?: method
             saveMethod(namespace, method, deobf, "${findObf?.descriptor}->${findDeobf?.descriptor} (${parameter.joinToString(",") { p -> p?.javaClass?.name.toString() }})")

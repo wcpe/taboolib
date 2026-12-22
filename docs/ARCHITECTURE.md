@@ -101,6 +101,24 @@ main-method=init
 
 `PrimitiveLoader.loadFile()` 会读取该文件并反射调用 `main`/`main-method`。**新增模块时，必须提供这个文件，否则代码永远不会被初始化。**
 
+### 3.2.1 自打包模式（bundleModules）
+
+Gradle 插件侧给 `taboolib { env { bundleModules = true } }` 时（见 `io.izzel.taboolib.gradle.Env`）：
+`env.modules` 里声明的模块会**全部内联进插件 jar**（和 `taboo` 配置里的依赖一起走构建期重定位），
+运行期不再下载模块 jar —— 只有外部依赖（Kotlin、ASM、jar-relocator、reflex 等）仍按需下载。
+便于本地测试 / 离线环境。
+
+- 构建期在插件 jar 内写入 `META-INF/taboolib/bundled.properties`，每行 `mainClass=mainMethod`，
+  由各模块 jar 里的 `extra.properties` 汇总而来（顺序：common-env → common-util → common-platform-api → 其余）。
+  同时 `env.properties` 的 `module=` 置空（不触发模块下载）。
+- 运行期 `PrimitiveLoader.loadBundledModules()` 检测到该清单后跳过 `loadAll()` 的模块下载流程，
+  直接反射调用清单里的初始化入口（语义同 `loadFile()`），最后仍校验 Kotlin 环境。
+- 注意：此时**所有 TabooLib 类都由插件类加载器加载**。`IsolatedClassLoader.init()` 检测到
+  `bundled.properties` 后会使用空 URL（退化成只走父级的代理）——否则它 child-first 会从插件 jar
+  再定义一个副本，与插件加载器的类冲突（`LinkageError: bad field type alias`）。
+- 与常规模式相比，reflex 会随 `common-reflex` 模块内嵌成**每插件一份**（不再走叶子库共享空间），
+  堆占用约 +8MB（Adyeshach+Chemdah 实测）。
+
 ### 3.3 生命周期
 
 ```

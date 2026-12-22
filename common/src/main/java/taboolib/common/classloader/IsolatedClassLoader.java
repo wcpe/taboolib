@@ -18,9 +18,29 @@ public class IsolatedClassLoader extends URLClassLoader {
     private final Set<String> excludedClasses = new HashSet<>();
     private final Set<String> excludedPackages = new HashSet<>();
 
+    /**
+     * 自打包模式判定：插件 jar 内带有 `META-INF/taboolib/bundled.properties` 时，
+     * TabooLib 模块已内嵌在插件 jar 里，应由插件类加载器统一加载。
+     */
+    private static boolean isBundled(Class<?> clazz) {
+        ClassLoader loader = clazz.getClassLoader();
+        return loader != null && loader.getResource("META-INF/taboolib/bundled.properties") != null;
+    }
+
     public static void init(Class<?> clazz) {
-        // 初始化隔离类加载器
-        INSTANCE = new IsolatedClassLoader(clazz);
+        // 自打包模式：模块类就在插件 jar 内，隔离加载器不能再持有插件 jar。
+        // 它是 child-first（先在自己 URL 里找），会把同一批类再定义一份，
+        // 与插件类加载器里的副本冲突（LinkageError: bad field type alias）。
+        // 这里改用空 URL —— 隔离加载器退化成「只走父级」的代理。
+        if (isBundled(clazz)) {
+            INSTANCE = new IsolatedClassLoader(new URL[0], clazz.getClassLoader());
+            INSTANCE.excludedClasses.add(clazz.getName());
+        } else {
+            // 初始化隔离类加载器
+            INSTANCE = new IsolatedClassLoader(clazz);
+        }
+        // 登记到共享空间：共享加载器里的叶子库（reflex 等）解析插件类时，会回落到本插件的隔离加载器
+        SharedLibrarySpace.registerParticipant(INSTANCE);
         // 加载启动类
         try {
             Class<?> delegateClass = Class.forName("taboolib.common.PrimitiveLoader", false, INSTANCE);
@@ -131,10 +151,39 @@ public class IsolatedClassLoader extends URLClassLoader {
     }
 
     /**
+     * 仅在自身 URL 中查找类（不走共享空间）；排除类与包按隔离语义交给父级（PluginClassLoader）加载。
+     * 供共享空间的共享加载器回落查找插件类使用，避免父级（Paper 插件类加载器组）
+     * 把属于其他插件的类交给本插件的 PluginClassLoader 定义。
+     */
+    public Class<?> findOwnClassOrNull(String name) {
+        boolean excluded = excludedClasses.contains(name);
+        if (!excluded) {
+            for (String excludedPackage : excludedPackages) {
+                if (name.startsWith(excludedPackage)) {
+                    excluded = true;
+                    break;
+                }
+            }
+        }
+        if (excluded) {
+            // 排除类（如跨插件 SPI 接口）本就由父级（PluginClassLoader）加载
+            return loadClassFromParentOrNull(name);
+        }
+        synchronized (getClassLoadingLock(name)) {
+            Class<?> loaded = findLoadedClass(name);
+            return loaded != null ? loaded : findClassOrNull(name);
+        }
+    }
+
+    /**
      * 经进程级共享库空间解析类（叶子库共享用）。
      * 若尚未创建共享空间或共享空间中不存在该类，返回 null。
      */
     private Class<?> loadClassFromSharedSpaceOrNull(String name) {
+        // 递归保护：共享加载器正在回落询问插件加载器时，禁止这里再查回共享加载器（否则会无限递归）
+        if (SharedLibrarySpace.isResolvingParticipants()) {
+            return null;
+        }
         try {
             ClassLoader shared = SharedLibrarySpace.get();
             if (shared != null && shared != this) {

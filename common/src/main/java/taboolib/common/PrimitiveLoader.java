@@ -6,10 +6,14 @@ import taboolib.common.classloader.IsolatedClassLoader;
 import taboolib.common.classloader.SharedLibrarySpace;
 import taboolib.common.shares.ReflexVersionNegotiator;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
@@ -106,6 +110,10 @@ public class PrimitiveLoader {
                 if (reflexNamespace != null) {
                     rule.add(new String[]{PrimitiveSettings.ID + ".library.reflex", reflexNamespace});
                 }
+                // 兜底：裸 "taboolib" 字面量（如 ProjectInfo.groupId 依赖的字符串常量）以及未被根包覆盖的
+                // taboolib.* 引用也要重写，否则 groupId 仍为 "taboolib"、项目类识别全失败（@Awake 扫描为空）。
+                // 必须排在 reflex 专用规则之后（jar-relocator 取首个匹配项）。
+                rule.add(new String[]{PrimitiveSettings.ID, TABOOLIB_PACKAGE_NAME});
             } else {
                 rule.add(new String[]{PrimitiveSettings.ID, TABOOLIB_PACKAGE_NAME});
             }
@@ -135,6 +143,11 @@ public class PrimitiveLoader {
             for (String[] i : deps()) {
                 load(REPO_CENTRAL, i[0], i[1], i[2], IS_ISOLATED_MODE, true, rule());
             }
+            // 隔离 + 共享空间：共享加载器与隔离加载器是兄弟，reflex 在共享加载器里访问不到
+            // 隔离加载器中的基础依赖（org.objectweb.asm9.* 等）。把基础依赖的重定位产物也注入共享加载器。
+            if (IS_ISOLATED_MODE && IS_SHARED_SPACE) {
+                shareBaseDeps();
+            }
             // 反射模块（reflex/analyser）进入共享空间
             SharedReflexContext ctx = negotiateReflexNamespace();
             if (ctx != null) {
@@ -155,6 +168,36 @@ public class PrimitiveLoader {
         PrimitiveIO.debug("基础依赖加载完成，用时 {0} 毫秒。", time);
         // 加载完整模块
         loadAll();
+    }
+
+    /**
+     * 隔离 + 共享空间模式下，把基础依赖（ASM、jar-relocator 等）的重定位产物注入共享加载器。
+     * <p>
+     * 反射库运行在共享加载器中，其引用的 org.objectweb.asm9.* 必须在该加载器中可解析，
+     * 否则 ProjectScanner / reflex 解析类时会 ClassNotFoundException。
+     */
+    private static void shareBaseDeps() {
+        try {
+            ClassLoader parent = SharedLibrarySpace.findSharedParent(
+                    PrimitiveLoader.class.getClassLoader(), "system".equalsIgnoreCase(SHARED_SPACE_PARENT));
+            java.net.URLClassLoader shared = SharedLibrarySpace.join(parent);
+            List<String[]> rules = rule();
+            for (String[] i : deps()) {
+                File envFile = new File(getLibraryFile(), String.format("%s/%s/%s/%s-%s.jar",
+                        i[0].replace('.', '/'), i[1], i[2], i[1], i[2]));
+                if (!envFile.isFile()) {
+                    continue;
+                }
+                String baseName = envFile.getName().substring(0, envFile.getName().lastIndexOf('.'));
+                String hash = relocateCacheHash(envFile, rules);
+                File relocated = new File(getCacheFile(), baseName + "-" + hash.substring(0, 8) + ".jar");
+                if (relocated.isFile()) {
+                    ClassAppender.addPath(relocated.toPath(), shared);
+                }
+            }
+        } catch (Throwable ex) {
+            PrimitiveIO.debug("共享基础依赖注入失败：{0}", ex.toString());
+        }
     }
 
     /**
@@ -405,11 +448,21 @@ public class PrimitiveLoader {
             return file;
         }
         try {
+            // 与 loadFile 保持一致：叶子库中引用 kotlin.* / kotlinx.coroutines.* 的类也要随 Kotlin 重定位改包，
+            // 否则 Kotlin 重定位（kotlin.* → kotlin{ver}.*）后引用方仍指向旧包名会 ClassNotFoundException。
+            List<String[]> rules = relocate;
+            if (!SKIP_KOTLIN_RELOCATE) {
+                rules = new ArrayList<>(relocate);
+                String kt = "!kotlin".substring(1);
+                String ktc = "!kotlinx.coroutines".substring(1);
+                rules.add(new String[]{kt + ".", PrimitiveSettings.getRelocatedKotlinVersion() + "."});
+                rules.add(new String[]{ktc + ".", PrimitiveSettings.getRelocatedKotlinCoroutinesVersion() + "."});
+            }
             List<Relocation> rel = new ArrayList<>();
-            for (String[] r : relocate) {
+            for (String[] r : rules) {
                 rel.add(new Relocation(r[0], r[1]));
             }
-            String hash = relocateCacheHash(file, relocate);
+            String hash = relocateCacheHash(file, rules);
             String baseName = file.getName().substring(0, file.getName().lastIndexOf('.'));
             File jar = new File(getCacheFile(), baseName + "-shared-" + hash.substring(0, 8) + ".jar");
             if (!isCacheUsable(jar, hash)) {
@@ -552,6 +605,49 @@ public class PrimitiveLoader {
     }
 
     /**
+     * 自打包模式：读取插件 jar 内 `META-INF/taboolib/bundled.properties`（打包时生成，每行 `mainClass=mainMethod`），
+     * 按顺序调用各内嵌模块的初始化入口（语义与 loadFile 读取 extra.properties 时一致）。
+     *
+     * @return true 表示当前为自打包模式（模块已内嵌），调用方应跳过后面的模块下载/加载流程
+     */
+    static boolean loadBundledModules() {
+        InputStream stream = PrimitiveLoader.class.getClassLoader().getResourceAsStream("META-INF/taboolib/bundled.properties");
+        if (stream == null) {
+            return false;
+        }
+        List<String[]> entries = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty() || line.startsWith("#")) {
+                    continue;
+                }
+                int index = line.indexOf('=');
+                if (index <= 0) {
+                    continue;
+                }
+                entries.add(new String[]{line.substring(0, index).trim(), line.substring(index + 1).trim()});
+            }
+        } catch (IOException ex) {
+            throw new RuntimeException(t("无法读取内嵌模块清单", "Failed to read bundled module manifest"), ex);
+        }
+        ClassLoader loader = PrimitiveLoader.class.getClassLoader();
+        for (String[] entry : entries) {
+            try {
+                Class<?> mainClass = Class.forName(TABOOLIB_PACKAGE_NAME + "." + entry[0], true, loader);
+                Method declaredMethod = mainClass.getDeclaredMethod(entry[1]);
+                declaredMethod.setAccessible(true);
+                declaredMethod.invoke(null);
+                PrimitiveIO.debug(" = 调用内嵌模块 {0}.{1}()", mainClass.getName(), entry[1]);
+            } catch (Throwable ex) {
+                throw new RuntimeException(t("无法初始化内嵌模块 " + entry[0], "Failed to initialize bundled module " + entry[0]), ex);
+            }
+        }
+        return true;
+    }
+
+    /**
      * 加载完整模块
      */
     static void loadAll() throws Throwable {
@@ -561,6 +657,19 @@ public class PrimitiveLoader {
             return;
         }
         long time = TabooLib.execution(() -> {
+            // 自打包模式：TabooLib 模块已内嵌在插件 jar 中（打包时随插件一并重定位），
+            // 不再从仓库下载模块 jar，直接调用内嵌的初始化入口。
+            if (loadBundledModules()) {
+                // 仍需确认 Kotlin 环境已就绪（RuntimeEnv.init 在 bundled 初始化中执行）
+                if (!TabooLib.isKotlinEnvironment()) {
+                    String kotlinClass = "kotlin.Lazy";
+                    throw new IllegalStateException(t(
+                            "无法启动 Kotlin 环境。(未能找到 " + kotlinClass + ")",
+                            "Failed to setup Kotlin environment. (" + kotlinClass + " not found)"
+                    ));
+                }
+                return;
+            }
             // reflex 命名空间确定后计算的共享规则；共享关闭时回退旧规则
             List<String[]> rule = activeRelocate != null ? activeRelocate : rule();
             // 加载 env 启动 Kotlin 环境

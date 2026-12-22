@@ -5,9 +5,13 @@ import org.jetbrains.annotations.Nullable;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.PrimitiveSettings;
 
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * 跨插件共享的叶子库空间。
@@ -45,6 +49,18 @@ public final class SharedLibrarySpace {
      */
     private static final String INJECTED_KEY = REGISTRY_PREFIX + "injected";
 
+    /**
+     * 参与共享空间的插件类加载器列表（值是 {@code List<WeakReference<ClassLoader>>}）。
+     * 共享加载器在自身找不到类时回落询问这些加载器，用于 reflex 等共享叶子库解析插件类。
+     */
+    private static final String PARTICIPANTS_KEY = REGISTRY_PREFIX + "participants";
+
+    /**
+     * 共享加载器「正在回落询问插件加载器」的线程级状态（进程级共享的 ThreadLocal 对象）。
+     * 防止 共享加载器 → 插件隔离加载器 → 共享兜底 → 共享加载器 的递归死循环。
+     */
+    private static final String RESOLVING_KEY = REGISTRY_PREFIX + "resolving";
+
     private SharedLibrarySpace() {
     }
 
@@ -66,7 +82,7 @@ public final class SharedLibrarySpace {
             if (existing instanceof URLClassLoader) {
                 return (URLClassLoader) existing;
             }
-            URLClassLoader loader = new URLClassLoader(new URL[0], parent);
+            URLClassLoader loader = new SharedLoader(parent);
             properties.put(SPACE_KEY, loader);
             PrimitiveIO.debug("已创建叶子库共享空间，父加载器：{0}", String.valueOf(parent));
             return loader;
@@ -82,6 +98,116 @@ public final class SharedLibrarySpace {
     public static URLClassLoader get() {
         Object existing = System.getProperties().get(SPACE_KEY);
         return existing instanceof URLClassLoader ? (URLClassLoader) existing : null;
+    }
+
+    /**
+     * 登记参与共享空间的插件类加载器（隔离模式下的 IsolatedClassLoader）。
+     * <p>
+     * 共享加载器与插件隔离加载器是兄弟关系，共享加载器里的 reflex 用单参
+     * {@code Class.forName(name)}（以其自身加载器为调用者加载器）解析插件类时找不到，
+     * 需要回落询问这里登记的加载器。使用弱引用，避免插件卸载后仍被共享空间钉住。
+     *
+     * @param loader 插件类加载器
+     */
+    public static void registerParticipant(@NotNull ClassLoader loader) {
+        Properties properties = System.getProperties();
+        synchronized (properties) {
+            Object existing = properties.get(PARTICIPANTS_KEY);
+            List<WeakReference<ClassLoader>> list;
+            if (existing instanceof List) {
+                //noinspection unchecked
+                list = (List<WeakReference<ClassLoader>>) existing;
+            } else {
+                list = new CopyOnWriteArrayList<>();
+                properties.put(PARTICIPANTS_KEY, list);
+            }
+            for (WeakReference<ClassLoader> ref : list) {
+                if (ref.get() == loader) {
+                    return;
+                }
+            }
+            list.add(new WeakReference<>(loader));
+        }
+    }
+
+    /**
+     * 共享加载器是否正在回落询问插件加载器（供 IsolatedClassLoader 的共享兜底做递归保护）。
+     */
+    static boolean isResolvingParticipants() {
+        return Boolean.TRUE.equals(resolvingState().get());
+    }
+
+    private static void setResolvingParticipants(boolean value) {
+        ThreadLocal<Boolean> state = resolvingState();
+        if (value) {
+            state.set(Boolean.TRUE);
+        } else {
+            state.remove();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ThreadLocal<Boolean> resolvingState() {
+        Properties properties = System.getProperties();
+        synchronized (properties) {
+            Object existing = properties.get(RESOLVING_KEY);
+            if (existing instanceof ThreadLocal) {
+                return (ThreadLocal<Boolean>) existing;
+            }
+            ThreadLocal<Boolean> state = new ThreadLocal<>();
+            properties.put(RESOLVING_KEY, state);
+            return state;
+        }
+    }
+
+    /**
+     * 进程级共享叶子库加载器。
+     * <p>
+     * 自身找不到类时，回落询问已登记的插件类加载器（{@link #registerParticipant}）：
+     * 共享加载器的父级被刻意跳过插件加载器（见 {@link #findSharedParent}），因此看不到插件类；
+     * 而共享出去的 reflex 在分析插件类时需要用调用者加载器（即本加载器）解析插件类。
+     */
+    static final class SharedLoader extends URLClassLoader {
+
+        SharedLoader(ClassLoader parent) {
+            super(new URL[0], parent);
+        }
+
+        @Override
+        protected Class<?> findClass(String name) throws ClassNotFoundException {
+            try {
+                return super.findClass(name);
+            } catch (ClassNotFoundException ex) {
+                Object raw = System.getProperties().get(PARTICIPANTS_KEY);
+                if (!(raw instanceof List) || isResolvingParticipants()) {
+                    throw ex;
+                }
+                // 递归保护：回落查找期间 IsolatedClassLoader 的共享兜底不再查回共享加载器
+                setResolvingParticipants(true);
+                try {
+                    for (Object item : (List<?>) raw) {
+                        Object candidate = item instanceof WeakReference ? ((WeakReference<?>) item).get() : item;
+                        if (!(candidate instanceof ClassLoader) || candidate == this) {
+                            continue;
+                        }
+                        // 各插件内嵌的 common 类是不同的类副本，只能按方法名反射调用：
+                        // 只查该插件隔离加载器自身的 URL（findOwnClassOrNull），不走父级与 Paper 插件组，
+                        // 否则会把属于其他插件的类交给其 PluginClassLoader 定义，破坏隔离语义。
+                        try {
+                            Method lookup = candidate.getClass().getMethod("findOwnClassOrNull", String.class);
+                            Object found = lookup.invoke(candidate, name);
+                            if (found instanceof Class) {
+                                return (Class<?>) found;
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                } finally {
+                    setResolvingParticipants(false);
+                }
+                throw ex;
+            }
+        }
     }
 
     /**

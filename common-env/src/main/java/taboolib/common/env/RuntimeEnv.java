@@ -40,15 +40,17 @@ public class RuntimeEnv {
             // skip-kotlin-download（内嵌场景）与版本为 null 都关闭下载；重定向命名空间不受下载开关影响
             boolean loadKotlin = !KOTLIN_VERSION.equals("null") && !PrimitiveSettings.SKIP_KOTLIN_DOWNLOAD;
             boolean loadKotlinCoroutines = !KOTLIN_COROUTINES_VERSION.equals("null");
-            // 非隔离模式
+            // 若未跳过 Kotlin 重定向，则启用重定向
+            // 隔离模式同样需要：TabooLib Gradle 插件打包的插件在构建期已把 kotlin.* 引用重写为 kotlin{ver}.*，
+            // 下载的 Kotlin 若不重定位（保持 kotlin.* 包）就会与引用命名空间对不上，启动时找不到 Kotlin 环境。
+            // （skip-kotlin-relocate=true 的源码式构建不受影响，rel 为空即保持原包名）
+            if (!PrimitiveSettings.SKIP_KOTLIN_RELOCATE) {
+                rel.add(new JarRelocation(KOTLIN_ID + ".", PrimitiveSettings.getRelocatedKotlinVersion() + "."));
+                rel.add(new JarRelocation(KOTLIN_COROUTINES_ID + ".", PrimitiveSettings.getRelocatedKotlinCoroutinesVersion() + "."));
+            }
+            // 非隔离模式下的环境检查
+            // 在隔离模式下不会检查 Kotlin 环境，只要定义版本必定加载
             if (!PrimitiveSettings.IS_ISOLATED_MODE) {
-                // 若未跳过 Kotlin 重定向，则启用重定向
-                if (!PrimitiveSettings.SKIP_KOTLIN_RELOCATE) {
-                    rel.add(new JarRelocation(KOTLIN_ID + ".", PrimitiveSettings.getRelocatedKotlinVersion() + "."));
-                    rel.add(new JarRelocation(KOTLIN_COROUTINES_ID + ".", PrimitiveSettings.getRelocatedKotlinCoroutinesVersion() + "."));
-                }
-                // 启用环境检查
-                // 在隔离模式下不会检查 Kotlin 环境，只要定义版本必定加载
                 if (TabooLib.isKotlinEnvironment()) loadKotlin = false;
                 if (TabooLib.isKotlinCoroutinesEnvironment()) loadKotlinCoroutines = false;
             }

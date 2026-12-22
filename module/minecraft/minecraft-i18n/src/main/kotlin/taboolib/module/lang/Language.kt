@@ -4,6 +4,7 @@ import taboolib.common.Inject
 import taboolib.common.LifeCycle
 import taboolib.common.OpenListener
 import taboolib.common.OpenResult
+import taboolib.common.TabooLibContext
 import taboolib.common.io.runningResourcesInJar
 import taboolib.common.platform.Awake
 import taboolib.common.platform.ProxyPlayer
@@ -44,8 +45,17 @@ object Language : OpenListener {
     /** 文本转换 */
     val textTransfer = ArrayList<TextTransfer>()
 
-    /** 语言文件缓存 */
-    val languageFile = HashMap<String, LanguageFile>()
+    /** 语言文件缓存：共享框架模式下按插件上下文隔离，各插件读取自己的 lang/ 资源。 */
+    private val languageFileByContext = HashMap<TabooLibContext, HashMap<String, LanguageFile>>()
+
+    /** 当前插件上下文的语言文件缓存；首次访问时按需加载，避免提供者初始化后覆盖为单一插件的语言表。 */
+    val languageFile: HashMap<String, LanguageFile>
+        get() {
+            val ctx = TabooLibContext.current()
+            synchronized(this) {
+                return languageFileByContext[ctx] ?: loadFiles(ctx).also { languageFileByContext[ctx] = it }
+            }
+        }
 
     /** 语言文件代码 */
     val languageCode = HashSet<String>()
@@ -120,23 +130,40 @@ object Language : OpenListener {
 
     @Awake(LifeCycle.INIT)
     fun reload() {
-        if (!isFirstLoaded) {
-            // 加载语言文件类型
-            runningResourcesInJar.keys
+        val ctx = TabooLibContext.current()
+        synchronized(this) {
+            if (!isFirstLoaded) {
+                // 加载颜色字符模块
+                if (ColorTransfer.isSupported && !textTransfer.contains(ColorTransfer)) {
+                    textTransfer += ColorTransfer
+                }
+                isFirstLoaded = true
+            }
+            // 语言代码从当前插件上下文的资源中收集：共享提供者下各插件 jar 的语言文件不同，
+            // 不能用首个插件的资源列表代表全部插件。
+            val resources = bindContext(ctx) { runningResourcesInJar }
+            resources.keys
                 .filter { it.startsWith("$path/") }
                 .filter { Configuration.getTypeFromExtensionOrNull(it.substringAfterLast('.')) != null }
-                .forEach {
-                    languageCode += it.substringAfterLast('/').substringBeforeLast('.')
-                }
-            // 加载颜色字符模块
-            if (ColorTransfer.isSupported && !textTransfer.contains(ColorTransfer)) {
-                textTransfer += ColorTransfer
-            }
+                .forEach { languageCode += it.substringAfterLast('/').substringBeforeLast('.') }
+            // 加载当前插件上下文对应的语言文件
+            languageFileByContext[ctx] = loadFiles(ctx)
         }
-        // 加载语言文件
-        isFirstLoaded = true
-        languageFile.clear()
-        languageFile.putAll(ResourceReader(Language::class.java).files)
+    }
+
+    /** 在指定插件上下文内加载语言文件。 */
+    private fun loadFiles(ctx: TabooLibContext): HashMap<String, LanguageFile> {
+        return bindContext(ctx) { ResourceReader(Language::class.java).files }
+    }
+
+    /** 临时绑定插件上下文，保证 ResourceReader 读取到该插件自己的资源与 pluginId。 */
+    private fun <T> bindContext(ctx: TabooLibContext, action: () -> T): T {
+        val prev = TabooLibContext.bind(ctx)
+        return try {
+            action()
+        } finally {
+            TabooLibContext.unbind(prev)
+        }
     }
 
     override fun call(name: String, data: Array<out Any>?): OpenResult {

@@ -153,9 +153,11 @@ public class PrimitiveIO {
             byte[] hashBytes = digest.digest();
             return bytesToHex(hashBytes);
         } catch (IOException ex) {
-            ex.printStackTrace();
+            // 快速失败：历史上这里返回随机 UUID，任何把返回值用作缓存键/一致性校验的调用方
+            // 都会得到「每次调用结果不同」的毒化输入（缓存永远重建或永远误判命中），
+            // 且异常被吞掉后完全无迹可寻。文件不可读必须当场暴露。
+            throw new IllegalStateException(t("无法计算文件哈希 " + file, "Failed to compute hash of " + file), ex);
         }
-        return "null (" + UUID.randomUUID() + ")";
     }
 
     /**

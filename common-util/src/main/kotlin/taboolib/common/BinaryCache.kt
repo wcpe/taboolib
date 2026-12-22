@@ -9,21 +9,49 @@ import java.io.File
 
 object BinaryCache {
 
-    /** 当前插件的源码文件 */
-    val primarySrcFile = File(TabooLib::class.java.protectionDomain.codeSource.location.file)
+    /** 当前插件的源码文件（按当前插件上下文路由；上下文中缺失时回落到框架自身位置） */
+    val primarySrcFile: File
+        get() {
+            val sourceFile = TabooLibContext.current().sourceFile
+            if (sourceFile != null) {
+                return sourceFile
+            }
+            return File(TabooLib::class.java.protectionDomain.codeSource.location.file)
+        }
 
     /** 当前插件源码的内容摘要 */
-    val primarySrcDigest = try {
-        primarySrcFile.digest()
-    } catch (ex: Throwable) {
-        "unknown"
-    }
+    val primarySrcDigest: String
+        get() = cachedSrcMeta("digest") { file ->
+            try {
+                file.digest()
+            } catch (ex: Throwable) {
+                "unknown"
+            }
+        }
 
     /** 当前插件源码的缓存标识，避免相同 groupId 的插件共用缓存文件 */
-    val primarySrcId = try {
-        primarySrcFile.absolutePath.digest().take(8)
-    } catch (ex: Throwable) {
-        "unknown"
+    val primarySrcId: String
+        get() = cachedSrcMeta("id") { file ->
+            try {
+                file.absolutePath.digest().take(8)
+            } catch (ex: Throwable) {
+                "unknown"
+            }
+        }
+
+    /**
+     * 按源文件路径缓存的源码元数据计算。
+     * <p>
+     * 摘要需要读完整 jar 计算 sha-1，代价不低；结果按「缓存类型 + 文件路径」为键
+     * 缓存进当前插件上下文的 extensions。键里带路径是为了兼容 sourceFile 后置
+     * 的场景（启动期上下文先按回落路径计算、认领后换到真实插件文件），路径不同
+     * 即为不同的键，不会读到串文件的陈旧结果。
+     */
+    private fun cachedSrcMeta(kind: String, compute: (File) -> String): String {
+        val ctx = TabooLibContext.current()
+        val file = primarySrcFile
+        val key = "taboolib.cache.src.$kind." + file.absolutePath
+        return ctx.extensions.computeIfAbsent(key) { compute(file) } as String
     }
 
     /**

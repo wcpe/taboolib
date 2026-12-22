@@ -69,6 +69,10 @@ public class IsolatedClassLoader extends URLClassLoader {
         excludedClasses.add("taboolib.common.TabooLib$1");
         excludedClasses.add("taboolib.common.TabooLib$2");
         excludedClasses.add("taboolib.common.TabooLib$ClassFinder");
+        // 上下文注册表必须全进程唯一一份：P2 起生命周期/扫描/注入全部按上下文隔离，
+        // 若隔离加载器再各自定义一份 TabooLibContext，模块 init 期注册的模板与
+        // 平台入口 claim 的上下文会落进不同的注册表（split-brain），模板传播整体失效
+        excludedClasses.add("taboolib.common.TabooLibContext");
         excludedClasses.add("taboolib.common.ClassAppender");
         excludedClasses.add("taboolib.common.ClassAppender$Callback");
 
@@ -83,6 +87,8 @@ public class IsolatedClassLoader extends URLClassLoader {
         excludedClasses.add("taboolib.common.LifeCycleTask");
         excludedClasses.add("taboolib.common.PrimitiveIO");
         excludedClasses.add("taboolib.common.PrimitiveSettings");
+        excludedClasses.add("taboolib.common.SharedFrameworkCheck");
+        excludedClasses.add("taboolib.common.SharedFrameworkCheck$CompatMode");
         excludedClasses.add("taboolib.common.platform.Platform");
         excludedClasses.add("taboolib.common.platform.PlatformSide");
 

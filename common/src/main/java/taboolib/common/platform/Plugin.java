@@ -14,8 +14,6 @@ import java.io.File;
  */
 public abstract class Plugin {
 
-    private static Plugin instance = null;
-
     /**
      * 当加载插件时调用
      */
@@ -61,16 +59,17 @@ public abstract class Plugin {
      */
     @Nullable
     public static Plugin getInstance() {
-        return Plugin.instance;
+        return taboolib.common.TabooLibContext.current().plugin;
     }
 
     /**
      * 设置插件实例
      */
     public static void setInstance(@NotNull Plugin instance) {
-        if (Plugin.instance != null) {
+        taboolib.common.TabooLibContext context = taboolib.common.TabooLibContext.current();
+        if (context.plugin != null) {
             throw new IllegalStateException("Plugin instance already set.");
         }
-        Plugin.instance = instance;
+        context.plugin = instance;
     }
 }

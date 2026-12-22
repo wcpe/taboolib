@@ -6,6 +6,7 @@ import org.bukkit.entity.Player
 import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
+import taboolib.common.TabooLibContext
 import taboolib.common.util.t
 import taboolib.library.xseries.XMaterial
 import taboolib.module.ui.ClickEvent
@@ -20,6 +21,27 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 open class ChestImpl(override var title: String) : Chest {
+
+    /**
+     * 菜单所属的插件上下文。
+     * <p>
+     * 共享框架下点击/关闭/构建回调由框架模块的全局监听器分发，若不绑定菜单打开时的
+     * 插件上下文，回调内的语言、调度与框架 API 会解析到首个插件，导致 `sendLang`
+     * 找不到当前插件语言文件而输出原始语言键。
+     */
+    @Volatile
+    var pluginContext: TabooLibContext? = TabooLibContext.current()
+
+    /** 在菜单所属插件上下文内执行回调。 */
+    inline fun <T> withPluginContext(block: () -> T): T {
+        val ctx = pluginContext ?: return block()
+        val prev = TabooLibContext.bind(ctx)
+        return try {
+            block()
+        } finally {
+            TabooLibContext.unbind(prev)
+        }
+    }
 
     /** 最后一次构建的页面 */
     lateinit var lastInventory: Inventory
@@ -382,7 +404,9 @@ open class ChestImpl(override var title: String) : Chest {
             // 重新构建页面
             build()
             // 重新打开页面
-            viewers.forEach { it.openMenu(lastInventory, changeId = false) }
+            withPluginContext {
+                viewers.forEach { it.openMenu(lastInventory, changeId = false) }
+            }
         } catch (ex: Throwable) {
             ex.printStackTrace()
         }

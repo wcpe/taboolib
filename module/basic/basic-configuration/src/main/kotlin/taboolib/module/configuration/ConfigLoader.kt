@@ -96,6 +96,27 @@ class ConfigLoader : ClassVisitor(1) {
 
     companion object {
 
-        val files = HashMap<String, ConfigNodeFile>()
+        /**
+         * 配置文件缓存（插件上下文名 → 文件名 → 配置）。
+         * <p>
+         * 共享框架模式下进程内只有一个 ConfigLoader 类，但每个插件的 config.yml
+         * 是各自 jar 里的独立资源——若按文件名全局共享一份缓存，后加载的插件会
+         * 命中先加载插件的同名配置（跨插件串配置，且互相覆盖 FileWatcher）。
+         * 因此缓存键必须包含上下文名；访问入口统一走 [files]（按当前上下文解析）。
+         */
+        private val filesByContext = HashMap<String, HashMap<String, ConfigNodeFile>>()
+
+        /**
+         * 当前插件上下文名下的配置文件缓存。
+         * 注入流程（ClassVisitor.visit）始终在当前插件上下文内执行，
+         * 因此按 TabooLibContext.current() 归属是安全的。
+         */
+        val files: HashMap<String, ConfigNodeFile>
+            get() {
+                val ctxName = taboolib.common.TabooLibContext.current().name
+                return synchronized(filesByContext) {
+                    filesByContext.getOrPut(ctxName) { HashMap() }
+                }
+            }
     }
 }

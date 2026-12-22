@@ -129,21 +129,35 @@ object PlatformFactory {
     private data class CachedAwakeInstance(val meta: AwakeClass, val instance: Any)
 
     /**
+     * 注入缓存字节的解析结果。
+     */
+    private data class InjectCacheData(
+        val envNames: List<String>,
+        val mainName: String?,
+        val awakeClasses: List<AwakeClass>,
+    )
+
+    /**
+     * 按 [inject] 的写出格式解析注入缓存字节。
+     *
+     * 缓存格式只在此处维护：覆盖度校验（[readCachedAwakeNames]）与回放（[injectByCache]）共用，
+     * 避免两处各自解析格式、调整格式时漏改导致错位。
+     */
+    private fun parseInjectCache(bytes: ByteArray): InjectCacheData {
+        val reader = BinaryReader(bytes)
+        val envNames = reader.readList { reader.readString() }
+        val mainName = reader.readNullableString()
+        val awakeClasses = reader.readList {
+            AwakeClass(reader.readString(), reader.readBoolean(), reader.readList { reader.readString() })
+        }
+        return InjectCacheData(envNames, mainName, awakeClasses)
+    }
+
+    /**
      * 读取缓存里记录的唤醒类名单（只读解析，不产生任何副作用）。
      */
     internal fun readCachedAwakeNames(bytes: ByteArray): List<String> {
-        val reader = BinaryReader(bytes)
-        // envNames
-        reader.readList { reader.readString() }
-        // mainName
-        reader.readNullableString()
-        // awakeClasses
-        return reader.readList {
-            val name = reader.readString()
-            reader.readBoolean()
-            reader.readList { reader.readString() }
-            name
-        }
+        return parseInjectCache(bytes).awakeClasses.map { it.name }
     }
 
     /**
@@ -161,12 +175,7 @@ object PlatformFactory {
     }
 
     private fun injectByCache(bytes: ByteArray, time: Long) {
-        val reader = BinaryReader(bytes)
-        val envNames = reader.readList { reader.readString() }
-        val mainName = reader.readNullableString()
-        val awakeClasses = reader.readList {
-            AwakeClass(reader.readString(), reader.readBoolean(), reader.readList { reader.readString() })
-        }
+        val (envNames, mainName, awakeClasses) = parseInjectCache(bytes)
 
         // 先解析依赖清单并完成依赖注入，保持缓存回放与非缓存路径的初始化顺序一致。
         val envClasses = envNames.map { name ->

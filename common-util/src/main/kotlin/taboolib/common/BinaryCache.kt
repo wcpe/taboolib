@@ -3,7 +3,6 @@ package taboolib.common
 import taboolib.common.io.digest
 import taboolib.common.io.extraLoadedFiles
 import taboolib.common.io.groupId
-import taboolib.common.io.isDevelopmentMode
 import taboolib.common.io.newFile
 import taboolib.common.util.t
 import java.io.File
@@ -50,16 +49,25 @@ object BinaryCache {
         get() = PrimitiveSettings.TABOOLIB_VERSION + ':' + primarySrcDigest + ':' + modulesDigest
 
     fun <T> read(name: String, version: String, block: (bytes: ByteArray) -> T): T? {
+        return readFile(name, version) { block(it.readBytes()) }
+    }
+
+    /**
+     * 读取二进制缓存，把缓存文件本身交给调用方处理。
+     * 适用于需要「按需从文件切片读取」、避免整份字节常驻堆内存的场景（如类结构缓存）。
+     */
+    fun <T> readFile(name: String, version: String, block: (file: File) -> T): T? {
         // 是否有缓存文件
         val cacheFile = getCacheFile().resolve("binary/${name}.cache")
-        if (cacheFile.exists() && !isDevelopmentMode) {
+        // 开发模式同样使用缓存：版本号已含 jar 内容摘要（+ 模块摘要），内容变化即失效，不会读到过期缓存
+        if (cacheFile.exists()) {
             // 检查版本
             val metaFile = getCacheFile().resolve("binary/${name}.cache.sha1")
             val sha1 = if (metaFile.exists()) metaFile.readText() else ""
             if (sha1 == version) {
                 // 从缓存中读取
                 try {
-                    return block(cacheFile.readBytes())
+                    return block(cacheFile)
                 } catch (ex: Throwable) {
                     PrimitiveIO.warning(
                         """

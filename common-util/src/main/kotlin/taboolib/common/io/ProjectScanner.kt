@@ -1,12 +1,14 @@
 package taboolib.common.io
 
 import org.tabooproject.reflex.LazyClass
+import org.tabooproject.reflex.Reflex
 import org.tabooproject.reflex.ReflexClass
 import org.tabooproject.reflex.ReflexClassMap
 import taboolib.common.ClassAppender
 import taboolib.common.PrimitiveIO
 import taboolib.common.TabooLib
 import taboolib.common.BinaryCache
+import taboolib.common.Inject
 import taboolib.common.util.CompositeClassMap
 import taboolib.common.util.execution
 import java.io.File
@@ -141,6 +143,28 @@ var extraLoadedResources = ConcurrentHashMap<String, ByteArray>()
 internal val extraLoadedResourceViews = CopyOnWriteArrayList<Map<String, ByteArray>>()
 
 /**
+ * TabooLib 自身类里带类级 `@Inject` 注解的类名集合（来自扫描缓存的侧文件 `.inject`）。
+ *
+ * ClassVisitorHandler 第一阶段过滤用：TabooLib 自己的类只有在带类级 @Inject 时才会被保留，
+ * 用它提前筛掉注定会被丢弃的类，避免为它们反序列化/构建类结构。
+ * null 表示未知（没有侧文件），此时不做预过滤，保持原行为。
+ */
+var taboolibInjectClasses: Set<String>? = null
+
+/**
+ * 计算某份类图里「TabooLib 自身类 + 带类级 @Inject」的类名集合。
+ */
+private fun computeTaboolibInjectClasses(classes: Map<String, ReflexClass>): Set<String> {
+    val result = HashSet<String>()
+    for ((name, cls) in classes) {
+        if ((name.startsWith(taboolibPath) || name.startsWith(taboolibId)) && cls.structure.isAnnotationPresent(Inject::class.java)) {
+            result.add(name)
+        }
+    }
+    return result
+}
+
+/**
  * 获取 URL 下的所有类
  */
 fun URL.getClasses(classLoader: ClassLoader = ClassAppender.getClassLoader()): Map<String, ReflexClass> {
@@ -155,9 +179,17 @@ fun URL.getClasses(classLoader: ClassLoader = ClassAppender.getClassLoader()): M
     // 是文件
     if (srcFile.isFile) {
         val srcVersion = if (srcFile.absoluteFile == BinaryCache.primarySrcFile.absoluteFile) BinaryCache.primarySrcDigest else srcFile.digest()
-        // 从二进制缓存中读取
-        val classMap = BinaryCache.read(srcFile.nameWithoutExtension, srcVersion) {
-            ReflexClassMap.deserializeFromBytes(it) { name -> Class.forName(name, false, classLoader) }
+        val cacheName = srcFile.nameWithoutExtension
+        // 从二进制缓存中读取（文件按需切片读取，不常驻整份字节）
+        val classMap = BinaryCache.readFile(cacheName, srcVersion) { file ->
+            // 读取 taboolib @Inject 名单侧文件（缺失则保持 null，不做预过滤）
+            val inject = BinaryCache.read(cacheName + ".inject", srcVersion) { bytes ->
+                bytes.toString(Charsets.UTF_8).split('\n').filter { it.isNotEmpty() }.toSet()
+            }
+            if (inject != null) {
+                taboolibInjectClasses = (taboolibInjectClasses ?: emptySet()) + inject
+            }
+            ReflexClassMap.deserializeFromFile(file) { name -> Class.forName(name, false, classLoader) }
             // 注意：不再立即添加到 reflexClassCacheMap，延迟到访问时添加
         }
         if (classMap != null) return classMap
@@ -173,7 +205,17 @@ fun URL.getClasses(classLoader: ClassLoader = ClassAppender.getClassLoader()): M
                 }
         }
         // 保存
-        BinaryCache.save(srcFile.nameWithoutExtension, srcVersion) { ReflexClassMap.serializeToBytes(classes) }
+        BinaryCache.save(cacheName, srcVersion) { ReflexClassMap.serializeToBytes(classes) }
+        // 保存 taboolib @Inject 名单侧文件（供下次启动第一阶段预过滤）
+        val injectNames = computeTaboolibInjectClasses(classes)
+        taboolibInjectClasses = (taboolibInjectClasses ?: emptySet()) + injectNames
+        BinaryCache.save(cacheName + ".inject", srcVersion) { injectNames.joinToString("\n").toByteArray(Charsets.UTF_8) }
+        // 缓存已写好：之后按需从缓存文件切片反序列化，避免整份（数千个类的）结构常驻堆内存
+        // 同时清一下扫描过程留下的反射缓存键（WeakCache 的 key 是强引用，不清理会残留数千条）
+        Reflex.clearCaches()
+        return BinaryCache.readFile(cacheName, srcVersion) { file ->
+            ReflexClassMap.deserializeFromFile(file) { name -> Class.forName(name, false, classLoader) }
+        } ?: classes
     }
     // 是目录
     else {
@@ -182,6 +224,7 @@ fun URL.getClasses(classLoader: ClassLoader = ClassAppender.getClassLoader()): M
             val lc = LazyClass.of(className) { Class.forName(className, false, classLoader) }
             classes[className] = ReflexClass.of(lc, it.inputStream())
         }
+        taboolibInjectClasses = (taboolibInjectClasses ?: emptySet()) + computeTaboolibInjectClasses(classes)
     }
     return classes
 }

@@ -62,7 +62,7 @@ public class ClassVisitorHandler {
                         .filter(entry -> {
                             String key = entry.getKey();
                             // 排除非本项目 && 排除第三方库 && 排除匿名内部类
-                            return isProjectClass(key) && !isLibraryClass(key) && !isAnonymousInnerClass(key);
+                            return isProjectClass(key) && !isLibraryClass(key) && !isAnonymousInnerClass(key) && isTabooLibInjectCandidate(key);
                         })
                         .collect(Collectors.toList());
                 long phase1Time = System.currentTimeMillis() - phase1Start;
@@ -447,6 +447,19 @@ public class ClassVisitorHandler {
      */
     static boolean isProjectClass(String name) {
         return name.startsWith(ProjectInfoKt.getGroupId()) || name.startsWith(ProjectInfoKt.getTaboolibId());
+    }
+
+    /**
+     * TabooLib 自身类只有带类级 @Inject 时才会被保留（见 readInjectableCandidate）。
+     * 第一阶段用扫描缓存里记录的 @Inject 名单预过滤，避免为几百个注定被丢弃的
+     * taboolib 类反序列化/构建结构。名单未知（null）时不过滤，保持原行为。
+     */
+    private static boolean isTabooLibInjectCandidate(String name) {
+        if (!isTabooLibClass(name)) {
+            return true;
+        }
+        Set<String> known = ProjectScannerKt.getTaboolibInjectClasses();
+        return known == null || known.contains(name);
     }
 
     /**

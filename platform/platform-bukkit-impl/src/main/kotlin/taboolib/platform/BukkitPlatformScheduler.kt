@@ -62,10 +62,11 @@ internal class BukkitSchedulerBackend : PlatformScheduler {
     override fun entity(target: EntityTarget, onRetired: Runnable?): Scope {
         val entity = target.requireBukkitEntity()
         return Scope { delay, period, task ->
+            val contextualTask = task.withPluginContext()
             val work = object : BukkitRunnable() {
                 override fun run() {
                     if (entity.isValid) {
-                        task.run()
+                        contextualTask.run()
                     } else {
                         cancel()
                         onRetired?.run()
@@ -82,19 +83,21 @@ internal class BukkitSchedulerBackend : PlatformScheduler {
     }
 
     private fun submit(delay: Long, period: Long, async: Boolean, task: Runnable): Task {
+        // 捕获提交方插件上下文，执行线程上恢复（共享框架模式下防止串上下文）
+        val contextualTask = task.withPluginContext()
         val plugin = BukkitPlugin.getInstance()
         val scheduler = plugin.server.scheduler
         val handle = if (async) {
             when {
-                period > 0 -> scheduler.runTaskTimerAsynchronously(plugin, task, delay, period)
-                delay > 0 -> scheduler.runTaskLaterAsynchronously(plugin, task, delay)
-                else -> scheduler.runTaskAsynchronously(plugin, task)
+                period > 0 -> scheduler.runTaskTimerAsynchronously(plugin, contextualTask, delay, period)
+                delay > 0 -> scheduler.runTaskLaterAsynchronously(plugin, contextualTask, delay)
+                else -> scheduler.runTaskAsynchronously(plugin, contextualTask)
             }
         } else {
             when {
-                period > 0 -> scheduler.runTaskTimer(plugin, task, delay, period)
-                delay > 0 -> scheduler.runTaskLater(plugin, task, delay)
-                else -> scheduler.runTask(plugin, task)
+                period > 0 -> scheduler.runTaskTimer(plugin, contextualTask, delay, period)
+                delay > 0 -> scheduler.runTaskLater(plugin, contextualTask, delay)
+                else -> scheduler.runTask(plugin, contextualTask)
             }
         }
         return Task { handle.cancel() }

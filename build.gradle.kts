@@ -29,6 +29,12 @@ subprojects {
         maven("https://repo1.maven.org/maven2")
         maven("https://maven.aliyun.com/repository/central")
         maven("https://repo.codemc.io/repository/nms/")
+        // Reflex 使用 wcpe 发布件，优先于上游仓库中已存在的同名旧版本
+        maven("https://maven.wcpe.top/repository/maven-tabooproject-release/") {
+            content {
+                includeGroup("org.tabooproject.reflex")
+            }
+        }
         maven("https://repo.tabooproject.org/repository/releases")
         maven("https://maven.wcpe.top/repository/maven-public")
         mavenLocal()

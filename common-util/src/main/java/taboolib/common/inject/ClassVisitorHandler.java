@@ -321,6 +321,13 @@ public class ClassVisitorHandler {
                 .sorted((a, b) -> Long.compare(b.getValue(), a.getValue()))
                 .forEach(e -> PrimitiveIO.debug("  - {0}: {1} 毫秒", e.getKey(), e.getValue()));
         }
+        // ACTIVE 之后进入正常运行期、DISABLE 之后插件已停止：整份类结构（数千个 ReflexClass 及其字段/方法/注解对象）
+        // 不再需要常驻堆内。释放强引用并清空 reflex 的 LRU 缓存（其强引用槽上限 1024，不清理的话小插件的类结构仍全部驻留）；
+        // 之后再需要时会由 getClasses() 从类结构缓存按需重建。
+        if (lifeCycle == LifeCycle.ACTIVE || lifeCycle == LifeCycle.DISABLE) {
+            classes = null;
+            Reflex.clearCaches();
+        }
     }
     
     /**

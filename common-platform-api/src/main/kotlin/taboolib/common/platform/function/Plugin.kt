@@ -1,16 +1,21 @@
 package taboolib.common.platform.function
 
-import taboolib.common.util.unsafeLazy
+/**
+ * 获取当前插件名称。
+ *
+ * 不做进程级记忆化：共享框架模式下该值天然按插件不同，
+ * 冻结会把首个访问插件的名字钉到所有插件上。
+ */
+val pluginId: String
+    get() = ioService.pluginId
 
 /**
- * 获取当前插件名称
+ * 获取当前插件版本。
+ *
+ * 同 [pluginId]，按当前插件上下文每次解析。
  */
-val pluginId by unsafeLazy { ioService.pluginId }
-
-/**
- * 获取当前插件版本
- */
-val pluginVersion by unsafeLazy { ioService.pluginVersion }
+val pluginVersion: String
+    get() = ioService.pluginVersion
 
 /**
  * 当前是否在服务器 tick 线程中运行。旧 Bukkit 为主线程；Folia 下任一区域或全局 tick 线程。

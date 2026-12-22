@@ -5,10 +5,15 @@ import taboolib.common.platform.ProxyCommandSender
 import taboolib.common.platform.ProxyPlayer
 import taboolib.common.platform.service.PlatformAdapter
 import taboolib.common.util.Location
-import taboolib.common.util.unsafeLazy
 import java.util.*
 
-val adapterService by unsafeLazy { PlatformFactory.getService<PlatformAdapter>() }
+/**
+ * 当前插件的平台适配服务。
+ *
+ * 不做进程级记忆化：共享框架模式下服务实例按插件上下文隔离，必须每次解析。
+ */
+val adapterService: PlatformAdapter
+    get() = PlatformFactory.getService()
 
 /**
  * 获取控制台

@@ -16,15 +16,27 @@ import java.util.concurrent.ConcurrentHashMap
 @Suppress("UNCHECKED_CAST")
 object PlatformFactory {
 
-    /** 当前插件的跨平台注入缓存名称 */
-    val injectCacheName = "inject/platform-${BinaryCache.primarySrcId}"
+    /**
+     * 当前插件的跨平台注入缓存名称。
+     *
+     * 必须是 getter 而非冻结值：[BinaryCache.primarySrcId] 在共享框架模式下按当前插件上下文
+     * 解析（per-plugin），冻结会把首个插件的缓存名钉死到所有插件上。
+     */
+    val injectCacheName: String
+        get() = "inject/platform-${BinaryCache.primarySrcId}"
 
     /** 已被唤醒的类 */
     val awokenMap: ConcurrentHashMap<String, Any>
         get() = TabooLib.getAwakenedClasses() as ConcurrentHashMap
 
-    /** 已注册的服务 */
-    val serviceMap = ConcurrentHashMap<String, Any>()
+    /**
+     * 已注册的服务。
+     *
+     * 本体在各插件的 [TabooLibContext.serviceMap] 中，这里只是路由到当前插件上下文的门面：
+     * 共享框架模式下每个插件注册/解析到的必须是自己上下文里的服务实例。
+     */
+    val serviceMap: ConcurrentHashMap<String, Any>
+        get() = TabooLibContext.current().serviceMap
 
     @JvmStatic
     private fun init() {

@@ -138,6 +138,10 @@ internal fun submitEntityOwnedCore(
     executor: PlatformExecutor.PlatformTask.() -> Unit,
     fallback: OwnedFallbackSubmit,
 ): PlatformExecutor.PlatformTask {
+    // 捕获提交时的插件上下文：任务体与退役回调在归属线程/回调线程执行时经绑定恢复。
+    // 包装是透明的：内联直执路径上嵌套绑定同一上下文后 finally 恢复，不改变时序语义。
+    val contextualExecutor = executor.withContext()
+    val contextualRetired = onRetired?.withContext()
     if (scheduler != null) {
         val target = runCatching { scheduler.targetOf(entity) }.getOrNull()
         if (target != null) {
@@ -146,16 +150,16 @@ internal fun submitEntityOwnedCore(
             // 实体退役（Folia 上不属于任何区域）时归属判断为 false，落入投递路径触发退休回调。
             if (delay <= 0 && period <= 0 && ownedByCurrentThread { scheduler.isOwnedByCurrentThread(target) }) {
                 val task = SimplePlatformTask { }
-                executor(task)
+                contextualExecutor(task)
                 return task
             }
-            val retired = onRetired?.let { callback -> Runnable { callback() } }
+            val retired = contextualRetired?.let { callback -> Runnable { callback() } }
             val scope = scheduler.entity(target, retired)
-            return scheduleOwned(scope, delay, period, executor)
+            return scheduleOwned(scope, delay, period, contextualExecutor)
         }
     }
     // 降级：平台无调度服务或实体不可包装时，退回普通调度（行为与旧 submit 一致）
-    return fallback(delay, period, executor)
+    return fallback(delay, period, contextualExecutor)
 }
 
 /**
@@ -169,20 +173,22 @@ internal fun submitLocationOwnedCore(
     executor: PlatformExecutor.PlatformTask.() -> Unit,
     fallback: OwnedFallbackSubmit,
 ): PlatformExecutor.PlatformTask {
+    // 捕获提交时的插件上下文，语义同实体变体
+    val contextualExecutor = executor.withContext()
     if (scheduler != null) {
         // 内联快速路径先于作用域创建判断：已在归属线程时无需为投递建作用域，
         // 直执语义与实体变体一致（异常传播给调用方）。
         if (delay <= 0 && period <= 0 && ownedByCurrentThread { scheduler.isOwnedByCurrentThread(location) }) {
             val task = SimplePlatformTask { }
-            executor(task)
+            contextualExecutor(task)
             return task
         }
         val scope = runCatching { scheduler.region(location) }.getOrNull()
         if (scope != null) {
-            return scheduleOwned(scope, delay, period, executor)
+            return scheduleOwned(scope, delay, period, contextualExecutor)
         }
     }
-    return fallback(delay, period, executor)
+    return fallback(delay, period, contextualExecutor)
 }
 
 /**
@@ -198,10 +204,12 @@ internal fun <T> supplyEntityOwnedCore(
     fallback: OwnedFallbackRun,
 ): CompletableFuture<T> {
     val future = CompletableFuture<T>()
+    // 捕获提交时的插件上下文：动作在归属线程执行时经绑定恢复
+    val contextualAction = action.withContext()
     val target = scheduler?.let { runCatching { it.targetOf(entity) }.getOrNull() }
     if (scheduler != null && target != null) {
         if (ownedByCurrentThread { scheduler.isOwnedByCurrentThread(target) }) {
-            future.completeWith(action)
+            future.completeWith(contextualAction)
             return future
         }
         // 实体退役：future 以异常完成而非悬挂，调用方得以感知。
@@ -209,11 +217,11 @@ internal fun <T> supplyEntityOwnedCore(
             future.completeExceptionally(IllegalStateException("实体在归属任务执行前已退役，无法完成归属执行"))
         }
         scheduler.entity(target, onRetired).schedule(0, 0, Runnable {
-            future.completeWith(action)
+            future.completeWith(contextualAction)
         })
     } else {
         fallback {
-            future.completeWith(action)
+            future.completeWith(contextualAction)
         }
     }
     return future
@@ -229,22 +237,24 @@ internal fun <T> supplyLocationOwnedCore(
     fallback: OwnedFallbackRun,
 ): CompletableFuture<T> {
     val future = CompletableFuture<T>()
+    // 捕获提交时的插件上下文，语义同实体变体
+    val contextualAction = action.withContext()
     if (scheduler != null) {
         // 内联快速路径先于作用域创建判断，语义同实体变体。
         if (ownedByCurrentThread { scheduler.isOwnedByCurrentThread(location) }) {
-            future.completeWith(action)
+            future.completeWith(contextualAction)
             return future
         }
         val scope = runCatching { scheduler.region(location) }.getOrNull()
         if (scope != null) {
             scope.schedule(0, 0, Runnable {
-                future.completeWith(action)
+                future.completeWith(contextualAction)
             })
             return future
         }
     }
     fallback {
-        future.completeWith(action)
+        future.completeWith(contextualAction)
     }
     return future
 }

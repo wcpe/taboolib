@@ -2,6 +2,8 @@ package taboolib.module.kether.action.game
 
 import taboolib.common.Inject
 import taboolib.common.platform.function.console
+import taboolib.common.platform.function.isGlobalThread
+import taboolib.common.platform.function.submit
 import taboolib.library.kether.ParsedAction
 import taboolib.module.kether.*
 import java.util.concurrent.CompletableFuture
@@ -36,9 +38,17 @@ class ActionCommand(val command: ParsedAction<*>, val type: Type) : ScriptAction
                     }
                     viewer.isOp = isOp
                 }
-                // 控制台
+                // 控制台：Folia 的 CraftServer 要求 ConsoleCommandSender 的命令派发位于全局 tick 线程；
+                // 区域线程直接派发会抛 IllegalStateException（且异常会被异步 future 吞掉），因此非全局线程时投递到全局调度
                 Type.CONSOLE -> {
-                    console().performCommand(command.replace("@sender", "console").replace("@p", viewer.name))
+                    val finalCommand = command.replace("@sender", "console").replace("@p", viewer.name)
+                    if (isGlobalThread) {
+                        console().performCommand(finalCommand)
+                    } else {
+                        submit(async = false) {
+                            console().performCommand(finalCommand)
+                        }
+                    }
                 }
             }
         }, frame.context().executor)

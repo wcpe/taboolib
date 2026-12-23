@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 快照版本（默认 6.4.0-SNAPSHOT）
+        description: 快照版本（留空则由最近的有效 vX.Y.Z 标签推导，无有效标签时使用 6.4.0-SNAPSHOT）
         required: false
-        default: 6.4.0-SNAPSHOT
+        default: ''
 
 concurrency:
   group: snapshot-${{ github.event.pull_request.number || github.ref }}
@@ -26,8 +26,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    env:
-      SNAPSHOT_VERSION: ${{ github.event.inputs.version || '6.4.0-SNAPSHOT' }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v5
@@ -35,6 +33,40 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: 从 Git 标签推导快照版本
+        id: snapshot_version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version || '' }}
+          FALLBACK_SNAPSHOT_VERSION: 6.4.0-SNAPSHOT
+        run: |
+          set -euo pipefail
+          version="$(printf '%s' "$INPUT_VERSION" | tr -d '[:space:]')"
+          if [ -z "$version" ]; then
+            tag_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9]+|[0-9]*[A-Za-z-][A-Za-z0-9-]*)(\.([0-9]+|[0-9]*[A-Za-z-][A-Za-z0-9-]*))*)?$'
+            base=""
+            while IFS= read -r tag; do
+              if [ -n "$tag" ] && [[ "$tag" =~ $tag_pattern ]]; then
+                base="${tag#v}"
+                echo "根据 Git 标签 ${tag} 推导基准版本：${base}"
+                break
+              fi
+            done < <(git tag --merged HEAD --list 'v*' --sort=-version:refname)
+            if [ -n "$base" ]; then
+              case "$base" in
+                *-SNAPSHOT) version="$base" ;;
+                *) version="${base}-SNAPSHOT" ;;
+              esac
+            else
+              version="$FALLBACK_SNAPSHOT_VERSION"
+              echo "没有可作为快照基准的有效版本标签，使用默认快照版本：${version}"
+            fi
+          fi
+          case "$version" in
+            *-SNAPSHOT) ;;
+            *) echo "::error::快照版本必须以 -SNAPSHOT 结尾：$version"; exit 1 ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: 配置 JDK 21
         uses: actions/setup-java@v5
@@ -48,19 +80,18 @@ jobs:
 
       - name: 测试并发布快照
         env:
+          SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
           ORG_GRADLE_PROJECT_wcpeUsername: ${{ secrets.WCPE_USERNAME }}
           ORG_GRADLE_PROJECT_wcpePassword: ${{ secrets.WCPE_PASSWORD }}
         run: |
           set -euo pipefail
-          case "$SNAPSHOT_VERSION" in
-            *-SNAPSHOT) ;;
-            *) echo "::error::快照版本必须以 -SNAPSHOT 结尾：$SNAPSHOT_VERSION"; exit 1 ;;
-          esac
           ./gradlew test publish :provider:providerJar -Pversion="$SNAPSHOT_VERSION" \
             --no-daemon --console=plain --stacktrace
 
       - name: 校验提供者快照
         shell: python
+        env:
+          SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
         run: |
           import os
           import zipfile
@@ -84,8 +115,8 @@ jobs:
       - name: 上传提供者快照
         uses: actions/upload-artifact@v4
         with:
-          name: taboolib-provider-${{ env.SNAPSHOT_VERSION }}
-          path: provider/build/libs/TabooLibProvider-${{ env.SNAPSHOT_VERSION }}.jar
+          name: taboolib-provider-${{ steps.snapshot_version.outputs.version }}
+          path: provider/build/libs/TabooLibProvider-${{ steps.snapshot_version.outputs.version }}.jar
           if-no-files-found: error
 
       - name: 在 PR 写入快照说明
@@ -93,6 +124,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
         run: |
           set -euo pipefail
           cat > snapshot-comment.md <<EOF

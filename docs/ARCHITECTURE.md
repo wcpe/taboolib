@@ -41,7 +41,7 @@ module/              功能模块（按领域分组）
   basic/       basic-configuration、basic-submit-chain
   bukkit/      bukkit-ui、bukkit-util、bukkit-xseries、bukkit-hook、bukkit-fake-op、bukkit-navigation
   bukkit-nms/  bukkit-nms-src 源码集 + -stable/-legacy/-tag/-ai/-data-serializer 多版本产物
-  database/    database-orm、database-player、database-ioc、h2、redis(alkaid/lettuce)、postgresql…
+  database/    database-player、database-ioc、h2、redis(alkaid/lettuce)、postgresql…
   minecraft/   minecraft-chat、-command-helper、-effect、-i18n、-kether、-metrics、-multiblocks、-porticus
   incision/    performance（侵入式性能优化）
   script/      script-javascript、script-jexl

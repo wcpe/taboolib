@@ -32,7 +32,7 @@ import static taboolib.common.PrimitiveSettings.*;
 @SuppressWarnings({"DataFlowIssue"})
 public class PrimitiveLoader {
 
-    public static final String TABOOLIB_GROUP = "!io.izzel.taboolib".substring(1);
+    public static final String TABOOLIB_GROUP = "!top.wcpe.taboolib".substring(1);
 
     public static final String TABOOLIB_PACKAGE_NAME = "taboolib";
 
@@ -291,12 +291,17 @@ public class PrimitiveLoader {
         ctx.merged = merged;
     }
 
+    /** 自举下载、共享补全和本地缓存使用相同的 Maven 相对路径。 */
+    static String libraryPath(String group, String name, String version, String resolvedFileName) {
+        String fileName = resolvedFileName != null ? resolvedFileName : name + "-" + version + ".jar";
+        return group.replace('.', '/') + "/" + name + "/" + version + "/" + fileName;
+    }
+
     /**
      * 在本地库目录中定位指定构件的 jar。
      */
     static File locateLibraryJar(String group, String name, String version) {
-        String path = String.format("%s/%s/%s/%s-%s.jar", group.replace(".", "/"), name, version, name, version);
-        File jar = new File(getLibraryFile(), path);
+        File jar = new File(getLibraryFile(), libraryPath(group, name, version, null));
         return jar.isFile() ? jar : null;
     }
 
@@ -431,9 +436,8 @@ public class PrimitiveLoader {
                 if (resolvedFileName != null) break;
             }
         }
-        String localFileName = resolvedFileName != null ? resolvedFileName : String.format("%s-%s.jar", name, version);
-        File envFile = new File(getLibraryFile(), String.format("%s/%s/%s/%s", group.replace(".", "/"), name, version, localFileName));
-        File shaFile = new File(getLibraryFile(), String.format("%s/%s/%s/%s.sha1", group.replace(".", "/"), name, version, localFileName));
+        File envFile = new File(getLibraryFile(), libraryPath(group, name, version, resolvedFileName));
+        File shaFile = new File(envFile.getPath() + ".sha1");
         if (!PrimitiveIO.validation(envFile, shaFile)) {
             for (String repo : repos) {
                 if (tryDownload(repo, group, name, version, resolvedFileName, envFile, shaFile)) {
@@ -520,9 +524,8 @@ public class PrimitiveLoader {
             }
         }
         // 本地保存文件名：SNAPSHOT 使用带时间戳的文件名，否则使用标准格式
-        String localFileName = resolvedFileName != null ? resolvedFileName : String.format("%s-%s.jar", name, version);
-        File envFile = new File(getLibraryFile(), String.format("%s/%s/%s/%s", group.replace(".", "/"), name, version, localFileName));
-        File shaFile = new File(getLibraryFile(), String.format("%s/%s/%s/%s.sha1", group.replace(".", "/"), name, version, localFileName));
+        File envFile = new File(getLibraryFile(), libraryPath(group, name, version, resolvedFileName));
+        File shaFile = new File(envFile.getPath() + ".sha1");
         // 检查文件有效性
         if (!PrimitiveIO.validation(envFile, shaFile) || (IS_FORCE_DOWNLOAD_IN_DEV_MODE && IS_DEV_MODE && group.equals(TABOOLIB_GROUP))) {
             PrimitiveIO.println(t("正在下载依赖 {0}:{1}:{2}", "Downloading library {0}:{1}:{2}"),
@@ -566,12 +569,7 @@ public class PrimitiveLoader {
      */
     static boolean tryDownload(String repo, String group, String name, String version, String resolvedFileName, File envFile, File shaFile) {
         // 获取远程下载地址
-        String url;
-        if (resolvedFileName != null) {
-            url = String.format("%s/%s/%s/%s/%s", repo, group.replace(".", "/"), name, version, resolvedFileName);
-        } else {
-            url = String.format("%s/%s/%s/%s/%s-%s.jar", repo, group.replace(".", "/"), name, version, name, version);
-        }
+        String url = repo + "/" + libraryPath(group, name, version, resolvedFileName);
         try {
             // 下载 jar
             PrimitiveIO.downloadFile(new URL(url), envFile);

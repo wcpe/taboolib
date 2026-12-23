@@ -1,4 +1,5 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 val reflexVersion: String by project
@@ -11,10 +12,45 @@ plugins {
     id("top.wcpe.mc-testkit") version "0.15.0" apply false
 }
 
-// 版本号直接来自 gradle.properties（Debian 式：上游版本 + wcpe 修订后缀，如 6.3.0-wcpe.1），
-// 不再拼接 git 短哈希；发版时手动递增 gradle.properties 的 version 并打同名 tag。
+// 只接受 vX.Y.Z 和点分预发布标签；纯数字段不允许前导零。
+val numberPart = "(?:0|[1-9][0-9]*)"
+val prereleasePart = "(?:$numberPart|[0-9]*[A-Za-z-][A-Za-z0-9-]*)"
+val releaseTag = Regex("""v$numberPart\.$numberPart\.$numberPart(?:-$prereleasePart(?:\.$prereleasePart)*)?""")
+
+fun git(vararg args: String): String? {
+    if (!rootDir.resolve(".git").exists()) return null
+    return try {
+        val output = providers.exec {
+            commandLine("git", *args)
+            isIgnoreExitValue = true
+        }
+        if (output.result.get().exitValue == 0) output.standardOutput.asText.get().trim().ifEmpty { null } else null
+    } catch (_: GradleException) {
+        null
+    }
+}
+
+fun versionTags(filter: String) = git("tag", "--list", "v*", filter, "HEAD").orEmpty().lines().filter { releaseTag.matches(it) }
+
+// 显式版本优先；非标签提交从最近的有效标签追加提交距离和短哈希。
+val headTags = versionTags("--points-at")
+val resolvedVersion = providers.gradleProperty("version").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?: headTags.firstOrNull()?.drop(1)
+    ?: versionTags("--merged").takeIf { it.isNotEmpty() }?.let { tags ->
+        git("describe", "--tags", "--long", "--abbrev=7", *tags.map { "--match=$it" }.toTypedArray())?.drop(1)
+    } ?: "0.0.0-dev"
+
 allprojects {
-    version = rootProject.providers.gradleProperty("version").get()
+    group = rootProject.group
+    version = resolvedVersion
+    tasks.withType<PublishToMavenRepository>().configureEach {
+        val tags = headTags
+        doFirst {
+            check(repository.url.scheme == "file" || "v${publication.version}" in tags) {
+                "远程发布要求当前提交带有与发布版本一致的有效标签：v${publication.version}"
+            }
+        }
+    }
 }
 
 subprojects {
@@ -118,7 +154,7 @@ gradle.buildFinished {
 }
 
 subprojects
-    .filter { it.name != "module" && it.name != "platform" && it.name != "expansion" && it.name != "e2e-harness" && !it.name.startsWith("impl") }
+    .filter { it.name != "module" && it.name != "platform" && it.name != "expansion" && it.name != "e2e-harness" && it.name != "provider" && !it.name.startsWith("impl") }
     .forEach { proj ->
         proj.publishing { applyToSub(proj) }
     }
@@ -150,8 +186,7 @@ fun PublishingExtension.applyToSub(subProject: Project) {
         create<MavenPublication>("maven") {
             // 构件名
             artifactId = if (subProject.ext.has("publishId")) subProject.ext.get("publishId").toString() else subProject.name
-            // 组
-            groupId = "io.izzel.taboolib"
+            groupId = subProject.group.toString()
             // 版本号
             // 注意：不能用 "-dev" 后缀——TabooLib 运行时 IS_DEV_MODE 会因版本以 -dev 结尾
             // 而强制联网下载 taboolib 模块（无视本地 libraries 缓存），导致 local-dev 版本

@@ -12,6 +12,7 @@ pluginManagement {
 }
 
 include("common", "common-env", "common-util", "common-legacy-api", "common-reflex", "common-platform-api")
+include("provider")
 include(
     // 基础工具
     "module:basic:basic-configuration",

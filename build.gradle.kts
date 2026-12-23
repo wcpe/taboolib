@@ -46,8 +46,9 @@ allprojects {
     tasks.withType<PublishToMavenRepository>().configureEach {
         val tags = headTags
         doFirst {
-            check(repository.url.scheme == "file" || "v${publication.version}" in tags) {
-                "远程发布要求当前提交带有与发布版本一致的有效标签：v${publication.version}"
+            val versionText = publication.version
+            check(repository.url.scheme == "file" || versionText.endsWith("-SNAPSHOT") || "v$versionText" in tags) {
+                "远程发布要求当前提交带有与发布版本一致的有效标签：v$versionText（快照版本除外）"
             }
         }
     }
@@ -161,7 +162,9 @@ subprojects
 
 fun PublishingExtension.applyToSub(subProject: Project) {
     repositories {
-        maven("https://maven.wcpe.top/repository/maven-tabooproject-release/") {
+        val releaseRepository = "https://maven.wcpe.top/repository/maven-tabooproject-release/"
+        val snapshotRepository = "https://maven.wcpe.top/repository/maven-snapshots/"
+        maven(if (subProject.version.toString().endsWith("-SNAPSHOT")) snapshotRepository else releaseRepository) {
             credentials {
                 username = project.findProperty("wcpeUsername").toString()
                 password = project.findProperty("wcpePassword").toString()

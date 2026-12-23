@@ -23,14 +23,14 @@ class PrimitiveLoaderFallbackTest {
     @TempDir
     lateinit var tempDir: File
 
-    private val group = "io.izzel.taboolib"
+    private val group = PrimitiveLoader.TABOOLIB_GROUP
     private val name = "common-env"
-    private val version = "6.3.0-wcpe.4"
+    private val version = "6.4.0"
     private val jarName = "$name-$version.jar"
 
     /** 在指定仓库目录下布置一个构件（jar + 匹配的 sha1） */
     private fun publish(repoDir: File, content: String) {
-        val dir = File(repoDir, "${group.replace(".", "/")}/$name/$version")
+        val dir = File(repoDir, "top/wcpe/taboolib/$name/$version")
         dir.mkdirs()
         val jar = File(dir, jarName)
         jar.writeText(content)
@@ -48,8 +48,19 @@ class PrimitiveLoaderFallbackTest {
 
     private fun targetFiles(): Pair<File, File> {
         val libs = File(tempDir, "libraries")
-        val base = File(libs, "${group.replace(".", "/")}/$name/$version")
-        return File(base, jarName) to File(base, "$jarName.sha1")
+        val jar = File(libs, PrimitiveLoader.libraryPath(group, name, version, null))
+        return jar to File(jar.path + ".sha1")
+    }
+
+    @Test
+    fun `自举和共享补全使用新分组且保留快照解析文件名`() {
+        assertEquals("top.wcpe.taboolib", group)
+        assertEquals("top/wcpe/taboolib/common-env/6.4.0/common-env-6.4.0.jar", PrimitiveLoader.libraryPath(group, name, version, null))
+        val snapshot = "basic-configuration-6.4.0-20260101.120000-1.jar"
+        assertEquals(
+            "top/wcpe/taboolib/basic-configuration/6.4.0-SNAPSHOT/$snapshot",
+            PrimitiveLoader.libraryPath(group, "basic-configuration", "6.4.0-SNAPSHOT", snapshot)
+        )
     }
 
     @Test

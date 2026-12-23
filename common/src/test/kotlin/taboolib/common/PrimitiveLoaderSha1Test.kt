@@ -21,9 +21,9 @@ class PrimitiveLoaderSha1Test {
     @TempDir
     lateinit var tempDir: File
 
-    private val group = "io.izzel.taboolib"
+    private val group = PrimitiveLoader.TABOOLIB_GROUP
     private val name = "common-env"
-    private val version = "6.3.0-wcpe.4"
+    private val version = "6.4.0"
     private val jarName = "$name-$version.jar"
 
     /** 布置一个只有 jar、没有 sha1 的仓库（模拟 maven-publish 的本地仓库） */

@@ -3,7 +3,7 @@
 > 本文是 TabooLib 的架构总览。面向「要改这个框架」或「要排查运行时问题」的开发者与 AI 智能体。
 > 文中所有机制均以源码为依据，关键类/文件路径均标注，便于核对。
 >
-> 版本基线：`6.3.0-wcpe.14`（分支 `main`）
+> 目标版：框架 `6.4.0`、Gradle 插件 `3.0.0`（均尚未发布）。历史基线为 `6.3.0-wcpe.14`，实测记录保留当时版本。
 
 ---
 
@@ -41,7 +41,7 @@ module/              功能模块（按领域分组）
   basic/       basic-configuration、basic-submit-chain
   bukkit/      bukkit-ui、bukkit-util、bukkit-xseries、bukkit-hook、bukkit-fake-op、bukkit-navigation
   bukkit-nms/  bukkit-nms-src 源码集 + -stable/-legacy/-tag/-ai/-data-serializer 多版本产物
-  database/    database-orm、database-player、database-ioc、h2、redis(alkaid/lettuce)、postgresql…
+  database/    database-player、database-ioc、h2、redis(alkaid/lettuce)、postgresql…
   minecraft/   minecraft-chat、-command-helper、-effect、-i18n、-kether、-metrics、-multiblocks、-porticus
   incision/    performance（侵入式性能优化）
   script/      script-javascript、script-jexl
@@ -52,7 +52,8 @@ userspace/           消费者工程（不进发布产物）
 
 **发布约定**
 
-- Maven 坐标：`io.izzel.taboolib:{artifactId}:{version}`
+- 框架模块：`top.wcpe.taboolib:{artifactId}:{version}`。构建期解析、运行期引导及共享模块补全均使用此分组，不回退旧组 `io.izzel.taboolib`。运行时包名仍为 `taboolib.*`，Reflex 坐标不变。
+- Gradle 插件 ID：`top.wcpe.taboolib`，实现构件 `top.wcpe.taboolib:taboolib-gradle-plugin:3.0.0`。插件版本与框架版本独立，必须显式设置 `version.taboolib`。
 - 不参与发布：父工程（`module`、`platform`、`expansion`）与 `*-impl` 模块
 - `platform/platform-*` 是给插件依赖的**发布件**，`platform/*-impl` 是运行时装配的实现
 
@@ -100,6 +101,23 @@ main-method=init
 ```
 
 `PrimitiveLoader.loadFile()` 会读取该文件并反射调用 `main`/`main-method`。**新增模块时，必须提供这个文件，否则代码永远不会被初始化。**
+
+### 3.2.1 自打包模式（bundleModules）
+
+Gradle 插件侧给 `taboolib { env { bundleModules = true } }` 时（见 `io.izzel.taboolib.gradle.Env`）：
+`env.modules` 里声明的模块会**全部内联进插件 jar**（和 `taboo` 配置里的依赖一起走构建期重定位），
+默认重定位，无需提供者。运行期不再下载已内嵌的模块 jar，但 Kotlin、ASM 等外部依赖仍可能按需下载，不能据此保证离线运行。
+
+- 构建期在插件 jar 内写入 `META-INF/taboolib/bundled.properties`，每行 `mainClass=mainMethod`，
+  由各模块 jar 里的 `extra.properties` 汇总而来（顺序：common-env → common-util → common-platform-api → 其余）。
+  同时在 `env.properties` 中清空 `module=`，用 `bundled-modules=` 登记已内嵌模块，供共享补全跳过。
+- 运行期 `PrimitiveLoader.loadBundledModules()` 检测到该清单后跳过 `loadAll()` 的模块下载流程，
+  直接反射调用清单里的初始化入口（语义同 `loadFile()`），最后仍校验 Kotlin 环境。
+- 注意：此时**所有 TabooLib 类都由插件类加载器加载**。`IsolatedClassLoader.init()` 检测到
+  `bundled.properties` 后会使用空 URL（退化成只走父级的代理）——否则它 child-first 会从插件 jar
+  再定义一个副本，与插件加载器的类冲突（`LinkageError: bad field type alias`）。
+- 与常规模式相比，reflex 会随 `common-reflex` 模块内嵌成**每插件一份**（不再走叶子库共享空间），
+  堆占用约 +8MB（Adyeshach+Chemdah 实测）。
 
 ### 3.3 生命周期
 
@@ -307,19 +325,21 @@ enable-isolated-classloader=false
 
    **仍会踩到的组合**：非隔离模式 + 环境里没有 Kotlin + **显式开启**运行期下载（`skip-kotlin-download=false`）+ **不做**构建期重定位。典型就是手工拼装 jar（详见 §6.5 的反例）。
 
-   **正规写法**（官方 Gradle 插件，摘自真实项目 ServerProbe）：
+   **目标版写法**（由 ServerProbe 的旧版示例改写，假设工程已另行内嵌 Kotlin 和协程）：
 
    ```kotlin
-   plugins { id("io.izzel.taboolib") }
+   import io.izzel.taboolib.gradle.*
+
+   plugins { id("top.wcpe.taboolib") version "3.0.0" }
 
    taboolib {
-       version { taboolib = "6.3.0-wcpe.14"; skipKotlin = true }  // Kotlin 随发行 jar 内嵌，运行期不下载
-       env { install(Basic, BukkitNMS, MinecraftKether, …) }      // 运行期模块声明
-       relocate("org.objectweb.asm", "your.pkg.shadow.asm")       // 按需影子化
+       version { taboolib = "6.4.0"; skipKotlin = true }  // 只跳过下载，不负责内嵌 Kotlin
+       env { install(Basic, Bukkit) }
+       relocate("org.objectweb.asm", "your.pkg.shadow.asm")  // 按需重定位
    }
    ```
 
-   该插件会自动生成 `plugin.yml`、`META-INF/taboolib/version.properties`（带 `Powered by TabooLib` 头）、`env.properties`，并由 `taboolibMainTask` 完成打包与重定位。
+   构建插件在 `jar` 任务中生成 `plugin.yml`、`META-INF/taboolib/version.properties` 和 `env.properties` 并完成重定位，`taboolibMainTask` 保留为兼容入口。
 2. **「会不会加载两份」的正确回答**：会存在多份，但**不会冲突**——因为各自命名空间不同、加载器不同。真正的风险是：
    - 禁用重定位（`skip-kotlin-relocate=true`）且环境无 Kotlin → 裸 `kotlin.*` 才可能撞；
    - **版本方向**：用低版本 Kotlin 编译的代码跑在高版本 stdlib 上通常安全（Kotlin 向后兼容），反之可能 `NoSuchMethodError`。
@@ -355,7 +375,7 @@ jar cf Probe.jar -C staging .
 | 与框架版本匹配的模块清单（`env.install(...)`） | 模块缺失或版本错配 |
 | 官方插件生成的 `plugin.yml` / `version.properties` / `env.properties` | 配置项遗漏，行为与预期不符 |
 
-**结论**：插件请用官方 Gradle 插件 `io.izzel.taboolib` 构建；手工拼装只适合做一次性排查实验，且必须清楚自己在踩哪些雷区。
+**结论**：上面的旧版实测使用 `io.izzel.taboolib` 分组。目标版请用 Gradle 插件 `top.wcpe.taboolib` 构建；手工拼装只适合一次性排查。
 
 ---
 
@@ -412,19 +432,219 @@ Paper 的插件类加载器有「组」的概念（`io.papermc.paper.plugin.entr
 
 ---
 
+## 6.7 共享框架模式与每插件上下文（TabooLibContext）
+
+### 什么是共享框架模式
+
+常规模式下 TabooLib Gradle 插件在构建期把 `taboolib.*` 重写成 `<插件包名>.taboolib`，
+每个插件的框架类天然隔离。而 `sharedTabooLib = true` 的部署里，多个插件以**原始包名**
+共享同一份 `taboolib.*` 类（由最先加载的插件/提供者插件承载，`skip-taboolib-relocate=true`），
+目的是减少重复的框架类定义和元空间开销。框架类共享不等于整个扫描状态共享，
+评估内存收益时要分别测量回收后的堆、元空间和进程驻留内存。
+
+代价：框架原本的静态状态（生命周期、唤醒类、扫描结果、服务表、Plugin 实例）进程唯一一份，
+且入口类的 `<clinit>` 只执行一次——后续插件不经历 CONST、扫到的是别人的类图、
+`Plugin.setInstance` 互相覆盖。
+
+### 解法：TabooLibContext
+
+`taboolib.common.TabooLibContext` 把每插件状态收进按插件认领的上下文：
+
+| 状态 | 位置 |
+|---|---|
+| 生命周期阶段/任务表 | `currentLifeCycle` / `lifeCycleTask` |
+| 唤醒类 | `awakenedClasses`（`TabooLib.getAwakenedClasses()` 路由） |
+| 平台服务表 | `serviceMap`（`PlatformFactory.serviceMap` 门面路由） |
+| Plugin 实例 | `plugin`（`Plugin.getInstance/setInstance` 路由） |
+| 扫描状态 | `extensions["taboolib.scan"]`（`ProjectScanState`） |
+| 临时数据目录、文件缓存及自动保存注册状态 | `extensions["taboolib.module.configuration.LocalData.state"]`（`LocalDataState`） |
+| 访问者状态 | `extensions["taboolib.visitor"]`（`VisitorState`） |
+| 停止标记 / 类查找器 | `stopped` / `classFinder` |
+
+`TabooLibContext.current()` 的解析顺序：
+
+1. **线程绑定**（`bind/unbind`）：平台入口（构造函数、onLoad/onEnable/onDisable/invokeActive）
+   与框架投递的每个任务（调度器、执行器、事件/命令回调）在提交点捕获、执行点恢复；
+2. **调用栈推断**：无绑定的线程（插件自己的异步线程、netty 线程）找栈上第一个
+   「属于某插件类加载器且不是框架类」的业务类，按类缓存归属结果（限深 16 帧）；
+3. **first 兜底**：与旧全局行为一致。
+
+模板机制：登记进**首个上下文**的生命周期任务同时写入进程级模板，后续插件 `claim` 时复制快照
+——模块机制（扫描、注入、释放）只初始化一次，但每个插件都要按自己的类图跑一遍。
+
+### 关键规则（改代码前必读）
+
+- **CONST 点火在构造函数，不在 `<clinit>`**：共享模式下 clinit 只跑进程级引导
+  （`IsolatedClassLoader.init`）；每插件的 CONST→INIT 在构造函数内绑定上下文后点火。
+  单插件场景顺序不变（原 clinit CONST 同样紧贴构造函数）。
+- **扫描范围 = 本插件 jar + 框架 jar 中的框架类**（`ProjectScanState`）：
+  消费者插件 jar 里没有模块/平台实现类，不并入框架类的话服务注册全缺失；
+  但框架 jar 混有提供者的业务类，必须按框架包名过滤，否则会误唤醒提供者的业务。
+  过滤时只看类名：全命中时复用本次扫描的原映射，混合包使用按键过滤的只读视图。
+  不要在这里用 `filterKeys`，它会读取每个命中项的值，导致每个消费者都长期持有一整份框架反射结构。
+- **临时数据归属**：`createTempData` 和兼容入口 `createLocal` 只在同一上下文内按相对路径复用配置。
+  每个上下文仅注册一个自动保存任务，以首次成功注册的周期为准；注册失败可以重试。
+  定时保存使用提交时的上下文，`LocalData.saveAll()` 仅保存当前上下文的文件。未使用临时数据的插件关闭时不创建状态。
+- **类解析用 `context.pluginClassLoader`**，不是 `ClassAppender.getClassLoader()`：
+  共享模式下后者是提供者的加载器，解析不到消费者自己的业务类。
+- **并行流内禁止解析上下文**：ForkJoinPool worker 没有线程绑定，
+  进入 `parallelStream` 前必须把所需状态捕获进局部变量。
+- **reflex 版本键命名空间的重定位规则不受 `skip-taboolib-relocate` 影响**：
+  发布的模块构件在构建期已把 reflex 引用改写成 `taboolib.library.reflex`，
+  共享空间把它装进版本键命名空间（`taboolib.library.reflex.v…`），
+  模块引用必须继续改指版本键——即便框架包本身不重定位。
+- **extraLoaded*（模块扫描产物）保持全局共享**：模块 jar 是同一批文件、同一个 Class，
+  按插件各存一份反而会让后续插件扫不到模块里的服务类。
+- **服务/API 的 lazy 与缓存禁止进程级记忆化**：`executorService`/`commandService` 等
+  一律每次经 `PlatformFactory.getService` 解析（底层是 ConcurrentHashMap 查找）。
+
+### 部署拓扑学（类解析顺序决定一切）
+
+Paper 的插件类解析顺序为：父级（服务端）→ **自身 jar** → libraryLoader → 跨插件组查找；
+资源解析则**严格按插件隔离**（只查自己 jar）。这两个不对称的事实决定：
+
+- **内嵌字节的插件必然自我托管**：同名类永远优先用自己 jar 的副本，跨插件共享不会发生。
+  「先尝试共享、失败再回退内嵌」的运行时路径在技术上不存在。
+- **瘦消费者（不含框架字节）必须有提供者先加载**，否则 main 类链接直接
+  `NoClassDefFoundError`——因此瘦产物的 `plugin.yml` 必须声明 `depend: [提供者]`，
+  gradle 插件在 `sharedTabooLib = true` 时自动注入（提供者名可用
+  `sharedTabooLibProviderName` 覆盖，默认 `TabooLib`）。
+- **`PrimitiveSettings` 全局只读首个加载者 jar 的配置**：框架类被共享后，其静态初始化
+  只执行一次，读到的 `env.properties` / `version.properties` 永远是提供者的。
+  消费者的版本声明靠 `SharedFrameworkCheck` 经自己的类加载器单独读取校验。
+
+`env` 中的 `sharedTabooLib` 与 `bundleModules` 互斥；**`sharedTabooLib` 默认开启**。仅声明 `bundleModules = true` 且未显式设置 `sharedTabooLib` 时自动按独立包处理；显式关闭共享（`sharedTabooLib = false`）且未选择自打包时沿用传统按需下载模式。`sharedTabooLibFallback` 必须搭配有效共享模式，不能单独开启（关闭共享后单独开启会报错）。
+
+| 形态 | 配置 | Bukkit 对提供者的依赖 | 语义 |
+|---|---|---|---|
+| 瘦消费者（默认） | 不设置，或 `env { sharedTabooLib = true }` | `depend: [TabooLib]` | 不含框架字节，保留原包名和模块声明；默认严格校验版本 |
+| 独立包 | `env { bundleModules = true }`（未显式开启共享） | 无 | 内嵌所选模块，默认重定位 |
+| 提供者 | 在独立包的 `version` 块中加 `skipTabooLibRelocate = true` | 无 | 保留原包名 `taboolib.*` 供瘦消费者共享 |
+| 回退变体 | `env { sharedTabooLibFallback = true }`（保持共享开启） | `softdepend: [TabooLib]` | 保留引导代码并自托管，即使存在提供者也优先使用自身副本；并非全量内嵌，仍可能下载模块 |
+| 传统按需下载 | `env { sharedTabooLib = false }` | 无 | 关闭共享，沿用运行期按需下载模块的旧模式 |
+
+框架 GitHub Release 会附带同版本的 `TabooLibProvider-<version>.jar`（插件名 `TabooLib`，保持 `taboolib.*` 原包名并内嵌上述模块）；共享服务端由管理员手动安装/更新到 `plugins/` 后重启，不提供运行期自动下载提供者。
+
+### 版本兼容校验（SharedFrameworkCheck）
+
+瘦消费者在构造期比较「框架类的定义加载器」与「自己 main 类的加载器」：不同即说明运行在
+别人的框架上，必须校验自己 jar 内 `version.properties` 声明的 `taboolib` / `kotlin` /
+`kotlin-coroutines` 三个键与运行中框架的值完全一致——Kotlin 重定位命名空间按版本号区分
+（`kotlin{版本}.*`），任何失配都会在运行期以 NoClassDefFoundError 爆发。
+
+**配置读取必须直读插件 jar 条目**（`JarFile`），不得经插件类加载器资源解析：
+Paper 的资源解析严格按插件隔离，但 BungeeCord/Velocity 的插件类加载器是跨插件聚合的
+（共享框架成立的同一前提），`getResource` 会返回提供者 jar 里的同名资源，
+校验与模块补全被静默旁路。直读 jar 在所有平台上无条件正确。
+
+级别由 `shared-compat` 控制（env.properties / 服务端根目录 env.properties / `-Dtaboolib.shared-compat`）：
+
+- `strict`（默认）：失配即拒绝加载本插件，打印双语错误明细与修复指引；
+- `warn`：打印醒目警告后继续（风险自担）；
+- `off`：不校验。
+
+### 模块补全（ensurePluginModules）
+
+消费者构造时读取自身 jar 内 `env.properties` 的 `module=`，避免 `PrimitiveSettings` 只读取提供者配置而遗漏消费者的声明。先跳过核心模块和提供者已登记在 `bundled-modules=` 中的模块，再按进程级注册表（`taboolib.shared-space.module-jar.<名>@<版本>`）查重。
+
+未命中时，从本地缓存或远程仓库取得模块 jar，选取代表类（优先 `extra.properties` 的 `main` 类）交给消费者类加载器试解析。仅在无法解析时加载模块，避免重复定义导致类型分裂或注入错乱。
+
+补全加载期间的调用栈归属推断被抑制（`TabooLibContext.suppressInference`）。抑制窗口内
+`registerLifeCycleTask` **绝不走「已越过即立即执行」捷径**——捷径的回落上下文是首个
+（提供者）上下文，其生命周期必然已越过早期阶段，任务会只在提供者上跑一次、模板登记与
+retro 传播被整个绕过。正确路径：一律登记模板 + retro 传播（已存在上下文阶段未过入队、
+已过缓冲待执行），首个上下文单独处理（未过入队、已过缓冲）。
+
+retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需求按上下文缓冲，
+窗口结束（`suppressInference(false)`）时按（生命周期阶段, priority）排序后统一在各自
+上下文内执行——与正常生命周期推进的排序契约一致，乱序注册的任务不会倒挂；
+执行失败记 ERROR 日志但不中断补全（历史语义为静默 debug，会吞掉模块扫描失败的全部线索）。
+
+配套机制：**注入扫描代数失效**（`scanGeneration`）。运行期类路径在部分插件的首轮注入
+扫描之后才并入新模块时，各插件的注入扫描缓存按代数比对自动重建，
+迟到模块里的 `@Inject`/`@Awake` 类不会被永久漏掉。代数在扫描**开始**时刻捕获
+（不是结束时）：扫描中途并入的类必然留下代数差触发重建；递增发生在
+`extraLoadedClasses` 更新之后，时序上无漏失效窗口。
+
+另一配套机制：**注入名单进程级并集**。第一阶段预过滤用的「框架类 + 类级 @Inject」名单
+必须取进程级并集而非各插件 ScanState 快照——模块补全期并入 jar 的名单只写进当时归因的
+首个上下文，已存在插件的快照不会 retro 更新，用快照会把迟到模块里带类级 @Inject 的类
+永久错丢（实测 ProbeB 场景：扫描重建后 @Awake 仍不触发）。
+
+### 共享模式的固有限制
+
+- 所有共享插件必须用**完全一致的 TabooLib/Kotlin 版本**构建（strict 校验强制保证）；
+- 模块级 `@Awake` 副作用（监听器注册、全局单例）在每个插件的生命周期里各执行一遍，
+  模块自身需保证幂等；
+- `Reflex.clearCaches()` 是进程级清理，一个插件到 ACTIVE/DISABLE 会影响其他插件的重建
+  （正确性无损，仅性能）；
+- 上下文注册表无注销路径，插件 unload/reload 场景会驻留（与旧版同类泄漏一致）；
+- 模块 init 中直接写上下文实例状态的副作用（如 bukkit-nms 的 `MeteorReflection.init`
+  设置 classFinder）在补全场景下只落在首个上下文，触发补全的消费者自己拿到的
+  仍是默认值——这类模块级状态若需要逐插件生效，必须改为经生命周期任务模板登记；
+- 隔离模式（enable-isolated-classloader）与共享框架不是受支持的组合。
+
+验收实况（Paper 1.20.1）：
+
+- **共享拓扑**（胖提供者 + 两个瘦消费者）：各插件 `Plugin.getInstance()` 各归各、
+  生命周期完整、`@Awake` 按插件唤醒、注入缓存键隔离、全程零错误；
+- **版本失配**：strict 下消费者被拒载且错误明细准确（其他插件不受影响），warn 下警告放行；
+- **模块补全**：消费者独有的模块被加载一次（init 单次执行）、生命周期任务经 retro
+  传播在全部三个插件上下文各执行一遍、模块内 `@Awake` 经扫描代数重建后逐插件命中；
+  CONST 阶段任务的 retro 立即执行实测触发（补全期已越过 CONST 的插件各执行一遍），
+  乱序注册（prio 5 先于 prio 1）的任务按排序正确执行（prio-1 在前）；
+- **回退拓扑**（无提供者，两个胖回退插件并存）：各自自我托管、互不干扰、双双正常；
+- **部署级**（真实 gradle 插件产物：bundled 提供者 + 瘦消费者 + 回退消费者混合）：
+  全部启用成功，重叠模块经探针跳过（零重复加载），零错误；
+- **生产级**（CoreLib 1.4.1 rebase 主分支后构建产物 + TabooLibProvider 双插件真实拓扑）：
+  CoreLib 完整启动（「CoreLib 已启动」）、config.yml 正确释放到插件数据目录、
+  Redis 配置节点正常解析、零错误。该次验收钓出并修复两个共享模式实质缺陷：
+  ① `releaseResourceFile` 原用框架类自身加载器解析资源（共享模式下=提供者），
+  消费者 jar 内资源永远读不到——改按当前上下文插件类加载器解析；
+  ② `ConfigLoader.files` 原按文件名进程级共享，多消费者同名 config.yml 会跨插件
+  串配置——改按上下文名隔离缓存键；
+- **临时数据隔离**：两个插件分别用 `createTempData` 写入同名文件。独立和共享两种部署下，
+  延迟回调都只读到自己的标识，关服前已由定时任务持久化。插件关闭时只修改内存，
+  框架进入 DISABLE 后，各自目录中的文件都包含本插件新增的关闭标识；
+- **批量对照**：5、20、50、100 个合成业务插件分别用独立重定位包与共享瘦包运行，
+  共享组另有一个提供者。24 批（含 8 批预热）共 1,050 次业务插件启动，
+  6,300 条生命周期、唤醒及延迟任务记录的实例、配置与框架归属均正确。
+  在 Paper 1.20.1、JDK 21、G1、无玩家、相同世界和已预热缓存下，100 个插件正反顺序各测一次，
+  共享组从进程启动到服务端就绪平均 10.68 秒，独立组 24.55 秒；完整 GC 后整服堆均值分别为
+  303.3 和 363.8 MiB。另采集存活对象直方图，修复前共享组有 110,600 个 `ReflexClass`，
+  按需过滤后与独立组相同，均为 100 个。以上仅反映该启动场景，不代表线上长期负载。
+
+### 运维手册（共享部署）
+
+1. **部署一个提供者插件**（默认名 `TabooLib`），框架、Kotlin 和协程版本与所有消费者一致；
+2. 共享消费者使用 `sharedTabooLib = true` 构建。无提供者且要内嵌所选模块时，改用 `bundleModules = true` 独立包；
+3. 版本升级必须**提供者与全部消费者同批重建**——混版本部署会被 strict 校验拦截，
+   这正是设计意图（静默混版本必然在运行期爆炸）。特别注意：**框架模块的修复
+   （如 ConfigLoader）必须重建提供者才生效**——探针命中时运行的是提供者内嵌的
+   模块字节，消费者侧下载的同名模块永远不会被加载；
+4. 临时放行失配可用 `-Dtaboolib.shared-compat=warn` 观察影响面，但不得作为常态；
+5. 重定位缓存在 `cache/taboolib/`：源构件同名覆盖更新会按内容指纹自动重建，
+   不需要手动清理；怀疑污染时整目录删除即可（纯缓存）。
+
+---
+
 ## 7. 构建与发布
 
 ```bash
 ./gradlew build                      # 全量构建
 ./gradlew :common-util:build         # 单模块
 ./gradlew :platform:platform-bukkit-impl:build
-./gradlew publishToMavenLocal        # 发布到本地 Maven
-./gradlew build -Pdev                # 开发版本
+./gradlew publishToMavenLocal -Pversion=6.4.0-local  # 仅发布到本地 Maven
 ```
 
+两仓独立定版。构建优先用 `-Pversion`，否则取当前提交的 `vX.Y.Z` 标签（允许预发布后缀，去掉 `v`）；没有精确标签时，按最近有效标签、提交距离和短哈希推导开发版，无有效标签则使用开发版默认值。框架各模块使用同一版本。
+
+正式发布仅在推送有效版本标签时触发。工作流先测试并校验坐标，再发布 Maven 构件、创建对应的 GitHub Release。PR 更新会自动发布快照：版本优先取手动输入，否则由最近的有效 `vX.Y.Z` 标签追加 `-SNAPSHOT`；仓库暂无有效标签时使用默认目标快照版本（框架 `6.4.0-SNAPSHOT`、Gradle 插件 `3.0.0-SNAPSHOT`），快照只发布到 `maven-snapshots` 并上传产物，不改 Release。框架、构建插件均不自动发布共享提供者。
+
 - JDK：构建用 JDK 21，产物 `jvmTarget = 1.8`
-- Kotlin `1.8.22`，`-Xjvm-default=all`
-- Shadow `7.1.2`；`org.tabooproject → taboolib.library` 重定位在 shadowJar 任务中完成
+- 构建工具：Gradle `9.9.3`
+- Kotlin 语言/运行时 `1.8.22`，构建插件 `1.9.24`（`languageVersion/apiVersion = 1.8` 保持元数据兼容），`-Xjvm-default=all`
+- Shadow `9.6.1`（`com.gradleup.shadow`；提供者构建脚本显式声明 ASM `9.9`）；`org.tabooproject → taboolib.library` 重定位在 shadowJar 任务中完成
 - 仓库：`repo.tabooproject.org`、`maven.wcpe.top`、aliyun 镜像、mavenCentral
 
 **注意**：`maven.wcpe.top` / `repo.wcpe.top` 偶有不可达，会表现为构建卡在解析自定义 fork（如 `reflex:1.2.5-wcpe.1`）。遇到「编译卡死」先查仓库连通性，不要误判为编译慢。

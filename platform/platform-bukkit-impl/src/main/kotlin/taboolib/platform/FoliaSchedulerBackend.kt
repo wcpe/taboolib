@@ -31,10 +31,12 @@ internal class FoliaSchedulerBackend : PlatformScheduler {
     private val globalScope = Scope { delay, period, task ->
         val plugin = BukkitPlugin.getInstance()
         val scheduler = globalScheduler
+        // 捕获提交方插件上下文，执行线程上恢复（共享框架模式下防止串上下文）
+        val contextualTask = task.withPluginContext()
         val handle = when {
-            period > 0 -> scheduler.runAtFixedRate(plugin, { task.run() }, delay.coerceAtLeast(1), period)
-            delay > 0 -> scheduler.runDelayed(plugin, { task.run() }, delay)
-            else -> scheduler.run(plugin) { task.run() }
+            period > 0 -> scheduler.runAtFixedRate(plugin, { contextualTask.run() }, delay.coerceAtLeast(1), period)
+            delay > 0 -> scheduler.runDelayed(plugin, { contextualTask.run() }, delay)
+            else -> scheduler.run(plugin) { contextualTask.run() }
         }
         Task { handle.cancel() }
     }
@@ -42,11 +44,12 @@ internal class FoliaSchedulerBackend : PlatformScheduler {
     private val asyncScope = Scope { delay, period, task ->
         val plugin = BukkitPlugin.getInstance()
         val scheduler = asyncScheduler
+        val contextualTask = task.withPluginContext()
         val handle = when {
             // Folia 的异步调度要求初始延时大于零，delay 为 0 时按最早的一毫秒处理
-            period > 0 -> scheduler.runAtFixedRate(plugin, { task.run() }, millis(delay.coerceAtLeast(1)), millis(period), MILLISECONDS)
-            delay > 0 -> scheduler.runDelayed(plugin, { task.run() }, millis(delay), MILLISECONDS)
-            else -> scheduler.runNow(plugin) { task.run() }
+            period > 0 -> scheduler.runAtFixedRate(plugin, { contextualTask.run() }, millis(delay.coerceAtLeast(1)), millis(period), MILLISECONDS)
+            delay > 0 -> scheduler.runDelayed(plugin, { contextualTask.run() }, millis(delay), MILLISECONDS)
+            else -> scheduler.runNow(plugin) { contextualTask.run() }
         }
         Task { handle.cancel() }
     }
@@ -62,10 +65,11 @@ internal class FoliaSchedulerBackend : PlatformScheduler {
         return Scope { delay, period, task ->
             val plugin = BukkitPlugin.getInstance()
             val scheduler = regionScheduler
+            val contextualTask = task.withPluginContext()
             val handle = when {
-                period > 0 -> scheduler.runAtFixedRate(plugin, target, { task.run() }, delay.coerceAtLeast(1), period)
-                delay > 0 -> scheduler.runDelayed(plugin, target, { task.run() }, delay)
-                else -> scheduler.run(plugin, target) { task.run() }
+                period > 0 -> scheduler.runAtFixedRate(plugin, target, { contextualTask.run() }, delay.coerceAtLeast(1), period)
+                delay > 0 -> scheduler.runDelayed(plugin, target, { contextualTask.run() }, delay)
+                else -> scheduler.run(plugin, target) { contextualTask.run() }
             }
             Task { handle.cancel() }
         }
@@ -86,7 +90,7 @@ internal class FoliaSchedulerBackend : PlatformScheduler {
     override fun entity(target: EntityTarget, onRetired: Runnable?): Scope {
         val scheduler = FoliaExecutor.getEntityScheduler(target.requireBukkitEntity())
         return Scope { delay, period, task ->
-            submitEntityTask(scheduler, BukkitPlugin.getInstance(), delay, period, task, onRetired)
+            submitEntityTask(scheduler, BukkitPlugin.getInstance(), delay, period, task.withPluginContext(), onRetired)
         }
     }
 

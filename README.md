@@ -27,17 +27,25 @@ TabooLib 正式创建于 2018/02/06, 为 Minecraft（Java 版）提供一个跨�
 
 ## 构件仓库
 
-本 fork 的构件发布于自有 Maven 仓库 `maven.wcpe.top`，坐标组为 `io.izzel.taboolib`，版本号遵循 `6.3.0-<短哈希>`（每个提交一版，最新版本见 [Releases](https://github.com/wcpe/taboolib/releases/latest)）。
+**目标版（尚未发布）**：框架 `top.wcpe.taboolib:common:6.4.0`，Gradle 插件 `top.wcpe.taboolib:taboolib-gradle-plugin:3.0.0`。两仓独立按 `vX.Y.Z` 标签发布，不再每次提交都发版。旧版 `io.izzel.taboolib`（如 `6.3.0-<短哈希>`）请继续配套旧插件使用，已发布版本见 [Releases](https://github.com/wcpe/taboolib/releases/latest)。
+
+发布后，在 `settings.gradle.kts` 的 `pluginManagement.repositories` 中添加 `maven("https://maven.wcpe.top/repository/maven-releases/")`。在已有 Kotlin/JVM 工程的 `build.gradle.kts` 中添加以下配置。框架版本须显式指定，DSL 导入和业务代码的 `taboolib.*` 包名不变：
 
 ```kotlin
+import io.izzel.taboolib.gradle.*
+
+plugins { id("top.wcpe.taboolib") version "3.0.0" }
+
 taboolib {
     env {
-        install(Basic)
+        install(Basic, Bukkit)
         repoTabooLib = "https://maven.wcpe.top/repository/maven-public/"
     }
-    version { taboolib = "<版本号>" }
+    version { taboolib = "6.4.0" }
 }
 ```
+
+**默认构建共享瘦包**（`sharedTabooLib = true`，Bukkit 产物强依赖 `TabooLib` 提供者）。`env` 中可用 `sharedTabooLib = false` 关闭共享、沿用运行期按需下载，或用 `bundleModules = true` 内嵌所选模块（默认重定位，无需前置）；仅声明 `bundleModules = true` 时自动按独立包处理，显式同时开启共享与自打包会报错。构建提供者时使用独立包模式，并在 `version` 中设置 `skipTabooLibRelocate = true`。在共享模式下加 `sharedTabooLibFallback = true` 会改为自托管，不等于内嵌全部模块；第三方依赖仍可能联网下载。共享服务端需手动安装 `TabooLib` 提供者插件：每次框架 GitHub Release 会附带同版本的 `TabooLibProvider-<version>.jar`，更新框架时替换 `plugins/` 中的提供者并重启服务器。详见[架构文档](docs/ARCHITECTURE.md)第 6.7 节。
 
 ## 相关链接
 

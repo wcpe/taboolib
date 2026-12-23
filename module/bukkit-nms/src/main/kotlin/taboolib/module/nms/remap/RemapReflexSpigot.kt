@@ -23,10 +23,10 @@ class RemapReflexSpigot : RemapReflex() {
                     return field
                 }
                 // 先尝试按照 Mojang Deobf 查找 Mojang Obf
-                var find = paperMapping.fields.find { it.path == mojangName && it.translateName == field }?.mojangName
+                var find = paperMapping.fieldsByPath(mojangName).firstOrNull { it.translateName == field }?.mojangName
                 // 如果找不到，则按照 Spigot Deobf 查找 Mojang Obf
                 if (find == null) {
-                    find = spigotMapping.fields.find { it.path == spigotName && it.translateName == field }?.mojangName
+                    find = spigotMapping.fieldsByPath(spigotName).firstOrNull { it.translateName == field }?.mojangName
                 }
                 // 如果还找不到，可能就是 Mojang Obf 本身了
                 val value = find ?: field
@@ -52,14 +52,14 @@ class RemapReflexSpigot : RemapReflex() {
                 }
                 val pArray: Array<Any?> = arrayOf(*parameter)
                 // 先尝试按照 Mojang Deobf 查找 Mojang Obf
-                var findObf = paperMapping.methods.find {
+                var findObf = paperMapping.methodsByPath(mojangName).firstOrNull {
                     // 判断方法描述符获取准确
-                    it.path == mojangName && it.translateName == method && RemapHelper.checkParameterType(pArray, it.descriptor)
+                    it.translateName == method && RemapHelper.checkParameterType(pArray, it.descriptor)
                 }
                 // 如果找不到，则按照 Spigot Deobf 查找 Mojang Deobf
                 if (findObf == null) {
-                    findObf = spigotMapping.methods.find {
-                        it.path == spigotName && it.translateName == method && RemapHelper.checkParameterType(pArray, it.descriptor)
+                    findObf = spigotMapping.methodsByPath(spigotName).firstOrNull {
+                        it.translateName == method && RemapHelper.checkParameterType(pArray, it.descriptor)
                     }
                 }
                 // 如果还找不到，可能就是 Mojang Obf 本身了

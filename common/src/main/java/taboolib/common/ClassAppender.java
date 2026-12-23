@@ -26,6 +26,18 @@ public class ClassAppender {
     static Unsafe unsafe;
     static List<Callback> callbacks = new ArrayList<>();
 
+    /**
+     * 叶子库的目标类加载器（共享空间）。
+     * <p>
+     * 非 null 时，{@link #addPath(Path, boolean, boolean)} 在隔离模式下不再注入
+     * {@link IsolatedClassLoader}，而是注入该共享加载器——用于把没有插件状态的叶子库
+     * （kotlin/协程等）放进进程级共享空间，避免每个插件一份。
+     * <p>
+     * 由 RuntimeEnv 在加载 Kotlin 期间设置并在加载后恢复。设置/恢复发生在单个插件的
+     * 加载调用栈内（服务端插件加载串行），用 volatile 保证可见性即可。
+     */
+    private static volatile ClassLoader leafLibraryTarget;
+
     static {
         try {
             Field field = Unsafe.class.getDeclaredField("theUnsafe");
@@ -47,16 +59,21 @@ public class ClassAppender {
     }
 
     /**
-     * 加载一个文件到 ClassLoader
+     * 将文件添加到类路径中
      *
      * @param path       路径
-     * @param isIsolated 是否隔离
-     * @param isExternal 是否外部库（不加入 loadedClasses）
+     * @param isIsolated 是否沙箱化
+     * @param isExternal 是否使用外部类加载器
      */
     public static ClassLoader addPath(Path path, boolean isIsolated, boolean isExternal) throws Throwable {
         File file = new File(path.toUri().getPath());
-        // IsolatedClassLoader
+        // IsolatedClassLoader（或叶子库共享目标——共享空间优先于沙箱）
         if (isIsolated) {
+            ClassLoader leafTarget = leafLibraryTarget;
+            if (leafTarget != null) {
+                addURL(leafTarget, ucp(leafTarget.getClass()), file, true);
+                return leafTarget;
+            }
             IsolatedClassLoader loader = IsolatedClassLoader.INSTANCE;
             loader.addURL(file.toURI().toURL());
             for (Callback i : callbacks) {
@@ -79,6 +96,30 @@ public class ClassAppender {
             addURL(loader, ucp(loader), file, isExternal);
         }
         return loader;
+    }
+
+    /**
+     * 设置叶子库目标类加载器（共享空间），null 恢复默认。
+     * @return 之前的值（供调用方恢复）
+     */
+    public static ClassLoader setLeafLibraryTarget(ClassLoader target) {
+        ClassLoader previous = leafLibraryTarget;
+        leafLibraryTarget = target;
+        return previous;
+    }
+
+    /**
+     * 加载一个文件到指定 ClassLoader
+     * <p>
+     * 用于共享库空间：把叶子库注入进程级共享加载器，所有插件共用同一份类。
+     * （URLClassLoader.addURL 为 protected，统一走 Unsafe 反射注入路径）
+     *
+     * @param path   路径
+     * @param loader 目标类加载器
+     */
+    public static void addPath(Path path, ClassLoader loader) throws Throwable {
+        File file = new File(path.toUri().getPath());
+        addURL(loader, ucp(loader.getClass()), file, true);
     }
 
     /**

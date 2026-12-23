@@ -63,24 +63,36 @@ object MinecraftLanguage {
         /**
          * 1.8 .. 1.12 版本语言文件格式
          */
-        class FormatProperties(override val sourceFile: File, override val container: Properties) : LanguageFile {
+        class FormatProperties(override val sourceFile: File) : LanguageFile {
 
-            constructor(file: File) : this(file, Properties().apply { load(file.reader()) })
+            // 懒解析：语言文件在启动时只登记来源文件，首次真正查询时才载入（避免 INIT 阶段全量解析常驻）
+            private val lazyContainer: Properties by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+                Properties().apply { sourceFile.reader().use { load(it) } }
+            }
+
+            override val container: Properties
+                get() = lazyContainer
 
             override operator fun get(path: String): String? {
-                return container.getProperty(path)
+                return lazyContainer.getProperty(path)
             }
         }
 
         /**
          * 1.13 至今语言文件格式
          */
-        class FormatJson(override val sourceFile: File, override val container: JsonObject) : LanguageFile {
+        class FormatJson(override val sourceFile: File) : LanguageFile {
 
-            constructor(file: File) : this(file, JsonParser().parse(file.readText()).asJsonObject)
+            // 懒解析：Gson 的 JsonObject 树（上万节点）不再在 INIT 阶段就常驻，首次查询时才解析
+            private val lazyContainer: JsonObject by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+                JsonParser().parse(sourceFile.readText()).asJsonObject
+            }
+
+            override val container: JsonObject
+                get() = lazyContainer
 
             override operator fun get(path: String): String? {
-                return container[path]?.asString
+                return lazyContainer[path]?.asString
             }
         }
     }
@@ -178,9 +190,9 @@ object MinecraftLanguage {
         if (Exchanges.MINECRAFT_LANGUAGE in Exchanges) {
             val map = Exchanges.get<MatrixList<Any>>(Exchanges.MINECRAFT_LANGUAGE)
             if (MinecraftVersion.isHigher(MinecraftVersion.V1_12)) {
-                map.forEach { files[it[0] as String] = LanguageFile.FormatJson(it[1] as File, it[2] as JsonObject) }
+                map.forEach { files[it[0] as String] = LanguageFile.FormatJson(it[1] as File) }
             } else {
-                map.forEach { files[it[0] as String] = LanguageFile.FormatProperties(it[1] as File, it[2] as Properties) }
+                map.forEach { files[it[0] as String] = LanguageFile.FormatProperties(it[1] as File) }
             }
             return true
         }
@@ -189,7 +201,8 @@ object MinecraftLanguage {
 
     /** 将已加载的语言文件写入到 Exchange 空间 */
     private fun saveExchanges() {
-        Exchanges[Exchanges.MINECRAFT_LANGUAGE] = files.map { (k, v) -> listOf(k, v.sourceFile, v.container) }
+        // 只共享来源文件，不共享已解析容器——解析本身是懒的，各插件用到时各自解析（未用到则永不解析）
+        Exchanges[Exchanges.MINECRAFT_LANGUAGE] = files.map { (k, v) -> listOf(k, v.sourceFile) }
     }
 
     /** 检查语言文件 */

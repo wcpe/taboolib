@@ -3,6 +3,7 @@ package taboolib.platform;
 import taboolib.common.LifeCycle;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.TabooLib;
+import taboolib.common.TabooLibContext;
 import taboolib.common.classloader.IsolatedClassLoader;
 import taboolib.common.platform.Platform;
 import taboolib.common.platform.PlatformSide;
@@ -37,28 +38,60 @@ public class App {
     }
 
     /**
+     * 应用认领的上下文（init 时创建）。
+     */
+    private static volatile TabooLibContext appContext;
+
+    /**
      * 启动
      */
     public static void init() {
         // 初始化环境参数
         setupEnv();
-        // 启动 TabooLib
-        PrimitiveIO.debug("App 初始化完成，用时 {0} 毫秒。", TabooLib.execution(() -> {
-            // 初始化 IsolatedClassLoader
-            IsolatedClassLoader.init(App.class);
-            // 生命周期任务
-            TabooLib.lifeCycle(LifeCycle.CONST);
-            TabooLib.lifeCycle(LifeCycle.INIT);
-            TabooLib.lifeCycle(LifeCycle.LOAD);
-            TabooLib.lifeCycle(LifeCycle.ENABLE);
-        }));
+        // 认领上下文：应用没有插件描述对象，用入口类全名作为上下文名，
+        // sourceFile 取入口类（或 TabooLib）所在的 jar/目录位置
+        String appName = System.getProperty("taboolib.main", App.class.getSimpleName());
+        File sourceFile = null;
+        try {
+            sourceFile = new File(App.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        } catch (Throwable ignored) {
+        }
+        TabooLibContext ctx = TabooLibContext.claim(appName, sourceFile, null);
+        ctx.setPluginClassLoader(App.class.getClassLoader());
+        appContext = ctx;
+        TabooLibContext prev = TabooLibContext.bind(ctx);
+        try {
+            // 启动 TabooLib
+            PrimitiveIO.debug("App 初始化完成，用时 {0} 毫秒。", TabooLib.execution(() -> {
+                // 初始化 IsolatedClassLoader
+                IsolatedClassLoader.init(App.class);
+                // 生命周期任务
+                TabooLib.lifeCycle(LifeCycle.CONST);
+                TabooLib.lifeCycle(LifeCycle.INIT);
+                TabooLib.lifeCycle(LifeCycle.LOAD);
+                TabooLib.lifeCycle(LifeCycle.ENABLE);
+            }));
+        } finally {
+            TabooLibContext.unbind(prev);
+        }
     }
 
     /**
      * 结束
      */
     public static void shutdown() {
-        PluginLifecycle.disable();
+        TabooLibContext ctx = appContext;
+        if (ctx == null) {
+            PluginLifecycle.disable();
+            return;
+        }
+        // 绑定本应用上下文后执行关闭流程（shutdown 可能在任何线程被调用）
+        TabooLibContext prev = TabooLibContext.bind(ctx);
+        try {
+            PluginLifecycle.disable();
+        } finally {
+            TabooLibContext.unbind(prev);
+        }
     }
 
     /**

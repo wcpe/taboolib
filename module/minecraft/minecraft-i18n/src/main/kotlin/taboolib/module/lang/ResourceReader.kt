@@ -31,7 +31,7 @@ class ResourceReader(val clazz: Class<*>, val migrate: Boolean = true) {
 
     init {
         Language.languageCode.forEach { code ->
-            val fileName = runningResourcesInJar.keys.first { it.startsWith("${Language.path}/$code") }
+            val fileName = runningResourcesInJar.keys.firstOrNull { it.startsWith("${Language.path}/$code") } ?: return@forEach
             val bytes = runningResourcesInJar[fileName]
             if (bytes != null) {
                 val nodes = HashMap<String, Type>()

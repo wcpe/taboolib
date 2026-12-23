@@ -50,10 +50,12 @@ fun <T : ChestImpl> RemoteInventory.inject(menu: T) {
     onClick {
         // 处理事件
         try {
-            val e = VirtualInventoryInteractEvent(this, createInventoryView())
-            val event = ClickEvent(e, ClickType.VIRTUAL, menu.getSlot(clickSlot), menu)
-            menu.clickCallback.forEach { it(event) }
-            menu.selfClickCallback(event)
+            menu.withPluginContext {
+                val e = VirtualInventoryInteractEvent(this, createInventoryView())
+                val event = ClickEvent(e, ClickType.VIRTUAL, menu.getSlot(clickSlot), menu)
+                menu.clickCallback.forEach { it(event) }
+                menu.selfClickCallback(event)
+            }
         } catch (t: Throwable) {
             t.printStackTrace()
         }
@@ -64,10 +66,12 @@ fun <T : ChestImpl> RemoteInventory.inject(menu: T) {
             if (menu.isUpdateTitle && menu.isSkipCloseCallbackOnUpdateTitle) {
                 return@onClose
             }
-            menu.closeCallback.invoke(InventoryCloseEvent(createInventoryView()))
-            // 只触发一次
-            if (menu.onceCloseCallback) {
-                menu.closeCallback = {}
+            menu.withPluginContext {
+                menu.closeCallback.invoke(InventoryCloseEvent(createInventoryView()))
+                // 只触发一次
+                if (menu.onceCloseCallback) {
+                    menu.closeCallback = {}
+                }
             }
         } catch (t: Throwable) {
             t.printStackTrace()

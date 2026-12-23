@@ -39,9 +39,9 @@ open class RemapTranslationLegacy(
             // 这里肯定是非 Universal CraftBukkit 环境
             // 先尝试当作 Mojang Deobf 转为 Mojang obf，否则当作 Spigot Deobf 转为 Mojang obf
             // 这里有个好处是：Spigot 方法和字段的映射在 1.18+ 才提供，但是 Mojang Deobf 从 1.17 开始就提供了，可以直接使用
-            var mojangName = MinecraftVersion.paperMapping.fields.find { it.translateName == name && it.path in findPath }?.mojangName
+            var mojangName = MinecraftVersion.paperMapping.findFieldInPaths(findPath) { it.translateName == name }?.mojangName
             if (mojangName == null) {
-                mojangName = MinecraftVersion.spigotMapping.fields.find { it.translateName == name && it.path in findPath }?.mojangName
+                mojangName = MinecraftVersion.spigotMapping.findFieldInPaths(findPath) { it.translateName == name }?.mojangName
             }
             return mojangName ?: name
         }
@@ -67,15 +67,15 @@ open class RemapTranslationLegacy(
             // 这里肯定是非 Universal CraftBukkit 环境
             // 先尝试当作 Mojang Deobf 转为 Mojang obf，否则当作 Spigot Deobf 转为 Mojang obf
             // 这里有个好处是：Spigot 方法和字段的映射在 1.18+ 才提供，但是 Mojang Deobf 从 1.17 开始就提供了，可以直接使用
-            var mojangName = MinecraftVersion.paperMapping.methods.find {
+            var mojangName = MinecraftVersion.paperMapping.findMethodInPaths(findPath) {
                 // 根据复杂程度依次对比
-                it.translateName == name && it.path in findPath && runCatching { RemapHelper.checkParameterType(desc, it.descriptor) }.getOrDefault(false)
+                it.translateName == name && runCatching { RemapHelper.checkParameterType(desc, it.descriptor) }.getOrDefault(false)
             }?.mojangName
             if (mojangName == null) {
                 // 1.18
-                mojangName = MinecraftVersion.spigotMapping.methods.find {
+                mojangName = MinecraftVersion.spigotMapping.findMethodInPaths(findPath) {
                     // 根据复杂程度依次对比
-                    it.translateName == name && it.path in findPath && runCatching { RemapHelper.checkParameterType(desc, it.descriptor) }.getOrDefault(false)
+                    it.translateName == name && runCatching { RemapHelper.checkParameterType(desc, it.descriptor) }.getOrDefault(false)
                 }?.mojangName
             }
             return mojangName ?: name

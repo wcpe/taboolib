@@ -20,56 +20,39 @@ import static taboolib.common.PrimitiveIO.t;
 public class TabooLib {
 
     /**
-     * 是否停止加载
-     **/
-    private static boolean isStopped = false;
-
-    /**
-     * 当前生命周期
-     **/
-    private static LifeCycle currentLifeCycle = LifeCycle.NONE;
-
-    /**
-     * 当前插件所有被唤醒的类
+     * 默认类查找器。
      */
-    private static final ConcurrentHashMap<String, Object> awakenedClasses = new ConcurrentHashMap<>();
+    public static ClassFinder newClassFinder() {
+        return new ClassFinder() {
 
-    /**
-     * 生命周期任务
-     **/
-    private static final ConcurrentHashMap<LifeCycle, List<LifeCycleTask>> lifeCycleTask = new ConcurrentHashMap<>();
+            @Override
+            public Class<?> getClass(String name) throws ClassNotFoundException {
+                return Class.forName(name);
+            }
 
-    /**
-     * 类查找器
-     */
-    private static ClassFinder classFinder = new ClassFinder() {
+            @Override
+            public Class<?> getClass(String name, boolean initialize) throws ClassNotFoundException {
+                return Class.forName(name, initialize, TabooLib.class.getClassLoader());
+            }
 
-        @Override
-        public Class<?> getClass(String name) throws ClassNotFoundException {
-            return Class.forName(name);
-        }
-
-        @Override
-        public Class<?> getClass(String name, boolean initialize) throws ClassNotFoundException {
-            return Class.forName(name, initialize, TabooLib.class.getClassLoader());
-        }
-
-        @Override
-        public Class<?> getClass(String name, boolean initialize, ClassLoader classLoader) throws ClassNotFoundException {
-            return Class.forName(name, initialize, classLoader);
-        }
-    };
+            @Override
+            public Class<?> getClass(String name, boolean initialize, ClassLoader classLoader) throws ClassNotFoundException {
+                return Class.forName(name, initialize, classLoader);
+            }
+        };
+    }
 
     /**
      * 执行生命周期任务
      */
     public static void lifeCycle(LifeCycle lifeCycle) {
-        if (isStopped) {
+        TabooLibContext context = TabooLibContext.current();
+        if (context.stopped) {
             return;
         }
         // 检查 Kotlin 环境是否就绪
         if (!TabooLib.isKotlinEnvironment()) {
-            isStopped = true;
+            context.stopped = true;
             throw new RuntimeException(
                     t(
                             "运行环境初始化失败，请反馈此问题 (没有找到 Kotlin 环境)",
@@ -78,9 +61,9 @@ public class TabooLib {
         }
         long time = execution(() -> {
             // 记录生命周期
-            currentLifeCycle = lifeCycle;
+            context.currentLifeCycle = lifeCycle;
             // 运行生命周期任务
-            List<LifeCycleTask> taskList = lifeCycleTask.remove(lifeCycle);
+            List<LifeCycleTask> taskList = context.lifeCycleTask.remove(lifeCycle);
             if (taskList != null) {
                 for (LifeCycleTask task : taskList) {
                     task.run();
@@ -97,17 +80,13 @@ public class TabooLib {
      * @param runnable  任务
      */
     public static void registerLifeCycleTask(LifeCycle lifeCycle, int priority, Runnable runnable) {
-        if (TabooLib.currentLifeCycle.ordinal() >= lifeCycle.ordinal()) {
-            runnable.run();
-        } else {
-            List<LifeCycleTask> tasks;
-            if (lifeCycleTask.containsKey(lifeCycle)) {
-                tasks = lifeCycleTask.get(lifeCycle);
-            } else {
-                tasks = new CopyOnWriteArrayList<>();
-                lifeCycleTask.put(lifeCycle, tasks);
-            }
-            tasks.add(new LifeCycleTask() {
+        TabooLibContext context = TabooLibContext.current();
+        // 推断抑制窗口内的登记是「模块补全期的迟到登记」，属于模块机制而非当前调用栈的
+        // 插件业务。此时绝不能走「已越过即立即执行」捷径：current() 回落的是首个上下文
+        // （提供者），其生命周期必然已越过早期阶段，捷径会让任务只在提供者上跑一次、
+        // 模板登记与 retro 传播被整个绕过——其他插件永远收不到该模块的生命周期任务。
+        if (TabooLibContext.isInferenceSuppressed()) {
+            LifeCycleTask task = new LifeCycleTask() {
 
                 @Override
                 public int priority() {
@@ -118,7 +97,41 @@ public class TabooLib {
                 public void run() {
                     runnable.run();
                 }
-            });
+            };
+            // 登记模板并 retro 传播到所有已认领的非首个上下文（阶段未过入队、已过立即执行）
+            TabooLibContext.registerTemplate(lifeCycle, task);
+            // 首个上下文不在 retro 传播范围内，这里单独处理
+            if (context.currentLifeCycle.ordinal() >= lifeCycle.ordinal()) {
+                TabooLibContext.deferRetroImmediate(context, lifeCycle, task);
+            } else {
+                List<LifeCycleTask> tasks = context.lifeCycleTask.computeIfAbsent(lifeCycle, k -> new CopyOnWriteArrayList<>());
+                tasks.add(task);
+                tasks.sort(Comparator.comparingInt(LifeCycleTask::priority));
+            }
+            return;
+        }
+        if (context.currentLifeCycle.ordinal() >= lifeCycle.ordinal()) {
+            runnable.run();
+        } else {
+            LifeCycleTask task = new LifeCycleTask() {
+
+                @Override
+                public int priority() {
+                    return priority;
+                }
+
+                @Override
+                public void run() {
+                    runnable.run();
+                }
+            };
+            // 模块初始化期登记的全局任务同时作为模板：之后每个插件上下文都会复制一份
+            // （共享 TabooLib 时模块只初始化一次，但每个插件都要按自己的类图跑生命周期任务）
+            if (TabooLibContext.isBootstrap(context)) {
+                TabooLibContext.registerTemplate(lifeCycle, task);
+            }
+            List<LifeCycleTask> tasks = context.lifeCycleTask.computeIfAbsent(lifeCycle, k -> new CopyOnWriteArrayList<>());
+            tasks.add(task);
             tasks.sort(Comparator.comparingInt(LifeCycleTask::priority));
         }
     }
@@ -152,14 +165,14 @@ public class TabooLib {
      */
     @NotNull
     public static LifeCycle getCurrentLifeCycle() {
-        return currentLifeCycle;
+        return TabooLibContext.current().currentLifeCycle;
     }
 
     /**
      * 是否停止 TabooLib 及插件加载流程
      */
     public static boolean isStopped() {
-        return isStopped;
+        return TabooLibContext.current().stopped;
     }
 
     /**
@@ -168,14 +181,14 @@ public class TabooLib {
      * @param value 是否停止
      */
     public static void setStopped(boolean value) {
-        isStopped = value;
+        TabooLibContext.current().stopped = value;
     }
 
     /**
      * 获取当前插件所有被唤醒的类
      */
     public static Map<String, Object> getAwakenedClasses() {
-        return awakenedClasses;
+        return TabooLibContext.current().awakenedClasses;
     }
 
     /**
@@ -184,7 +197,7 @@ public class TabooLib {
      * 因此 TabooLib 的外部模块均需要通过此方法获取类，以借助 Paper 的重定向机制。
      */
     public static Class<?> getClass(String name) throws ClassNotFoundException {
-        return classFinder.getClass(name);
+        return TabooLibContext.current().classFinder.getClass(name);
     }
 
     /**
@@ -192,19 +205,19 @@ public class TabooLib {
      * 逆天 Paper，这俩玩意儿反而不接管，想不明白。
      */
     public static Class<?> getClass(String name, boolean initialize) throws ClassNotFoundException {
-        return classFinder.getClass(name, initialize);
+        return TabooLibContext.current().classFinder.getClass(name, initialize);
     }
 
     public static Class<?> getClass(String name, boolean initialize, ClassLoader classLoader) throws ClassNotFoundException {
-        return classFinder.getClass(name, initialize, classLoader);
+        return TabooLibContext.current().classFinder.getClass(name, initialize, classLoader);
     }
 
     public static void setClassFinder(ClassFinder classFinder) {
-        TabooLib.classFinder = classFinder;
+        TabooLibContext.current().classFinder = classFinder;
     }
 
     public static ClassFinder getClassFinder() {
-        return classFinder;
+        return TabooLibContext.current().classFinder;
     }
 
     public static abstract class ClassFinder {

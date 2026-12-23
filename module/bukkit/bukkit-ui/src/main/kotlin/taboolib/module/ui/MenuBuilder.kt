@@ -97,6 +97,8 @@ inline fun <reified T : Menu> HumanEntity.openMenu(title: String = "chest", buil
  */
 fun HumanEntity.openMenu(buildMenu: Inventory, changeId: Boolean = true) {
     try {
+        // 菜单回调在框架监听器中执行，打开时记录调用方插件上下文，回调内再恢复。
+        (MenuHolder.fromInventory(buildMenu) as? ChestImpl)?.pluginContext = taboolib.common.TabooLibContext.current()
         if (buildMenu is VirtualInventory) {
             val remoteInventory = openVirtualInventory(buildMenu, changeId)
             val basic = MenuHolder.fromInventory(buildMenu)

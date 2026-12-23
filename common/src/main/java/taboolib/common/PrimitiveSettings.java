@@ -197,9 +197,62 @@ public class PrimitiveSettings {
     public static boolean IS_ISOLATED_MODE = RUNTIME_PROPERTIES.getProperty("enable-isolated-classloader", "false").equals("true");
 
     /**
+     * 是否启用叶子库跨插件共享空间。
+     * <p>
+     * 叶子库（reflex/analyser、ASM、jar-relocator 等）没有插件状态，可以跨插件共享一份；
+     * 框架类（common/platform/module/expansion/type）仍保持每插件隔离。
+     * 默认开启，可用服务端根目录 env.properties 或 -Dtaboolib.shared-space=false 全局关闭。
+     */
+    public static boolean IS_SHARED_SPACE = RUNTIME_PROPERTIES.getProperty("shared-space", getProperty(ID + ".shared-space", "true")).equals("true");
+
+    /**
+     * 共享空间的版本协商策略：merge-by-abi | same-version-only | off
+     */
+    public static final String SHARED_SPACE_VERSION_NEGOTIATION = RUNTIME_PROPERTIES.getProperty(
+            "shared-space-version-negotiation",
+            getProperty(ID + ".shared-space.negotiation", "merge-by-abi")
+    );
+
+    /**
+     * 共享空间的父加载器策略：auto=最近的非插件祖先；system=强制系统加载器
+     */
+    public static final String SHARED_SPACE_PARENT = RUNTIME_PROPERTIES.getProperty(
+            "shared-space-parent",
+            getProperty(ID + ".shared-space.parent", "auto")
+    );
+
+    /**
+     * 叶子库统一命名空间（不带插件前缀）。
+     * <p>
+     * 用 {@link #ID} 拼接而不是字面量：构建期 Gradle 插件会把字面量 "taboolib" 重写成
+     * "&lt;插件包名&gt;.taboolib"，而 {@code "!taboolib".substring(1)} 形式的 ID 不会被重写，
+     * 因此在本值在发行版中仍是统一的 {@code taboolib}。
+     */
+    public static final String SHARED_LEAF_PACKAGE = ID;
+
+    /**
      * 使用模块
      */
     public static final String[] INSTALL_MODULES = RUNTIME_PROPERTIES.getProperty("module", getProperty("taboolib.module", "")).split(",");
+
+    /**
+     * 自打包提供者内嵌的模块清单（仅提供者 jar 的 env.properties 携带）。
+     */
+    public static final String[] BUNDLED_MODULES = RUNTIME_PROPERTIES.getProperty("bundled-modules", "").split(",");
+
+    /**
+     * 共享框架版本兼容校验级别。
+     * <p>
+     * 瘦消费者插件（自身 jar 不含 taboolib.* 字节）运行在别人提供的共享框架上时，
+     * 其 jar 内声明的 taboolib/kotlin/kotlin-coroutines 版本必须与运行中的框架一致，
+     * 否则类解析与 Kotlin 重定位命名空间必然失配（NoClassDefFoundError）。
+     * <ul>
+     *     <li>{@code strict}（默认）：失配即拒绝加载本插件，打印双语错误与修复指引；</li>
+     *     <li>{@code warn}：打印醒目警告后继续加载（风险自担）；</li>
+     *     <li>{@code off}：不校验。</li>
+     * </ul>
+     */
+    public static final String SHARED_COMPAT = RUNTIME_PROPERTIES.getProperty("shared-compat", getProperty(ID + ".shared-compat", "strict")).trim().toLowerCase();
 
     /**
      * 格式化版本号

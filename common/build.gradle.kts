@@ -1,6 +1,8 @@
 dependencies {
     compileOnly("me.lucko:jar-relocator:1.7")
     testImplementation(project(":common-util"))
+    // 仅测试期使用：动态生成 class 文件以验证 ABI 指纹逻辑（生产代码不依赖 ASM）
+    testImplementation("org.ow2.asm:asm:9.8")
 }
 
 val reflexVersion: String by project
@@ -33,6 +35,10 @@ sourceSets.main {
 }
 
 tasks.named("compileJava") {
+    dependsOn(generateReflexVersion)
+}
+
+tasks.named("compileKotlin") {
     dependsOn(generateReflexVersion)
 }
 

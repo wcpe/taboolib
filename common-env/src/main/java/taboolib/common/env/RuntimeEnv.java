@@ -40,32 +40,42 @@ public class RuntimeEnv {
             // skip-kotlin-download（内嵌场景）与版本为 null 都关闭下载；重定向命名空间不受下载开关影响
             boolean loadKotlin = !KOTLIN_VERSION.equals("null") && !PrimitiveSettings.SKIP_KOTLIN_DOWNLOAD;
             boolean loadKotlinCoroutines = !KOTLIN_COROUTINES_VERSION.equals("null");
-            // 非隔离模式
+            // 若未跳过 Kotlin 重定向，则启用重定向
+            // 隔离模式同样需要：TabooLib Gradle 插件打包的插件在构建期已把 kotlin.* 引用重写为 kotlin{ver}.*，
+            // 下载的 Kotlin 若不重定位（保持 kotlin.* 包）就会与引用命名空间对不上，启动时找不到 Kotlin 环境。
+            // （skip-kotlin-relocate=true 的源码式构建不受影响，rel 为空即保持原包名）
+            if (!PrimitiveSettings.SKIP_KOTLIN_RELOCATE) {
+                rel.add(new JarRelocation(KOTLIN_ID + ".", PrimitiveSettings.getRelocatedKotlinVersion() + "."));
+                rel.add(new JarRelocation(KOTLIN_COROUTINES_ID + ".", PrimitiveSettings.getRelocatedKotlinCoroutinesVersion() + "."));
+            }
+            // 非隔离模式下的环境检查
+            // 在隔离模式下不会检查 Kotlin 环境，只要定义版本必定加载
             if (!PrimitiveSettings.IS_ISOLATED_MODE) {
-                // 若未跳过 Kotlin 重定向，则启用重定向
-                if (!PrimitiveSettings.SKIP_KOTLIN_RELOCATE) {
-                    rel.add(new JarRelocation(KOTLIN_ID + ".", PrimitiveSettings.getRelocatedKotlinVersion() + "."));
-                    rel.add(new JarRelocation(KOTLIN_COROUTINES_ID + ".", PrimitiveSettings.getRelocatedKotlinCoroutinesVersion() + "."));
-                }
-                // 启用环境检查
-                // 在隔离模式下不会检查 Kotlin 环境，只要定义版本必定加载
                 if (TabooLib.isKotlinEnvironment()) loadKotlin = false;
                 if (TabooLib.isKotlinCoroutinesEnvironment()) loadKotlinCoroutines = false;
             }
             // 加载 Kotlin 环境
             if (loadKotlin) {
+                // 隔离模式 + 启用共享空间时，把 kotlin/协程注入叶子共享加载器而非每插件沙箱，
+                // 由 IsolatedClassLoader 的共享兜底保证各插件可见。加载完成后恢复默认目标。
+                boolean useSharedLeaf = PrimitiveSettings.IS_ISOLATED_MODE && PrimitiveSettings.IS_SHARED_SPACE;
+                ClassLoader parent = useSharedLeaf
+                        ? taboolib.common.classloader.SharedLibrarySpace.findSharedParent(RuntimeEnv.class.getClassLoader(), false)
+                        : null;
+                java.net.URLClassLoader sharedLeafLoader = useSharedLeaf ? taboolib.common.classloader.SharedLibrarySpace.join(parent) : null;
+                Object previousLeafTarget = useSharedLeaf ? ClassAppender.setLeafLibraryTarget(sharedLeafLoader) : null;
                 try {
                     ENV_DEPENDENCY.loadDependency("org.jetbrains.kotlin:kotlin-stdlib:" + KOTLIN_VERSION, false, rel);
                     ENV_DEPENDENCY.loadDependency("org.jetbrains.kotlin:kotlin-stdlib-jdk8:" + KOTLIN_VERSION, false, rel);
+                    // 加载 Kotlin Coroutines 环境
+                    if (loadKotlinCoroutines) {
+                        ENV_DEPENDENCY.loadDependency("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:" + KOTLIN_COROUTINES_VERSION, false, rel);
+                    }
                 } catch (Throwable e) {
                     throw new RuntimeException(e);
-                }
-                // 加载 Kotlin Coroutines 环境
-                if (loadKotlinCoroutines) {
-                    try {
-                        ENV_DEPENDENCY.loadDependency("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:" + KOTLIN_COROUTINES_VERSION, false, rel);
-                    } catch (Throwable e) {
-                        throw new RuntimeException(e);
+                } finally {
+                    if (useSharedLeaf) {
+                        ClassAppender.setLeafLibraryTarget((ClassLoader) previousLeafTarget);
                     }
                 }
             }
@@ -103,7 +113,17 @@ public class RuntimeEnv {
      */
     private static void warmupKotlinCoroutines() {
         try {
+            // 隔离 + 共享空间时协程在共享加载器上，预热也必须在该加载器完成首次初始化，
+            // 否则首次初始化仍可能落在敌对线程。其余情况沿用插件自身类加载器。
             ClassLoader loader = ClassAppender.getClassLoader();
+            if (PrimitiveSettings.IS_ISOLATED_MODE && PrimitiveSettings.IS_SHARED_SPACE) {
+                try {
+                    ClassLoader shared = taboolib.common.classloader.SharedLibrarySpace.get();
+                    if (shared != null) loader = shared;
+                } catch (Throwable ignored) {
+                    // 共享空间未就绪则退回插件加载器，预热为尽力而为。
+                }
+            }
             // 协程可能以「重定位包」(非隔离模式由 TabooLib 加载) 或「原始包」(隔离模式 / 服务端自带 / 其它来源) 存在；
             // 两种包名都尝试，命中哪个就预热哪个，未命中的经 try/catch 无害空转。
             int warmed = 0;

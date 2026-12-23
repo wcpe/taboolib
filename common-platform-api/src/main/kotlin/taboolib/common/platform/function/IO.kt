@@ -6,11 +6,24 @@ import taboolib.common.io.newFile
 import taboolib.common.io.runningResources
 import taboolib.common.platform.PlatformFactory
 import taboolib.common.platform.service.PlatformIO
-import taboolib.common.util.unsafeLazy
 import java.io.File
 
-val ioService by unsafeLazy { PlatformFactory.getService<PlatformIO>() }
-val ioServiceOrNull by unsafeLazy { PlatformFactory.getServiceOrNull<PlatformIO>() }
+/**
+ * 当前插件的 IO 服务。
+ *
+ * 不做进程级记忆化：共享框架模式下服务实例按插件上下文隔离，必须每次解析，
+ * 否则数据目录、插件名等信息会全部错记到首个访问的插件上。
+ */
+val ioService: PlatformIO
+    get() = PlatformFactory.getService()
+
+/**
+ * 当前插件的 IO 服务（可能为空）。
+ *
+ * 服务尚未注册（生命周期早期）时返回 null；不缓存该瞬态结果，下次访问重新解析。
+ */
+val ioServiceOrNull: PlatformIO?
+    get() = PlatformFactory.getServiceOrNull()
 
 /**
  * 获取控制台对象

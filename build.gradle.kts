@@ -1,4 +1,5 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 val reflexVersion: String by project
@@ -6,21 +7,59 @@ val reflexVersion: String by project
 plugins {
     `maven-publish`
     java
-    id("org.jetbrains.kotlin.jvm") version "1.8.22" apply false
-    id("com.github.johnrengelman.shadow") version "7.1.2" apply false
+    // Gradle 9.9.3 已移除旧 API；构建插件升级到 1.9.24，编译语言/元数据仍保持 1.8。
+    id("org.jetbrains.kotlin.jvm") version "1.9.24" apply false
+    // Shadow 9 起插件改由 com.gradleup.shadow 发布，并兼容 Gradle 9。
+    id("com.gradleup.shadow") version "9.6.1" apply false
     id("top.wcpe.mc-testkit") version "0.15.0" apply false
 }
 
-// 版本号直接来自 gradle.properties（Debian 式：上游版本 + wcpe 修订后缀，如 6.3.0-wcpe.1），
-// 不再拼接 git 短哈希；发版时手动递增 gradle.properties 的 version 并打同名 tag。
+// 只接受 vX.Y.Z 和点分预发布标签；纯数字段不允许前导零。
+val numberPart = "(?:0|[1-9][0-9]*)"
+val prereleasePart = "(?:$numberPart|[0-9]*[A-Za-z-][A-Za-z0-9-]*)"
+val releaseTag = Regex("""v$numberPart\.$numberPart\.$numberPart(?:-$prereleasePart(?:\.$prereleasePart)*)?""")
+
+fun git(vararg args: String): String? {
+    if (!rootDir.resolve(".git").exists()) return null
+    return try {
+        val output = providers.exec {
+            commandLine("git", *args)
+            isIgnoreExitValue = true
+        }
+        if (output.result.get().exitValue == 0) output.standardOutput.asText.get().trim().ifEmpty { null } else null
+    } catch (_: GradleException) {
+        null
+    }
+}
+
+fun versionTags(filter: String) = git("tag", "--list", "v*", filter, "HEAD").orEmpty().lines().filter { releaseTag.matches(it) }
+
+// 显式版本优先；非标签提交从最近的有效标签追加提交距离和短哈希。
+val headTags = versionTags("--points-at")
+val resolvedVersion = providers.gradleProperty("version").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?: headTags.firstOrNull()?.drop(1)
+    ?: versionTags("--merged").takeIf { it.isNotEmpty() }?.let { tags ->
+        git("describe", "--tags", "--long", "--abbrev=7", *tags.map { "--match=$it" }.toTypedArray())?.drop(1)
+    } ?: "0.0.0-dev"
+
 allprojects {
-    version = rootProject.providers.gradleProperty("version").get()
+    group = rootProject.group
+    version = resolvedVersion
+    tasks.withType<PublishToMavenRepository>().configureEach {
+        val tags = headTags
+        doFirst {
+            val versionText = publication.version
+            check(repository.url.scheme == "file" || versionText.endsWith("-SNAPSHOT") || "v$versionText" in tags) {
+                "远程发布要求当前提交带有与发布版本一致的有效标签：v$versionText（快照版本除外）"
+            }
+        }
+    }
 }
 
 subprojects {
     apply(plugin = "java-library")
     apply(plugin = "org.jetbrains.kotlin.jvm")
-    apply(plugin = "com.github.johnrengelman.shadow")
+    apply(plugin = "com.gradleup.shadow")
     apply(plugin = "maven-publish")
 
     repositories {
@@ -29,6 +68,12 @@ subprojects {
         maven("https://repo1.maven.org/maven2")
         maven("https://maven.aliyun.com/repository/central")
         maven("https://repo.codemc.io/repository/nms/")
+        // Reflex 使用 wcpe 发布件，优先于上游仓库中已存在的同名旧版本
+        maven("https://maven.wcpe.top/repository/maven-tabooproject-release/") {
+            content {
+                includeGroup("org.tabooproject.reflex")
+            }
+        }
         maven("https://repo.tabooproject.org/repository/releases")
         maven("https://maven.wcpe.top/repository/maven-public")
         mavenLocal()
@@ -52,8 +97,10 @@ subprojects {
         testImplementation("org.apache.commons:commons-lang3:3.5")
         testImplementation("org.tabooproject.reflex:reflex:$reflexVersion")
         testImplementation("org.tabooproject.reflex:analyser:$reflexVersion")
-        testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.8.1")
-        testImplementation("org.junit.jupiter:junit-jupiter-api:5.8.1")
+        testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.11.4")
+        testImplementation("org.junit.jupiter:junit-jupiter-api:5.11.4")
+        // Gradle 9 要求显式提供 JUnit Platform Launcher。
+        testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
     }
 
     java {
@@ -64,13 +111,14 @@ subprojects {
         useJUnitPlatform()
     }
 
-    // Gradle 8.9：test 类路径消费依赖工程 shadowJar（classifier 为空）时须显式 dependsOn
+    // Gradle 9：test 类路径消费依赖工程 shadowJar（classifier 为空）时须显式 dependsOn；
+    // ProjectDependency 已不再暴露 dependencyProject，按项目路径解析依赖工程。
     afterEvaluate {
         tasks.withType<Test>().configureEach {
             val shadowTasks = configurations.findByName("testImplementation")?.dependencies
                 ?.filterIsInstance<org.gradle.api.artifacts.ProjectDependency>()
                 ?.mapNotNull { dep ->
-                    val depProject = dep.dependencyProject
+                    val depProject = rootProject.findProject(dep.path) ?: return@mapNotNull null
                     depProject.tasks.findByName("shadowJar")?.let { depProject.tasks.named("shadowJar") }
                 }
                 ?: emptyList()
@@ -82,6 +130,9 @@ subprojects {
 
     tasks.withType<ShadowJar> {
         archiveClassifier.set("")
+        // shadowJar 与 jar 共用默认产物名（-<version>.jar）：先执行 jar，再由 shadowJar
+        // 写入最终产物，避免发布任务读取路径时被 Gradle 判定缺少任务依赖。
+        dependsOn("jar")
         relocate("org.tabooproject", "taboolib.library")
     }
 
@@ -97,11 +148,13 @@ subprojects {
     tasks.withType<KotlinCompile> {
         kotlinOptions {
             jvmTarget = "1.8"
+            languageVersion = "1.8"
+            apiVersion = "1.8"
             freeCompilerArgs = listOf("-Xjvm-default=all")
         }
     }
 
-    configure<JavaPluginConvention> {
+    extensions.configure<org.gradle.api.plugins.JavaPluginExtension> {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
@@ -112,14 +165,16 @@ gradle.buildFinished {
 }
 
 subprojects
-    .filter { it.name != "module" && it.name != "platform" && it.name != "expansion" && it.name != "e2e-harness" && !it.name.startsWith("impl") }
+    .filter { it.name != "module" && it.name != "platform" && it.name != "expansion" && it.name != "e2e-harness" && it.name != "provider" && !it.name.startsWith("impl") }
     .forEach { proj ->
         proj.publishing { applyToSub(proj) }
     }
 
 fun PublishingExtension.applyToSub(subProject: Project) {
     repositories {
-        maven("https://maven.wcpe.top/repository/maven-tabooproject-release/") {
+        val releaseRepository = "https://maven.wcpe.top/repository/maven-tabooproject-release/"
+        val snapshotRepository = "https://maven.wcpe.top/repository/maven-snapshots/"
+        maven(if (subProject.version.toString().endsWith("-SNAPSHOT")) snapshotRepository else releaseRepository) {
             credentials {
                 username = project.findProperty("wcpeUsername").toString()
                 password = project.findProperty("wcpePassword").toString()
@@ -144,8 +199,7 @@ fun PublishingExtension.applyToSub(subProject: Project) {
         create<MavenPublication>("maven") {
             // 构件名
             artifactId = if (subProject.ext.has("publishId")) subProject.ext.get("publishId").toString() else subProject.name
-            // 组
-            groupId = "io.izzel.taboolib"
+            groupId = subProject.group.toString()
             // 版本号
             // 注意：不能用 "-dev" 后缀——TabooLib 运行时 IS_DEV_MODE 会因版本以 -dev 结尾
             // 而强制联网下载 taboolib 模块（无视本地 libraries 缓存），导致 local-dev 版本

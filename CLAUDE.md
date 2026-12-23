@@ -113,11 +113,11 @@ skip-kotlin-relocate=false
 
 ## 技术约束
 
-- **Java 8 兼容**：`jvmTarget = 1.8`、`sourceCompatibility = 1.8`（构建用 JDK 21）
-- **Kotlin 1.8.22**，启用 `-Xjvm-default=all`
+- **Java 8 兼容**：`jvmTarget = 1.8`、`sourceCompatibility = 1.8`（构建用 JDK 21、Gradle 9.9.3）
+- **Kotlin 语言/运行时 1.8.22**（构建插件 `1.9.24`，`languageVersion/apiVersion = 1.8` 保持元数据兼容），启用 `-Xjvm-default=all`
 - 包结构：`taboolib.common.*`、`taboolib.platform.*`、`taboolib.module.*`
 - Maven 坐标：`io.izzel.taboolib:{模块名}:{版本}`；`module`/`platform`/`expansion` 父工程与 `*-impl` 不发布
-- 关键依赖：Guava 21.0、Gson 2.8.7、Commons Lang3 3.5、TabooProject Reflex（版本见 `gradle.properties`）、Shadow 7.1.2
+- 关键依赖：Guava 21.0、Gson 2.8.7、Commons Lang3 3.5、TabooProject Reflex（版本见 `gradle.properties`）、Shadow `9.6.1`（`com.gradleup.shadow`）
 
 ## 外部文档
 

@@ -1,14 +1,14 @@
 package taboolib.common.io
 
 import org.tabooproject.reflex.LazyClass
+import org.tabooproject.reflex.Reflex
 import org.tabooproject.reflex.ReflexClass
 import org.tabooproject.reflex.ReflexClassMap
 import taboolib.common.ClassAppender
-import taboolib.common.PrimitiveIO
-import taboolib.common.TabooLib
+import taboolib.common.TabooLibContext
 import taboolib.common.BinaryCache
+import taboolib.common.Inject
 import taboolib.common.util.CompositeClassMap
-import taboolib.common.util.execution
 import java.io.File
 import java.net.JarURLConnection
 import java.net.URISyntaxException
@@ -16,37 +16,17 @@ import java.net.URL
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.jar.JarFile
 
 /**
- * 当前插件的所有类（在本体中）
+ * 当前插件的所有类（在本体中）。
+ * <p>
+ * 共享框架模式下按当前插件上下文路由（见 ProjectScanState），
+ * 签名与类型保持原样以维持二进制兼容。
  */
-val runningClassMapInJar by lazy(LazyThreadSafetyMode.NONE) {
-    val (map, time) = execution {
-        // 直接使用 LazyReflexClassMap，不要复制到 HashMap（会触发全部反序列化）
-        val baseMap = TabooLib::class.java.protectionDomain.codeSource.location.getClasses()
-        // 额外扫描入口
-        val extraMaps = mutableListOf<Map<String, ReflexClass>>()
-        System.getProperty("taboolib.scan")?.split(',')?.forEach { name ->
-            if (name.isEmpty()) return@forEach
-            extraMaps += Class.forName(name).protectionDomain.codeSource.location.getClasses()
-        }
-        // 扫描额外主类
-        val main = System.getProperty("taboolib.main")
-        if (main != null) {
-            extraMaps += Class.forName(main).protectionDomain.codeSource.location.getClasses()
-        }
-        // 如果没有额外的 map，直接返回 baseMap（保持 LazyReflexClassMap）
-        if (extraMaps.isEmpty()) {
-            baseMap
-        } else {
-            // 有额外的 map 时，创建组合视图
-            CompositeClassMap(listOf(baseMap) + extraMaps)
-        }
-    }
-    PrimitiveIO.debug("ProjectScanner 扫描到 {0} 个类，用时 {1} 毫秒。", map.size, time)
-    map
-}
+val runningClassMapInJar: Map<String, ReflexClass>
+    get() = scanState().runningClassMapInJar
 
 /**
  * 当前插件的所有类
@@ -92,27 +72,13 @@ val runningExactClasses: List<ReflexClass>
     get() = LinkedList(runningExactClassMap.values)
 
 /**
- * 当前插件的所有资源文件（在本体中）
+ * 当前插件的所有资源文件（在本体中）。
+ * <p>
+ * 共享框架模式下按当前插件上下文路由（见 ProjectScanState），
+ * 签名与类型保持原样以维持二进制兼容。
  */
-val runningResourcesInJar by lazy(LazyThreadSafetyMode.NONE) {
-    val (map, time) = execution {
-        val maps = mutableListOf(TabooLib::class.java.protectionDomain.codeSource.location.getResourceView())
-        // 额外扫描入口
-        System.getProperty("taboolib.scan")?.split(",")?.forEach { name ->
-            if (name.isEmpty()) return@forEach
-            PrimitiveIO.println("Scanning $name")
-            maps += Class.forName(name).protectionDomain.codeSource.location.getResourceView()
-        }
-        // 扫描额外主类
-        val main = System.getProperty("taboolib.main")
-        if (main != null) {
-            maps += Class.forName(main).protectionDomain.codeSource.location.getResourceView()
-        }
-        ResourceMap.combine(maps)
-    }
-    PrimitiveIO.debug("ProjectScanner 扫描到 {0} 个资源文件，用时 {1} 毫秒。", map.size, time)
-    map
-}
+val runningResourcesInJar: Map<String, ByteArray>
+    get() = scanState().runningResourcesInJar
 
 /**
  * 当前插件的所有资源文件
@@ -121,29 +87,65 @@ val runningResources: Map<String, ByteArray>
     get() = ResourceMap.combine(listOf(runningResourcesInJar, extraLoadedResources) + extraLoadedResourceViews)
 
 /**
- * 由 ClassAppender 加载的文件
+ * 由 ClassAppender 加载的文件。
+ * <p>
+ * 保持进程级全局共享：共享框架模式下模块 jar 是同一批文件，
+ * 模块类是同一个 Class，扫描结果必须共享，否则后续插件的 CONST
+ * 扫不到模块里的 @Awake 服务类（见 .tmp/p2-design.md D3）。
  */
 val extraLoadedFiles = CopyOnWriteArrayList<File>()
 
 /**
- * 由 ClassAppender 加载的类
+ * 由 ClassAppender 加载的类（全局共享，原因见 extraLoadedFiles）
  */
 var extraLoadedClasses = ConcurrentHashMap<String, ReflexClass>()
 
 /**
- * 由 ClassAppender 加载的资源文件
+ * 由 ClassAppender 加载的资源文件（全局共享，原因见 extraLoadedFiles）
  */
 var extraLoadedResources = ConcurrentHashMap<String, ByteArray>()
 
 /**
- * 由 ClassAppender 加载的资源文件视图
+ * 由 ClassAppender 加载的资源文件视图（全局共享，原因见 extraLoadedFiles）
  */
 internal val extraLoadedResourceViews = CopyOnWriteArrayList<Map<String, ByteArray>>()
 
 /**
- * 获取 URL 下的所有类
+ * TabooLib 自身类里带类级 `@Inject` 注解的类名集合（来自扫描缓存的侧文件 `.inject`）。
+ * <p>
+ * ClassVisitorHandler 第一阶段过滤用：TabooLib 自己的类只有在带类级 @Inject 时才会被保留，
+ * 用它提前筛掉注定会被丢弃的类，避免为它们反序列化/构建类结构。
+ * null 表示未知（没有侧文件），此时不做预过滤，保持原行为。
+ * <p>
+ * 共享框架模式下按当前插件上下文路由（见 ProjectScanState），
+ * getter/setter 签名保持原样以维持二进制兼容。
  */
-fun URL.getClasses(classLoader: ClassLoader = ClassAppender.getClassLoader()): Map<String, ReflexClass> {
+var taboolibInjectClasses: Set<String>?
+    get() = scanState().taboolibInjectClasses
+    set(value) {
+        scanState().taboolibInjectClasses = value
+    }
+
+/**
+ * 计算某份类图里「TabooLib 自身类 + 带类级 @Inject」的类名集合。
+ */
+private fun computeTaboolibInjectClasses(classes: Map<String, ReflexClass>): Set<String> {
+    val result = HashSet<String>()
+    for ((name, cls) in classes) {
+        if ((name.startsWith(taboolibPath) || name.startsWith(taboolibId)) && cls.structure.isAnnotationPresent(Inject::class.java)) {
+            result.add(name)
+        }
+    }
+    return result
+}
+
+/**
+ * 获取 URL 下的所有类。
+ * <p>
+ * 类解析默认使用当前插件上下文的类加载器（业务类只有插件自身的
+ * PluginClassLoader 可见），缺失时回落到 ClassAppender 的全局加载器。
+ */
+fun URL.getClasses(classLoader: ClassLoader = TabooLibContext.current().pluginClassLoader ?: ClassAppender.getClassLoader()): Map<String, ReflexClass> {
     val classes = ConcurrentHashMap<String, ReflexClass>()
     val srcFile = try {
         File(toURI())
@@ -155,9 +157,17 @@ fun URL.getClasses(classLoader: ClassLoader = ClassAppender.getClassLoader()): M
     // 是文件
     if (srcFile.isFile) {
         val srcVersion = if (srcFile.absoluteFile == BinaryCache.primarySrcFile.absoluteFile) BinaryCache.primarySrcDigest else srcFile.digest()
-        // 从二进制缓存中读取
-        val classMap = BinaryCache.read(srcFile.nameWithoutExtension, srcVersion) {
-            ReflexClassMap.deserializeFromBytes(it) { name -> Class.forName(name, false, classLoader) }
+        val cacheName = srcFile.nameWithoutExtension
+        // 从二进制缓存中读取（文件按需切片读取，不常驻整份字节）
+        val classMap = BinaryCache.readFile(cacheName, srcVersion) { file ->
+            // 读取 taboolib @Inject 名单侧文件（缺失则保持 null，不做预过滤）
+            val inject = BinaryCache.read(cacheName + ".inject", srcVersion) { bytes ->
+                bytes.toString(Charsets.UTF_8).split('\n').filter { it.isNotEmpty() }.toSet()
+            }
+            if (inject != null) {
+                scanState().addTaboolibInjectClasses(inject)
+            }
+            ReflexClassMap.deserializeFromFile(file) { name -> Class.forName(name, false, classLoader) }
             // 注意：不再立即添加到 reflexClassCacheMap，延迟到访问时添加
         }
         if (classMap != null) return classMap
@@ -173,7 +183,17 @@ fun URL.getClasses(classLoader: ClassLoader = ClassAppender.getClassLoader()): M
                 }
         }
         // 保存
-        BinaryCache.save(srcFile.nameWithoutExtension, srcVersion) { ReflexClassMap.serializeToBytes(classes) }
+        BinaryCache.save(cacheName, srcVersion) { ReflexClassMap.serializeToBytes(classes) }
+        // 保存 taboolib @Inject 名单侧文件（供下次启动第一阶段预过滤）
+        val injectNames = computeTaboolibInjectClasses(classes)
+        scanState().addTaboolibInjectClasses(injectNames)
+        BinaryCache.save(cacheName + ".inject", srcVersion) { injectNames.joinToString("\n").toByteArray(Charsets.UTF_8) }
+        // 缓存已写好：之后按需从缓存文件切片反序列化，避免整份（数千个类的）结构常驻堆内存
+        // 同时清一下扫描过程留下的反射缓存键（WeakCache 的 key 是强引用，不清理会残留数千条）
+        Reflex.clearCaches()
+        return BinaryCache.readFile(cacheName, srcVersion) { file ->
+            ReflexClassMap.deserializeFromFile(file) { name -> Class.forName(name, false, classLoader) }
+        } ?: classes
     }
     // 是目录
     else {
@@ -182,6 +202,7 @@ fun URL.getClasses(classLoader: ClassLoader = ClassAppender.getClassLoader()): M
             val lc = LazyClass.of(className) { Class.forName(className, false, classLoader) }
             classes[className] = ReflexClass.of(lc, it.inputStream())
         }
+        scanState().addTaboolibInjectClasses(computeTaboolibInjectClasses(classes))
     }
     return classes
 }
@@ -248,16 +269,40 @@ internal fun URL.getResourceView(): Map<String, ByteArray> {
     }
 }
 
+/** ClassAppender 回调的全局注册守卫（模块初始化入口可能被反射调用多次） */
+private val callbackRegistered = AtomicBoolean(false)
+
 /**
- * 初始化函数
+ * 运行期类路径扫描代数：每当 ClassAppender 把新的内部库文件并入扫描范围时递增。
+ * 各插件的注入扫描缓存（ClassVisitorHandler.VisitorState.classes）记录扫描时的代数，
+ * 之后访问时若代数已变则重建——迟到的模块/依赖类才能进入已扫描插件的候选集。
+ * 进程级共享：模块 jar 与 extraLoadedClasses 本身就是全局的（见 extraLoadedFiles 注释）。
+ */
+val scanGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+
+/**
+ * 初始化函数（由 extra.properties 声明、PrimitiveLoader 反射调用）
  */
 private fun init() {
+    // 回调注册是进程级全局行为：共享框架模式下注册一次即可，重复注册会让
+    // 每次 addPath 触发多遍扫描
+    if (!callbackRegistered.compareAndSet(false, true)) {
+        return
+    }
     ClassAppender.registerCallback { loader, file, isExternal ->
         // 只有内部库会被收录
         if (!isExternal) {
-            extraLoadedFiles += file
-            extraLoadedClasses += file.toURI().toURL().getClasses(loader)
-            extraLoadedResourceViews += file.toURI().toURL().getResourceView()
+            // 共享框架模式下模块 jar 全局唯一，重复 addPath 同一文件时按路径去重
+            if (extraLoadedFiles.none { it.absolutePath == file.absolutePath }) {
+                extraLoadedFiles += file
+                extraLoadedClasses += file.toURI().toURL().getClasses(loader)
+                extraLoadedResourceViews += file.toURI().toURL().getResourceView()
+                // 扫描代数递增：共享框架的模块补全等场景会在部分插件的首轮注入扫描
+                // 之后才把新类加进类路径。各插件的注入扫描缓存按代数比对失效重建，
+                // 否则迟到模块里的 @Inject/@Awake 类对已扫描过的插件永远不可见。
+                val gen = scanGeneration.incrementAndGet()
+                taboolib.common.PrimitiveIO.debug("扫描代数递增到 {0}（并入 {1}）。", gen, file.name)
+            }
         }
     }
 }

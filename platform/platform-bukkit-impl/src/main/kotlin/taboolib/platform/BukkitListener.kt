@@ -33,7 +33,18 @@ class BukkitListener : PlatformListener {
     override fun <T> registerListener(event: Class<T>, priority: EventPriority, ignoreCancelled: Boolean, func: (T) -> Unit): ProxyListener {
         // 类型检查
         if (Event::class.java.isAssignableFrom(event)) {
-            val listener = BukkitListener(event) { func(it as T) }
+            // 捕获注册时的插件上下文：事件在服务端事件线程上回调，线程本身没有上下文绑定，
+            // 共享框架模式下不随监听器携带的话，回调内的 TabooLib 门面会串到别的插件。
+            // 注意捕获必须发生在注册点（此时线程绑定着注册方插件的上下文），而不是回调点。
+            val captured = taboolib.common.TabooLibContext.current()
+            val listener = BukkitListener(event) { evt ->
+                val prev = taboolib.common.TabooLibContext.bind(captured)
+                try {
+                    func(evt as T)
+                } finally {
+                    taboolib.common.TabooLibContext.unbind(prev)
+                }
+            }
             val bukkitPriority = org.bukkit.event.EventPriority.values()[priority.ordinal]
             Bukkit.getPluginManager().registerEvent(event as Class<Event>, listener, bukkitPriority, listener, plugin, ignoreCancelled)
             return listener

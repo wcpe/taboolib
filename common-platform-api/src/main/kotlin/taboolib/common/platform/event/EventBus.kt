@@ -22,9 +22,30 @@ import java.util.function.Function
 @Inject
 class EventBus : ClassVisitor(-1) {
 
+    companion object {
+        /**
+         * 已注册的框架级监听器（类名#方法名#事件类）。
+         * <p>
+         * 共享框架模式下每个插件上下文都会扫描到提供者 jar 内的框架模块类，若不做去重，
+         * 同一个 `@SubscribeEvent`（例如 UI 的点击监听、虚拟库存包监听）会被注册 N 份，
+         * 一次事件触发 N 次回调（实测一次商店点击触发 5 次购买流程）。
+         * 框架模块的监听器是进程级全局监听，只注册一次即可；插件业务类仍按各自上下文注册。
+         * <p>
+         * 必须放在伴生对象/静态域：EventBus 实例本身按插件上下文分别创建。
+         */
+        private val registeredFrameworkListeners = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    }
+
     @Suppress("UNCHECKED_CAST")
     override fun visit(method: ClassMethod, owner: ReflexClass) {
         if (method.isAnnotationPresent(SubscribeEvent::class.java) && method.parameter.isNotEmpty()) {
+            val ownerName = owner.name ?: ""
+            if (taboolib.common.TabooLibContext.isFrameworkClass(ownerName)) {
+                val key = "$ownerName#${method.name ?: ""}#${method.parameter[0].name}"
+                if (!registeredFrameworkListeners.add(key)) {
+                    return
+                }
+            }
             val anno = method.getAnnotation(SubscribeEvent::class.java)
             val bind = anno.property("bind", "")
             val optionalEvent = if (bind.isNotEmpty()) {

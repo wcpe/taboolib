@@ -72,11 +72,24 @@ class BukkitCommand : PlatformCommand {
     ) {
         submit(now = true) {
             val pluginCommand = constructor.newInstance(command.name, plugin)
+            // 命令回调在服务端命令线程上触发，线程无上下文绑定；
+            // 共享框架模式下必须随命令携带注册时的插件上下文（捕获在注册点发生）
+            val captured = taboolib.common.TabooLibContext.current()
             pluginCommand.setExecutor { sender, _, label, args ->
-                executor.execute(adaptCommandSender(sender), command, label, args)
+                val prev = taboolib.common.TabooLibContext.bind(captured)
+                try {
+                    executor.execute(adaptCommandSender(sender), command, label, args)
+                } finally {
+                    taboolib.common.TabooLibContext.unbind(prev)
+                }
             }
             pluginCommand.setTabCompleter { sender, _, label, args ->
-                completer.execute(adaptCommandSender(sender), command, label, args) ?: emptyList()
+                val prev = taboolib.common.TabooLibContext.bind(captured)
+                try {
+                    completer.execute(adaptCommandSender(sender), command, label, args) ?: emptyList()
+                } finally {
+                    taboolib.common.TabooLibContext.unbind(prev)
+                }
             }
             val permission = command.permission.ifEmpty { permissionProvider(command) }
             // 修改属性

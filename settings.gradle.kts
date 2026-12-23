@@ -12,6 +12,7 @@ pluginManagement {
 }
 
 include("common", "common-env", "common-util", "common-legacy-api", "common-reflex", "common-platform-api")
+include("provider")
 include(
     // 基础工具
     "module:basic:basic-configuration",
@@ -59,7 +60,6 @@ include(
     "module:database:database-ptc",
     "module:database:database-ptc-object",
     "module:database:database-player-redis",
-    "module:database:database-orm",
     "module:database:database-alkaid-redis-tool",
     "module:database:database-h2",
     "module:database:database-postgresql",

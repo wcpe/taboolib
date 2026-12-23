@@ -1,13 +1,10 @@
 name: 发布到 maven.wcpe.top
 
-# 触发：推送「版本号 tag」时发布。tag 必须与 gradle.properties 的 version 完全一致
-# （例如 gradle.properties 中 version=6.3.0-wcpe.1 时，打同名 tag 6.3.0-wcpe.1 并推送），
-# 校验不通过会直接失败，避免误发版；普通提交推送到 main 只跑测试，不再自动发布。
+# 仅推送版本标签时发布，去掉 v 后即 Maven 版本号。
 on:
   push:
     tags:
-      - '*'
-  workflow_dispatch: {}
+      - 'v*'
 
 # 同一 tag 的发布串行排队，避免并发互相覆盖
 concurrency:
@@ -16,28 +13,29 @@ concurrency:
 
 jobs:
   publish:
+    if: github.event.deleted == false
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
+      - name: 从发布标签提取版本
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          number='(0|[1-9][0-9]*)'
+          part="(${number}|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+          pattern="^v${number}\.${number}\.${number}(-${part}(\.${part})*)?$"
+          if [[ $GITHUB_REF_TYPE != tag || ! $GITHUB_REF_NAME =~ $pattern ]]; then
+            echo '::error::仅接受 vX.Y.Z 或带预发布标识的版本标签，例如 v6.4.0-rc.1。'
+            exit 1
+          fi
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
       - name: 检出代码
         uses: actions/checkout@v5
         with:
-          # 仅需 HEAD 即可读取 gradle.properties 的版本号
-          fetch-depth: 1
-
-      - name: 校验版本号与 tag 一致
-        env:
-          REF: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          tag="${REF#refs/tags/}"
-          base="$(grep -E '^version=' gradle.properties | head -1 | cut -d= -f2 | tr -d '[:space:]')"
-          if [ "${tag}" != "${base}" ]; then
-            echo "::error::发布失败：tag 为 ${tag}，gradle.properties 版本为 ${base}，两者不一致。请先更新 gradle.properties 再打同名 tag。"
-            exit 1
-          fi
-          echo "版本校验通过：${tag}"
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: 配置 JDK 21
         uses: actions/setup-java@v5
@@ -51,22 +49,81 @@ jobs:
       - name: 授予 gradlew 执行权限
         run: chmod +x ./gradlew
 
+      # 现有 jar 与 shadowJar 的输出路径相同，测试和发布任务需分开执行。
+      - name: 运行单元测试
+        run: ./gradlew test -Pversion="$VERSION" --no-daemon --console=plain --stacktrace
+
+      - name: 生成 common 发布 POM
+        run: ./gradlew :common:generatePomFileForMavenPublication -Pversion="$VERSION" --no-daemon --console=plain --stacktrace
+
+      - name: 校验 common 发布坐标
+        shell: python
+        run: |
+          import os
+          import xml.etree.ElementTree as ET
+
+          pom = ET.parse('common/build/publications/maven/pom-default.xml')
+          actual = tuple(pom.findtext(f'{{*}}{field}') for field in ('groupId', 'artifactId', 'version'))
+          expected = ('top.wcpe.taboolib', 'common', os.environ['VERSION'])
+          if actual != expected:
+              raise SystemExit(f'common 发布坐标错误：{actual}，应为 {expected}')
+
       - name: 发布全部模块
         env:
           # Gradle 会把 ORG_GRADLE_PROJECT_xxx 环境变量映射为工程属性 xxx，
           # 对应 build.gradle.kts 里的 findProperty("wcpeUsername" / "wcpePassword")
           ORG_GRADLE_PROJECT_wcpeUsername: ${{ secrets.WCPE_USERNAME }}
           ORG_GRADLE_PROJECT_wcpePassword: ${{ secrets.WCPE_PASSWORD }}
-        run: ./gradlew publish --no-daemon --console=plain --stacktrace
+        run: ./gradlew publish -Pversion="$VERSION" --no-daemon --console=plain --stacktrace
 
-  # Maven 发布成功后，再发布 GitHub Release：
-  # 以「上游版本 + wcpe 修订号」的 tag（与 gradle.properties 一致）标记为仓库最新发布，
-  # 正文按提交类型（Conventional Commits）归纳上一发布至当前的中文变更日志。
+      - name: 构建提供者插件
+        run: ./gradlew :provider:providerJar -Pversion="$VERSION" --no-daemon --console=plain --stacktrace
+
+      - name: 校验提供者插件
+        shell: python
+        run: |
+          import os
+          import zipfile
+
+          version = os.environ['VERSION']
+          path = f'provider/build/libs/TabooLibProvider-{version}.jar'
+          with zipfile.ZipFile(path) as jar:
+              names = set(jar.namelist())
+              for required in (
+                  'plugin.yml',
+                  'META-INF/taboolib/env.properties',
+                  'META-INF/taboolib/version.properties',
+                  'META-INF/taboolib/extra.properties',
+                  'META-INF/taboolib/bundled.properties',
+                  'taboolib/platform/BukkitPlugin.class',
+                  'taboolib/common/PrimitiveLoader.class',
+              ):
+                  if required not in names:
+                      raise SystemExit(f'提供者插件缺少条目：{required}')
+              plugin_yml = jar.read('plugin.yml').decode('utf-8')
+              if 'name: TabooLib' not in plugin_yml or f'version: {version}' not in plugin_yml:
+                  raise SystemExit('提供者插件 plugin.yml 名称或版本不正确')
+              properties = jar.read('META-INF/taboolib/version.properties').decode('utf-8')
+              if f'taboolib={version}' not in properties or 'kotlin=2.3.21' not in properties:
+                  raise SystemExit('提供者插件 version.properties 版本信息不正确')
+              env_text = jar.read('META-INF/taboolib/env.properties').decode('utf-8')
+              if '/home/' in env_text or 'repo-taboolib=file:' in env_text:
+                  raise SystemExit('提供者插件 env.properties 包含本地路径')
+          print(f'提供者插件校验通过：{path}')
+
+      - name: 上传提供者插件制品
+        uses: actions/upload-artifact@v4
+        with:
+          name: taboolib-provider
+          path: provider/build/libs/TabooLibProvider-${{ env.VERSION }}.jar
+          if-no-files-found: error
+
+  # Maven 发布成功后，复用触发本次发布的标签生成 GitHub Release。
   release:
     needs: publish
     runs-on: ubuntu-latest
     permissions:
-      # 仅本 job 需要写权限以创建 Release 与版本 tag，其余 job 保持只读，遵循最小权限
+      # 仅创建或更新 Release 需要写权限。
       contents: write
     steps:
       - name: 检出代码
@@ -76,16 +133,13 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: 生成版本号与变更日志
+      - name: 生成变更日志
         id: notes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-
-          # 版本号直接使用 gradle.properties 的 version（Debian 式：上游版本 + wcpe 修订号，如 6.3.0-wcpe.1）
-          tag="$(grep -E '^version=' gradle.properties | head -1 | cut -d= -f2 | tr -d '[:space:]')"
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          tag="$GITHUB_REF_NAME"
 
           # 上一发布：取仓库当前「最新 Release」的 tag 作为变更日志起点；首次发布则无
           prev_tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name' 2>/dev/null || true)"
@@ -151,20 +205,36 @@ jobs:
 
           echo "notes_file=${notes}" >> "$GITHUB_OUTPUT"
 
-      - name: 创建 Release 并标记为最新
+      - name: 为已有标签创建或更新 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES_FILE: ${{ steps.notes.outputs.notes_file }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          flag=--latest
+          if [[ $tag == *-* ]]; then
+            flag=--prerelease
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --notes-file "$NOTES_FILE" "$flag"
+          else
+            gh release create "$tag" --verify-tag --title "$tag" --notes-file "$NOTES_FILE" "$flag"
+          fi
+
+      - name: 下载提供者插件制品
+        uses: actions/download-artifact@v4
+        with:
+          name: taboolib-provider
+          path: release-assets
+
+      - name: 附加提供者插件到 Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="${{ steps.notes.outputs.tag }}"
-          notes_file="${{ steps.notes.outputs.notes_file }}"
-          # 同一提交重跑时幂等：已存在则仅更新正文，否则在当前提交新建 tag 并发布
-          if gh release view "${tag}" >/dev/null 2>&1; then
-            gh release edit "${tag}" --notes-file "${notes_file}" --latest
-          else
-            gh release create "${tag}" \
-              --title "${tag}" \
-              --notes-file "${notes_file}" \
-              --target "${GITHUB_SHA}" \
-              --latest
-          fi
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          file="release-assets/TabooLibProvider-${version}.jar"
+          test -f "$file"
+          gh release upload "$tag" "$file" --clobber --repo "$GITHUB_REPOSITORY"

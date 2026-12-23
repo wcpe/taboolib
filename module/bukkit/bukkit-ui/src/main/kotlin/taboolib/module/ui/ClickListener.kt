@@ -43,13 +43,17 @@ internal object ClickListener {
         val player = e.player as Player
         // 构建回调
         submit {
-            builder.buildCallback(player, e.inventory)
-            builder.finalBuildCallback(player, e.inventory)
+            builder.withPluginContext {
+                builder.buildCallback(player, e.inventory)
+                builder.finalBuildCallback(player, e.inventory)
+            }
         }
         // 异步构建回调
         submitAsync {
-            builder.asyncBuildCallback(player, e.inventory)
-            builder.asyncFinalBuildCallback(player, e.inventory)
+            builder.withPluginContext {
+                builder.asyncBuildCallback(player, e.inventory)
+                builder.asyncFinalBuildCallback(player, e.inventory)
+            }
         }
     }
 
@@ -69,9 +73,11 @@ internal object ClickListener {
         }
         // 处理事件
         try {
-            val event = ClickEvent(e, ClickType.CLICK, builder.getSlot(e.rawSlot), builder)
-            builder.clickCallback.forEach { it(event) }
-            builder.selfClickCallback(event)
+            builder.withPluginContext {
+                val event = ClickEvent(e, ClickType.CLICK, builder.getSlot(e.rawSlot), builder)
+                builder.clickCallback.forEach { it(event) }
+                builder.selfClickCallback(event)
+            }
         } catch (t: Throwable) {
             t.printStackTrace()
         }
@@ -110,9 +116,11 @@ internal object ClickListener {
     @SubscribeEvent
     fun onDrag(e: InventoryDragEvent) {
         val menu = MenuHolder.fromInventory(e.inventory) as? ChestImpl ?: return
-        val clickEvent = ClickEvent(e, ClickType.DRAG, ' ', menu)
-        menu.clickCallback.forEach { it.invoke(clickEvent) }
-        menu.selfClickCallback(clickEvent)
+        menu.withPluginContext {
+            val clickEvent = ClickEvent(e, ClickType.DRAG, ' ', menu)
+            menu.clickCallback.forEach { it.invoke(clickEvent) }
+            menu.selfClickCallback(clickEvent)
+        }
     }
 
     @SubscribeEvent
@@ -122,10 +130,12 @@ internal object ClickListener {
         if (menu.isUpdateTitle && menu.isSkipCloseCallbackOnUpdateTitle) {
             return
         }
-        menu.closeCallback.invoke(e)
-        // 只触发一次
-        if (menu.onceCloseCallback) {
-            menu.closeCallback = {}
+        menu.withPluginContext {
+            menu.closeCallback.invoke(e)
+            // 只触发一次
+            if (menu.onceCloseCallback) {
+                menu.closeCallback = {}
+            }
         }
     }
 

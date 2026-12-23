@@ -1,7 +1,25 @@
-import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import java.io.BufferedOutputStream
 import java.util.Properties
+import java.util.jar.Attributes
+import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.TaskAction
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.commons.ClassRemapper
+import org.objectweb.asm.commons.Remapper
 
 // 共享模式提供者插件：合并本仓库构建的框架模块（保持 taboolib.* 原包名），
+// 按 TabooLib 共享规则把 Kotlin / 协程引用重定位到版本号命名空间，
 // 供各 release 作为可手动安装/更新的 TabooLibProvider-<version>.jar 发布。
 // 核心模块与业务工具模块的选择与 TabooLibProvider 保持一致；模块自带的初始化入口
 // 从各模块源码资源读取，生成 bundled.properties，避免手工维护初始化清单。
@@ -60,8 +78,10 @@ val providerInitSources = providerModulePaths.map { path ->
     project(path).file("src/main/resources/META-INF/taboolib/extra.properties")
 }
 
+val providerMetadataDir = layout.buildDirectory.dir("generated/provider-resources")
+
 val generateProviderMetadata = tasks.register("generateProviderMetadata") {
-    val outputDir = layout.buildDirectory.dir("generated/provider-resources")
+    val outputDir = providerMetadataDir
     val versionText = project.version.toString()
     outputs.dir(outputDir)
     inputs.property("version", versionText)
@@ -147,30 +167,132 @@ val generateProviderMetadata = tasks.register("generateProviderMetadata") {
     }
 }
 
-val providerJar = tasks.register<ShadowJar>("providerJar") {
+/**
+ * 提供者打包任务：只重定位 Kotlin / 协程引用，保留 taboolib.* 原包名。
+ * 规则与 TabooLibGradle 插件的 shared 提供者保持一致（kotlin2321 / coroutines181）。
+ */
+abstract class ProviderJarTask : DefaultTask() {
+    @get:InputFiles
+    abstract val sourceJars: ConfigurableFileCollection
+
+    @get:InputDirectory
+    abstract val metadataDir: DirectoryProperty
+
+    @get:OutputFile
+    abstract val outputJar: RegularFileProperty
+
+    private val skipKotlinAnnotations = listOf(
+        "kotlin/annotation/Repeatable",
+        "kotlin/annotation/Retention",
+        "kotlin/annotation/Target",
+        "kotlin/jvm/JvmField",
+        "kotlin/jvm/JvmInline",
+        "kotlin/jvm/JvmStatic",
+        "kotlin/jvm/PurelyImplements",
+        "kotlin/Metadata",
+        "kotlin/Deprecated",
+        "kotlin/ReplaceWith"
+    )
+
+    private inner class ProviderRemapper : Remapper() {
+        override fun map(internalName: String): String {
+            if (skipKotlinAnnotations.any { internalName.startsWith(it) }) {
+                return internalName
+            }
+            if (internalName.startsWith("kotlin/")) {
+                return "kotlin2321/" + internalName.substring("kotlin/".length)
+            }
+            if (internalName.startsWith("kotlinx/coroutines/")) {
+                return "kotlin2321x/coroutines181/" + internalName.substring("kotlinx/coroutines/".length)
+            }
+            return internalName
+        }
+
+        override fun mapValue(value: Any?): Any? {
+            if (value is String) {
+                if (value.startsWith("kotlin.")) {
+                    return "kotlin2321." + value.substring("kotlin.".length)
+                }
+                if (value.startsWith("kotlinx.coroutines.")) {
+                    return "kotlin2321x.coroutines181." + value.substring("kotlinx.coroutines.".length)
+                }
+            }
+            return super.mapValue(value)
+        }
+    }
+
+    private fun remapClass(bytes: ByteArray): ByteArray {
+        val reader = ClassReader(bytes)
+        val writer = ClassWriter(0)
+        reader.accept(ClassRemapper(writer, ProviderRemapper()), 0)
+        return writer.toByteArray()
+    }
+
+    @TaskAction
+    fun buildJar() {
+        val output = outputJar.get().asFile
+        output.parentFile.mkdirs()
+        val manifest = Manifest().apply {
+            mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
+        }
+        JarOutputStream(BufferedOutputStream(output.outputStream()), manifest).use { out ->
+            val written = mutableSetOf("META-INF/MANIFEST.MF")
+            fun addEntry(name: String, bytes: ByteArray?) {
+                if (name in written) return
+                if (name.endsWith("/")) {
+                    out.putNextEntry(ZipEntry(name))
+                    out.closeEntry()
+                    written.add(name)
+                    return
+                }
+                out.putNextEntry(ZipEntry(name))
+                if (bytes != null) out.write(bytes)
+                out.closeEntry()
+                written.add(name)
+            }
+
+            val metadataRoot = metadataDir.get().asFile
+            metadataRoot.walkTopDown().forEach { file ->
+                if (file.isFile) {
+                    val relative = file.relativeTo(metadataRoot).invariantSeparatorsPath
+                    addEntry(relative, file.readBytes())
+                }
+            }
+
+            sourceJars.files.sortedBy { it.name }.forEach { source ->
+                ZipFile(source).use { zip ->
+                    zip.entries().asSequence().forEach { entry ->
+                        val name = entry.name
+                        if (entry.isDirectory) {
+                            addEntry(name, null)
+                        } else {
+                            val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                            val outputBytes = if (name.endsWith(".class")) remapClass(bytes) else bytes
+                            addEntry(name, outputBytes)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+val providerJar = tasks.register<ProviderJarTask>("providerJar") {
     group = "build"
     description = "合并框架模块并生成 release 附带的 TabooLibProvider-<version>.jar"
-    archiveBaseName.set("TabooLibProvider")
-    archiveVersion.set(project.version.toString())
-    archiveClassifier.set("")
-    destinationDirectory.set(layout.buildDirectory.dir("libs"))
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-
-    from(generateProviderMetadata)
-    providerModulePaths.forEach { path ->
+    outputJar.set(layout.buildDirectory.file("libs/TabooLibProvider-${project.version}.jar"))
+    metadataDir.set(providerMetadataDir)
+    dependsOn(generateProviderMetadata)
+    val sourceFiles = providerModulePaths.map { path ->
         val module = project(path)
-        val moduleShadowJar = module.tasks.named<ShadowJar>("shadowJar")
+        val moduleJar = module.tasks.named<org.gradle.api.tasks.bundling.Jar>("jar")
+        val moduleShadowJar = module.tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar")
+        dependsOn(moduleJar)
         dependsOn(moduleShadowJar)
-        from(moduleShadowJar.flatMap { it.archiveFile }.map { file ->
-            zipTree(file).matching {
-                exclude("META-INF/MANIFEST.MF")
-                exclude("META-INF/taboolib/extra.properties")
-                exclude("META-INF/taboolib/env.properties")
-                exclude("META-INF/taboolib/version.properties")
-                exclude("META-INF/taboolib/bundled.properties")
-            }
-        })
+        moduleShadowJar.configure { dependsOn(moduleJar) }
+        moduleShadowJar.flatMap { it.archiveFile }
     }
+    sourceJars.from(sourceFiles)
 }
 
 tasks.named("build") {

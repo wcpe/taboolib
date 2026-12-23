@@ -125,6 +125,9 @@ subprojects {
 
     tasks.withType<ShadowJar> {
         archiveClassifier.set("")
+        // shadowJar 与 jar 共用默认产物名（-<version>.jar）：先执行 jar，再由 shadowJar
+        // 写入最终产物，避免发布任务读取路径时被 Gradle 判定缺少任务依赖。
+        dependsOn("jar")
         relocate("org.tabooproject", "taboolib.library")
     }
 

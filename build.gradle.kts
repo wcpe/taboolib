@@ -7,8 +7,10 @@ val reflexVersion: String by project
 plugins {
     `maven-publish`
     java
-    id("org.jetbrains.kotlin.jvm") version "1.8.22" apply false
-    id("com.github.johnrengelman.shadow") version "7.1.2" apply false
+    // Gradle 9.9.3 已移除旧 API；构建插件升级到 1.9.24，编译语言/元数据仍保持 1.8。
+    id("org.jetbrains.kotlin.jvm") version "1.9.24" apply false
+    // Shadow 9 起插件改由 com.gradleup.shadow 发布，并兼容 Gradle 9。
+    id("com.gradleup.shadow") version "9.6.1" apply false
     id("top.wcpe.mc-testkit") version "0.15.0" apply false
 }
 
@@ -57,7 +59,7 @@ allprojects {
 subprojects {
     apply(plugin = "java-library")
     apply(plugin = "org.jetbrains.kotlin.jvm")
-    apply(plugin = "com.github.johnrengelman.shadow")
+    apply(plugin = "com.gradleup.shadow")
     apply(plugin = "maven-publish")
 
     repositories {
@@ -95,8 +97,10 @@ subprojects {
         testImplementation("org.apache.commons:commons-lang3:3.5")
         testImplementation("org.tabooproject.reflex:reflex:$reflexVersion")
         testImplementation("org.tabooproject.reflex:analyser:$reflexVersion")
-        testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.8.1")
-        testImplementation("org.junit.jupiter:junit-jupiter-api:5.8.1")
+        testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.11.4")
+        testImplementation("org.junit.jupiter:junit-jupiter-api:5.11.4")
+        // Gradle 9 要求显式提供 JUnit Platform Launcher。
+        testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
     }
 
     java {
@@ -107,13 +111,14 @@ subprojects {
         useJUnitPlatform()
     }
 
-    // Gradle 8.9：test 类路径消费依赖工程 shadowJar（classifier 为空）时须显式 dependsOn
+    // Gradle 9：test 类路径消费依赖工程 shadowJar（classifier 为空）时须显式 dependsOn；
+    // ProjectDependency 已不再暴露 dependencyProject，按项目路径解析依赖工程。
     afterEvaluate {
         tasks.withType<Test>().configureEach {
             val shadowTasks = configurations.findByName("testImplementation")?.dependencies
                 ?.filterIsInstance<org.gradle.api.artifacts.ProjectDependency>()
                 ?.mapNotNull { dep ->
-                    val depProject = dep.dependencyProject
+                    val depProject = rootProject.findProject(dep.path) ?: return@mapNotNull null
                     depProject.tasks.findByName("shadowJar")?.let { depProject.tasks.named("shadowJar") }
                 }
                 ?: emptyList()
@@ -143,11 +148,13 @@ subprojects {
     tasks.withType<KotlinCompile> {
         kotlinOptions {
             jvmTarget = "1.8"
+            languageVersion = "1.8"
+            apiVersion = "1.8"
             freeCompilerArgs = listOf("-Xjvm-default=all")
         }
     }
 
-    configure<JavaPluginConvention> {
+    extensions.configure<org.gradle.api.plugins.JavaPluginExtension> {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }

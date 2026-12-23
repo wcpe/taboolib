@@ -17,7 +17,7 @@
 TabooLib 是 Minecraft Java 版服务端的跨平台插件开发框架（Bukkit / Folia / BungeeCord / Velocity / AfyBroker / Hytale）。
 
 - 当前版本：见 `gradle.properties` 的 `version`（当前 `6.3.0-wcpe.14`），主线分支 `main`
-- 构建：JDK 21 构建、产物 `jvmTarget = 1.8`；Kotlin `1.8.22`，`-Xjvm-default=all`
+- 构建：JDK 21、Gradle 9.9.3 构建，产物 `jvmTarget = 1.8`；Kotlin 语言/运行时 `1.8.22`（构建插件 `1.9.24`，`languageVersion/apiVersion = 1.8`）并启用 `-Xjvm-default=all`
 - Maven 坐标：`io.izzel.taboolib:{artifactId}:{version}`
 - 不发布：`module` / `platform` / `expansion` 父工程与所有 `*-impl` 模块
 

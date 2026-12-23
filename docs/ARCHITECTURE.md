@@ -642,8 +642,9 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 正式发布仅在推送有效版本标签时触发。工作流先测试并校验坐标，再发布 Maven 构件、创建对应的 GitHub Release。PR 更新会自动发布快照：版本优先取手动输入，否则由最近的有效 `vX.Y.Z` 标签追加 `-SNAPSHOT`；仓库暂无有效标签时使用默认目标快照版本（框架 `6.4.0-SNAPSHOT`、Gradle 插件 `3.0.0-SNAPSHOT`），快照只发布到 `maven-snapshots` 并上传产物，不改 Release。框架、构建插件均不自动发布共享提供者。
 
 - JDK：构建用 JDK 21，产物 `jvmTarget = 1.8`
-- Kotlin `1.8.22`，`-Xjvm-default=all`
-- Shadow `7.1.2`；`org.tabooproject → taboolib.library` 重定位在 shadowJar 任务中完成
+- 构建工具：Gradle `9.9.3`
+- Kotlin 语言/运行时 `1.8.22`，构建插件 `1.9.24`（`languageVersion/apiVersion = 1.8` 保持元数据兼容），`-Xjvm-default=all`
+- Shadow `9.6.1`（`com.gradleup.shadow`；提供者构建脚本显式声明 ASM `9.9`）；`org.tabooproject → taboolib.library` 重定位在 shadowJar 任务中完成
 - 仓库：`repo.tabooproject.org`、`maven.wcpe.top`、aliyun 镜像、mavenCentral
 
 **注意**：`maven.wcpe.top` / `repo.wcpe.top` 偶有不可达，会表现为构建卡在解析自定义 fork（如 `reflex:1.2.5-wcpe.1`）。遇到「编译卡死」先查仓库连通性，不要误判为编译慢。

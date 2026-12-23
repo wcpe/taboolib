@@ -18,6 +18,17 @@ import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.commons.ClassRemapper
 import org.objectweb.asm.commons.Remapper
 
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        // Shadow 9 不再向脚本类路径暴露未重定位的 ASM，提供者构建脚本显式声明。
+        classpath("org.ow2.asm:asm:9.9")
+        classpath("org.ow2.asm:asm-commons:9.9")
+    }
+}
+
 // 共享模式提供者插件：合并本仓库构建的框架模块（保持 taboolib.* 原包名），
 // 按 TabooLib 共享规则把 Kotlin / 协程引用重定位到版本号命名空间，
 // 供各 release 作为可手动安装/更新的 TabooLibProvider-<version>.jar 发布。

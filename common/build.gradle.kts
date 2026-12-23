@@ -38,6 +38,10 @@ tasks.named("compileJava") {
     dependsOn(generateReflexVersion)
 }
 
+tasks.named("compileKotlin") {
+    dependsOn(generateReflexVersion)
+}
+
 tasks.named("kotlinSourcesJar") {
     dependsOn(generateReflexVersion)
 }

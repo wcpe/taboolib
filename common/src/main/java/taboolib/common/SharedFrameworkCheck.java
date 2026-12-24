@@ -126,7 +126,7 @@ public final class SharedFrameworkCheck {
         List<String> mismatches = new ArrayList<>();
         // 键名字面量必须用 "!x".substring(1) 形式书写：jar-relocator 会改写以 kotlin/taboolib
         // 开头的字符串字面量（非共享重定位插件内嵌本类时），直接写字面量会导致键查找失配。
-        compare(mismatches, PrimitiveSettings.ID, own.getProperty(PrimitiveSettings.ID), PrimitiveSettings.TABOOLIB_VERSION);
+        compareTaboolib(mismatches, own.getProperty(PrimitiveSettings.ID), PrimitiveSettings.TABOOLIB_VERSION);
         String kotlinKey = "!kotlin".substring(1);
         compare(mismatches, kotlinKey, own.getProperty(kotlinKey), PrimitiveSettings.KOTLIN_VERSION);
         String coroutinesKey = "!kotlin-coroutines".substring(1);
@@ -138,17 +138,84 @@ public final class SharedFrameworkCheck {
             }
             String message = t(
                     "插件 \"" + pluginName + "\" 与运行中的共享 TabooLib 框架版本不兼容：" + detail + "\n" +
-                            "共享框架下所有插件必须使用完全一致的 TabooLib/Kotlin 版本构建，" +
-                            "否则 Kotlin 重定位命名空间（kotlin{版本}.*）与模块类引用必然失配。\n" +
-                            "修复方式：用与提供者相同的版本重新构建本插件；或升级/降级提供者插件；" +
+                            "TabooLib 主版允许向前兼容（运行版本不低于插件声明且主版相同即放行），" +
+                            "但 Kotlin 重定位命名空间（kotlin{版本}.*）必须与运行框架完全一致，否则运行期会失配。\n" +
+                            "修复方式：用与提供者相同的 Kotlin/协程版本重新构建本插件；或升级/降级提供者插件；" +
                             "或在 env.properties 中设置 shared-compat=warn（或 JVM 参数 -Dtaboolib.shared-compat=warn）强行放行（风险自担）。",
                     "Plugin \"" + pluginName + "\" is incompatible with the running shared TabooLib framework:" + detail + "\n" +
-                            "Under a shared framework every plugin must be built with exactly the same TabooLib/Kotlin versions, " +
-                            "otherwise the relocated Kotlin namespace (kotlin{version}.*) and module class references will mismatch.\n" +
-                            "Fix: rebuild this plugin with the same versions as the provider; or upgrade/downgrade the provider plugin; " +
+                            "The TabooLib major version is forward-compatible (the running version must be at least the declared version, same major), " +
+                            "but the relocated Kotlin namespace (kotlin{version}.*) must match the running framework exactly, otherwise it will mismatch at runtime.\n" +
+                            "Fix: rebuild this plugin with the same Kotlin/coroutines versions as the provider; or upgrade/downgrade the provider plugin; " +
                             "or set shared-compat=warn in env.properties (or JVM argument -Dtaboolib.shared-compat=warn) to force proceeding at your own risk."
             );
             report(mode, pluginName, message);
+        }
+    }
+
+    /**
+     * TabooLib 版本比对：**向前兼容**，不做字符串严格相等。
+     * <p>
+     * 规则（「不要那么严格、要向前兼容」的需求）：
+     * <ol>
+     *     <li>两边都能解析为版本号时：<b>主版（major）相同且运行版本不低于插件声明版本</b>即视为兼容——
+     *         提供者比插件新（如插件按 6.3 构建、提供者 6.4）放行；提供者比插件旧则仍然拒绝；</li>
+     *     <li>任一无法解析（例如 {@code 6.4.0-SNAPSHOT} 这类非数字段)）时退回字符串相等比较；</li>
+     *     <li>插件未声明该键（构建产物不完整）仍然算失配。</li>
+     * </ol>
+     * <p>
+     * 为什么只放宽这一个键：{@code taboolib} 是框架主版，向前兼容的语义成立；而 Kotlin 与协程的
+     * 重定位命名空间（{@code kotlin2321.*}）是按版本号逐段拼出来的，Kotlin 版本差一点就会类找不到，
+     * 因此那两项仍然保持 {@link #compare} 的严格相等。
+     */
+    private static void compareTaboolib(List<String> mismatches, String own, String actual) {
+        if (own == null) {
+            mismatches.add(PrimitiveSettings.ID + t("：插件未声明（构建产物不完整），运行版本 ", ": not declared by the plugin (incomplete build artifact), running version ") + actual);
+            return;
+        }
+        if (isTaboolibVersionCompatible(own, actual)) {
+            if (!own.equals(actual)) {
+                // 向前兼容放行：提供者更新且主版相同。只打调试日志，不阻载。
+                PrimitiveIO.debug(
+                        "共享框架版本向前兼容放行：插件声明 taboolib={0}，运行版本 {1}（同主版且运行版本不低于声明版本）。",
+                        own, actual
+                );
+            }
+            return;
+        }
+        mismatches.add(PrimitiveSettings.ID + t("：插件声明 ", ": plugin declares ") + own + t("，运行版本 ", ", running version ") + actual);
+    }
+
+    /**
+     * 判断「插件声明的 TabooLib 版本」能否在「运行版本」下运行（向前兼容规则）。
+     * <p>
+     * 规则：
+     * <ol>
+     *     <li>字符串完全相等 → 兼容；</li>
+     *     <li>两边都能解析为版本号且<b>主版（major）相同、运行版本不低于声明版本</b> → 兼容
+     *         （例如插件按 6.3 构建、提供者 6.4：放行；提供者比插件旧：不兼容）；</li>
+     *     <li>任一无法解析 → 不兼容（退回调用处的严格字符串比较）。</li>
+     * </ol>
+     * <p>
+     * 包内可见（非 private）：供同包单元测试直接验证这条规则。
+     */
+    static boolean isTaboolibVersionCompatible(String declared, String running) {
+        if (declared == null || running == null) {
+            return false;
+        }
+        if (declared.equals(running)) {
+            return true;
+        }
+        try {
+            taboolib.common.shares.LeafLibraryVersion a = taboolib.common.shares.LeafLibraryVersion.parse(declared);
+            taboolib.common.shares.LeafLibraryVersion b = taboolib.common.shares.LeafLibraryVersion.parse(running);
+            // 主版必须相同：6.x 不能跑到 7.x 上（跨主版语义不兼容）
+            if (a.getMajor() != b.getMajor()) {
+                return false;
+            }
+            // 运行版本不低于声明版本：提供者更新或相等都放行
+            return b.compareTo(a) >= 0;
+        } catch (Throwable ex) {
+            return false;
         }
     }
 

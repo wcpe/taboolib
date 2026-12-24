@@ -77,27 +77,6 @@ public final class LeafLibraryVersion implements Comparable<LeafLibraryVersion> 
         return raw;
     }
 
-    /**
-     * 主版本号（major）。用于「同主版才允许向前兼容」的判定。
-     */
-    public long getMajor() {
-        return major;
-    }
-
-    /**
-     * 次版本号（minor）。
-     */
-    public long getMinor() {
-        return minor;
-    }
-
-    /**
-     * 修订号（patch）。
-     */
-    public long getPatch() {
-        return patch;
-    }
-
     @Override
     public int compareTo(@NotNull LeafLibraryVersion other) {
         int cmp = Long.compare(major, other.major);

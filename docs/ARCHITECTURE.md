@@ -511,13 +511,14 @@ Paper 的插件类解析顺序为：父级（服务端）→ **自身 jar** → 
   `sharedTabooLibProviderName` 覆盖，默认 `TabooLib`）。
 - **`PrimitiveSettings` 全局只读首个加载者 jar 的配置**：框架类被共享后，其静态初始化
   只执行一次，读到的 `env.properties` / `version.properties` 永远是提供者的。
-  消费者的版本声明靠 `SharedFrameworkCheck` 经自己的类加载器单独读取校验。
+  消费者的 `env.properties` 由 `SharedFrameworkCheck` 经自己的类加载器单独读取用于模块补全；
+  版本声明**不比对**（不做版本校验）。
 
 `env` 中的 `sharedTabooLib` 与 `bundleModules` 互斥；**`sharedTabooLib` 默认开启**。仅声明 `bundleModules = true` 且未显式设置 `sharedTabooLib` 时自动按独立包处理；显式关闭共享（`sharedTabooLib = false`）且未选择自打包时沿用传统按需下载模式。`sharedTabooLibFallback` 必须搭配有效共享模式，不能单独开启（关闭共享后单独开启会报错）。
 
 | 形态 | 配置 | Bukkit 对提供者的依赖 | 语义 |
 |---|---|---|---|
-| 瘦消费者（默认） | 不设置，或 `env { sharedTabooLib = true }` | `depend: [TabooLib]` | 不含框架字节，保留原包名和模块声明；默认严格校验版本 |
+| 瘦消费者（默认） | 不设置，或 `env { sharedTabooLib = true }` | `depend: [TabooLib]` | 不含框架字节，保留原包名和模块声明；不做版本校验 |
 | 独立包 | `env { bundleModules = true }`（未显式开启共享） | 无 | 内嵌所选模块，默认重定位 |
 | 提供者 | 在独立包的 `version` 块中加 `skipTabooLibRelocate = true` | 无 | 保留原包名 `taboolib.*` 供瘦消费者共享 |
 | 回退变体 | `env { sharedTabooLibFallback = true }`（保持共享开启） | `softdepend: [TabooLib]` | 保留引导代码并自托管，即使存在提供者也优先使用自身副本；并非全量内嵌，仍可能下载模块 |
@@ -525,30 +526,20 @@ Paper 的插件类解析顺序为：父级（服务端）→ **自身 jar** → 
 
 框架 GitHub Release 会附带同版本的 `TabooLibProvider-<version>.jar`（插件名 `TabooLib`，保持 `taboolib.*` 原包名并内嵌上述模块）；共享服务端由管理员手动安装/更新到 `plugins/` 后重启，不提供运行期自动下载提供者。
 
-### 版本兼容校验（SharedFrameworkCheck）
+### 共享框架入口（SharedFrameworkCheck）
 
 瘦消费者在构造期比较「框架类的定义加载器」与「自己 main 类的加载器」：不同即说明运行在
-别人的框架上，必须校验自己 jar 内 `version.properties` 声明的 `taboolib` / `kotlin` /
-`kotlin-coroutines` 三个键。
+别人的框架上，此时只做**模块补全**（见下一节），**不做任何版本校验**。
 
-**`taboolib` 键向前兼容，不做字符串严格相等**：主版（major）相同且运行版本不低于插件
-声明版本即放行（插件按 6.3 构建、提供者 6.4 → 放行；提供者比插件旧、或跨主版 → 仍拒绝；
-任一侧无法解析为版本号时退回字符串相等）。放行时只留一条 debug 日志，不阻载。
-理由：框架主版向前兼容语义成立，运维上「提供者升了版、旧插件继续跑」是常态。
-
-**`kotlin` / `kotlin-coroutines` 两个键仍然要求字符串完全一致**：Kotlin 重定位命名空间按
-版本号区分（`kotlin{版本}.*`），任何失配都会在运行期以 NoClassDefFoundError 爆发。
+**为什么不校验版本**：TabooLib 默认向前兼容旧版本 API，运维也会直接换用最新版提供者；
+把消费者 jar 里的 `taboolib` / `kotlin` / `kotlin-coroutines` 版本号与运行框架做比对
+（无论严格相等还是主版向前兼容）都会在没有必要时拒载插件。因此这里**完全不比版本号**，
+任何版本的瘦消费者都直接放行；真缺类时运行期自然会以 `NoClassDefFoundError` 暴露。
 
 **配置读取必须直读插件 jar 条目**（`JarFile`），不得经插件类加载器资源解析：
 Paper 的资源解析严格按插件隔离，但 BungeeCord/Velocity 的插件类加载器是跨插件聚合的
 （共享框架成立的同一前提），`getResource` 会返回提供者 jar 里的同名资源，
-校验与模块补全被静默旁路。直读 jar 在所有平台上无条件正确。
-
-级别由 `shared-compat` 控制（env.properties / 服务端根目录 env.properties / `-Dtaboolib.shared-compat`）：
-
-- `strict`（默认）：失配即拒绝加载本插件，打印双语错误明细与修复指引；
-- `warn`：打印醒目警告后继续（风险自担）；
-- `off`：不校验。
+模块补全被静默旁路。直读 jar 在所有平台上无条件正确。
 
 ### 模块补全（ensurePluginModules）
 
@@ -581,7 +572,8 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 ### 共享模式的固有限制
 
 - 共享插件与提供者的 **Kotlin / 协程版本必须完全一致**（`kotlin{版本}.*` 命名空间按版本号
-  区分，strict 校验强制保证）；**TabooLib 主版向前兼容**（运行版本不低于插件声明且同主版即放行）；
+  区分：Kotlin 版本不同会导致类找不到，这是运行期硬约束而非校验）；TabooLib 主版本身
+  **不校验版本**（向前兼容，任何版本的瘦消费者都放行）；
 - 模块级 `@Awake` 副作用（监听器注册、全局单例）在每个插件的生命周期里各执行一遍，
   模块自身需保证幂等；
 - `Reflex.clearCaches()` 是进程级清理，一个插件到 ACTIVE/DISABLE 会影响其他插件的重建
@@ -596,7 +588,7 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 - **共享拓扑**（胖提供者 + 两个瘦消费者）：各插件 `Plugin.getInstance()` 各归各、
   生命周期完整、`@Awake` 按插件唤醒、注入缓存键隔离、全程零错误；
-- **版本失配**：strict 下消费者被拒载且错误明细准确（其他插件不受影响），warn 下警告放行；
+- **版本校验**：已移除——任何版本的瘦消费者都直接放行（不再比对版本号）；
 - **模块补全**：消费者独有的模块被加载一次（init 单次执行）、生命周期任务经 retro
   传播在全部三个插件上下文各执行一遍、模块内 `@Awake` 经扫描代数重建后逐插件命中；
   CONST 阶段任务的 retro 立即执行实测触发（补全期已越过 CONST 的插件各执行一遍），
@@ -626,12 +618,12 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 1. **部署一个提供者插件**（默认名 `TabooLib`），框架、Kotlin 和协程版本与所有消费者一致；
 2. 共享消费者使用 `sharedTabooLib = true` 构建。无提供者且要内嵌所选模块时，改用 `bundleModules = true` 独立包；
-3. 版本升级：**Kotlin / 协程版本必须提供者与全部消费者同批重建**（这两项 strict 相等校验，
-   混版本会被拦截——静默混版本必然在运行期爆炸）；TabooLib 主版向前兼容，提供者升版后旧插件
-   仍可加载（仅放行「运行版本 ≥ 声明版本且同主版」的情况，降级仍被拦）。特别注意：**框架模块的修复
+3. 版本升级：**运行期不做版本校验，任何版本的消费者都放行**（TabooLib 默认向前兼容旧版 API）。
+   但 Kotlin 重定位命名空间（`kotlin{版本}.*`）是运行期硬约束：提供者与消费者的 Kotlin/协程
+   版本若不同，运行期仍可能 `NoClassDefFoundError`，发布前请对齐。特别注意：**框架模块的修复
    （如 ConfigLoader）必须重建提供者才生效**——探针命中时运行的是提供者内嵌的
    模块字节，消费者侧下载的同名模块永远不会被加载；
-4. 临时放行失配可用 `-Dtaboolib.shared-compat=warn` 观察影响面，但不得作为常态；
+4. 无版本放行开关（`shared-compat` 已移除）；旧版 `env.properties` 里写着的该键会被忽略；
 5. 重定位缓存在 `cache/taboolib/`：源构件同名覆盖更新会按内容指纹自动重建，
    不需要手动清理；怀疑污染时整目录删除即可（纯缓存）。
 

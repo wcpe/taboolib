@@ -11,9 +11,11 @@ import java.sql.Statement;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class DatabaseTest {
 
@@ -47,10 +49,12 @@ public class DatabaseTest {
                 first.setAutoCommit(false);
                 execute(first, "INSERT INTO test_data (value) VALUES ('first')");
 
+                CountDownLatch secondWriteStarted = new CountDownLatch(1);
                 Future<?> concurrentWrite = executorService.submit(new Runnable() {
                     @Override
                     public void run() {
                         try (Connection second = dataSource.getConnection()) {
+                            secondWriteStarted.countDown();
                             execute(second, "INSERT INTO test_data (value) VALUES ('second')");
                         } catch (Exception e) {
                             throw new RuntimeException(e);
@@ -58,7 +62,7 @@ public class DatabaseTest {
                     }
                 });
 
-                Thread.sleep(250);
+                assertTrue(secondWriteStarted.await(2, TimeUnit.SECONDS));
                 first.commit();
                 concurrentWrite.get(2, TimeUnit.SECONDS);
             }
@@ -68,6 +72,7 @@ public class DatabaseTest {
             }
         } finally {
             executorService.shutdownNow();
+            executorService.awaitTermination(2, TimeUnit.SECONDS);
         }
     }
 

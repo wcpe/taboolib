@@ -524,7 +524,7 @@ Paper 的插件类解析顺序为：父级（服务端）→ **自身 jar** → 
 | 回退变体 | `env { sharedTabooLibFallback = true }`（保持共享开启） | `softdepend: [TabooLib]` | 保留引导代码并自托管，即使存在提供者也优先使用自身副本；并非全量内嵌，仍可能下载模块 |
 | 传统按需下载 | `env { sharedTabooLib = false }` | 无 | 关闭共享，沿用运行期按需下载模块的旧模式 |
 
-框架 GitHub Release 会附带同版本的 `TabooLibProvider-<version>.jar`（插件名 `TabooLib`，保持 `taboolib.*` 原包名并内嵌上述模块）；共享服务端由管理员手动安装/更新到 `plugins/` 后重启，不提供运行期自动下载提供者。
+框架 GitHub Release 会附带同版本的 `TabooLibProvider-<version>.jar`（插件名 `TabooLib`，保持 `taboolib.*` 原包名并内嵌上述模块）；同时发布 Maven 坐标 `top.wcpe.taboolib:provider:<version>`，便于构建工具获取同一份提供者构件。共享服务端由管理员手动安装/更新到 `plugins/` 后重启，不提供运行期自动下载提供者。
 
 ### 共享框架入口（SharedFrameworkCheck）
 
@@ -636,11 +636,12 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 ./gradlew :common-util:build         # 单模块
 ./gradlew :platform:platform-bukkit-impl:build
 ./gradlew publishToMavenLocal -Pversion=6.4.0-local  # 仅发布到本地 Maven
+./gradlew :provider:publishToMavenLocal -Pversion=6.4.0 -PdevLocal  # 发布提供者 6.4.0-local
 ```
 
 两仓独立定版。构建优先用 `-Pversion`，否则取当前提交的 `vX.Y.Z` 标签（允许预发布后缀，去掉 `v`）；没有精确标签时，按最近有效标签、提交距离和短哈希推导开发版，无有效标签则使用开发版默认值。框架各模块使用同一版本。
 
-正式发布仅在推送有效版本标签时触发。工作流先测试并校验坐标，再发布 Maven 构件、创建对应的 GitHub Release。PR 更新会自动发布快照：版本优先取手动输入，否则由最近的有效 `vX.Y.Z` 标签追加 `-SNAPSHOT`；仓库暂无有效标签时使用默认目标快照版本（框架 `6.4.0-SNAPSHOT`、Gradle 插件 `3.0.0-SNAPSHOT`），快照只发布到 `maven-snapshots` 并上传产物，不改 Release。框架、构建插件均不自动发布共享提供者。
+正式发布仅在推送有效版本标签时触发。工作流先测试并校验坐标，再发布 Maven 构件、创建对应的 GitHub Release。PR 更新会自动发布快照：版本优先取手动输入，否则由最近的有效 `vX.Y.Z` 标签追加 `-SNAPSHOT`；仓库暂无有效标签时使用默认目标快照版本（框架 `6.4.0-SNAPSHOT`、Gradle 插件 `3.0.0-SNAPSHOT`），快照只发布到 `maven-snapshots` 并上传产物，不改 Release。共享提供者同步发布为 `top.wcpe.taboolib:provider:<version>`，正式版进入 release 仓库，`-SNAPSHOT` 版本进入 snapshots 仓库。
 
 - JDK：构建用 JDK 21，产物 `jvmTarget = 1.8`
 - 构建工具：Gradle `9.9.3`

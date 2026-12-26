@@ -8,11 +8,14 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import java.net.URLClassLoader
 
 /**
  * 共享空间的注册表行为：进程级唯一、并发登记幂等、键污染隔离。
  */
+@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class SharedLibrarySpaceTest {
 
     private val spaceKey = SharedLibrarySpace.REGISTRY_PREFIX + "loader"

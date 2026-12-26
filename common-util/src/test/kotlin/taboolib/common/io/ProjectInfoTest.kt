@@ -2,12 +2,15 @@ package taboolib.common.io
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 
 /**
  * 验证未重定位与已重定位环境下的 TabooLib 根包路径。
  *
  * @author sky
  */
+@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class ProjectInfoTest {
 
     @Test

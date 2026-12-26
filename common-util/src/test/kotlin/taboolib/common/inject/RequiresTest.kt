@@ -6,12 +6,15 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import org.tabooproject.reflex.ReflexClass
 import taboolib.common.Requires
 
 /**
  * @Requires 注解条件检查的单元测试
  */
+@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class RequiresTest {
 
     private val testProperties = mutableListOf<String>()

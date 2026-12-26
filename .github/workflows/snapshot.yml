@@ -1,72 +1,45 @@
-name: PR 快照发布
+name: 手动快照发布
 
-# PR 与手动触发时发布快照：框架模块进入 maven-snapshots，提供者 jar 作为运行产物，
-# 并在 PR 下更新一条快照说明，方便直接试用。
+# 手动触发发布快照：框架模块进入 maven-snapshots，提供者 jar 作为运行产物。
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    branches: [main]
   workflow_dispatch:
     inputs:
       version:
-        description: 目标正式版本（留空则将最近稳定 vX.Y.Z 的修订号加一，再追加 -SNAPSHOT）
-        required: false
+        description: 完整快照版本，例如 6.5.0-SNAPSHOT
+        required: true
         default: ''
 
 concurrency:
-  group: snapshot-${{ github.event.pull_request.number || github.ref }}
+  group: snapshot-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   snapshot:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
     steps:
       - name: 检出代码
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
           fetch-tags: true
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
 
-      - name: 从 Git 标签推导快照版本
+      - name: 读取显式快照版本
         id: snapshot_version
         env:
-          INPUT_VERSION: ${{ github.event.inputs.version || '' }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
           set -euo pipefail
           version="$(printf '%s' "$INPUT_VERSION" | tr -d '[:space:]')"
           if [ -z "$version" ]; then
-            stable_tag_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-            base=""
-            while IFS= read -r tag; do
-              if [ -n "$tag" ] && [[ "$tag" =~ $stable_tag_pattern ]]; then
-                base="${tag#v}"
-                echo "根据最近稳定标签 ${tag} 推导下一版本：${base}"
-                break
-              fi
-            done < <(git tag --merged HEAD --list 'v*' --sort=-version:refname)
-            if [ -n "$base" ]; then
-              IFS='.' read -r major minor patch <<< "$base"
-              version="${major}.${minor}.$((patch + 1))"
-            else
-              version="6.4.1"
-              echo "没有可作为快照基准的稳定标签，使用默认目标版本：${version}"
-            fi
+            echo "::error::必须显式提供快照版本，请在手动运行时填写 version。"
+            exit 1
           fi
-          version="${version#v}"
-          case "$version" in
-            *-SNAPSHOT) ;;
-            *) version="${version}-SNAPSHOT" ;;
-          esac
           snapshot_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?-SNAPSHOT$'
           if [[ ! "$version" =~ $snapshot_pattern ]]; then
-            echo "::error::快照版本必须是有效的 Maven 版本并以 -SNAPSHOT 结尾：$version"
+            echo "::error::快照版本必须是完整的 Maven 版本并以 -SNAPSHOT 结尾，例如 6.5.0-SNAPSHOT：$version"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -122,34 +95,3 @@ jobs:
           name: taboolib-provider-${{ steps.snapshot_version.outputs.version }}-${{ steps.snapshot_version.outputs.short_sha }}
           path: provider/build/libs/TabooLibProvider-${{ steps.snapshot_version.outputs.version }}.jar
           if-no-files-found: error
-
-      - name: 在 PR 写入快照说明
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
-          SNAPSHOT_SHORT_SHA: ${{ steps.snapshot_version.outputs.short_sha }}
-        run: |
-          set -euo pipefail
-          cat > snapshot-comment.md <<EOF
-          <!-- taboolib-pr-snapshot -->
-          ## PR 快照已发布
-
-          - 框架版本：\`${SNAPSHOT_VERSION}\`
-          - 仓库：\`https://maven.wcpe.top/repository/maven-snapshots/\`
-          - Gradle 插件使用配套快照：\`top.wcpe.taboolib\` 版本 \`3.0.0-SNAPSHOT\`
-          - 共享提供者：本次运行产物 \`taboolib-provider-${SNAPSHOT_VERSION}-${SNAPSHOT_SHORT_SHA}\`，内含 \`TabooLibProvider-${SNAPSHOT_VERSION}.jar\`，下载后放入服务端 \`plugins/\` 手动安装
-          - 构建提交：\`${GITHUB_SHA}\`（短哈希 \`${SNAPSHOT_SHORT_SHA}\`）
-          - 运行详情：${RUN_URL}
-          EOF
-          comment_id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/${{ github.event.pull_request.number }}/comments" \
-            --jq '.[] | select(.body | contains("<!-- taboolib-pr-snapshot -->")) | .id' \
-            | tail -n 1 || true)"
-          if [ -n "$comment_id" ]; then
-            if ! gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -f body="$(cat snapshot-comment.md)"; then
-              gh pr comment "${{ github.event.pull_request.number }}" --repo "$GITHUB_REPOSITORY" --body-file snapshot-comment.md
-            fi
-          else
-            gh pr comment "${{ github.event.pull_request.number }}" --repo "$GITHUB_REPOSITORY" --body-file snapshot-comment.md
-          fi

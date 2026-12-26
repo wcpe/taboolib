@@ -641,7 +641,7 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 两仓独立定版。构建优先用 `-Pversion`，否则取当前提交的 `vX.Y.Z` 标签（允许预发布后缀，去掉 `v`）；没有精确标签时，按最近有效标签、提交距离和短哈希推导开发版，无有效标签则使用开发版默认值。框架各模块使用同一版本。
 
-正式发布仅在推送有效版本标签时触发。工作流先测试并校验坐标，再发布 Maven 构件、创建对应的 GitHub Release。PR 更新会自动发布下一正式版本的快照：版本优先取手动输入，否则把最近的稳定 `vX.Y.Z` 标签修订号加一后追加 `-SNAPSHOT`，例如 `v6.4.0` 推导为 `6.4.1-SNAPSHOT`。快照的 Maven 坐标保持标准 `6.4.1-SNAPSHOT`，PR 说明和构件名称同时记录当前提交短哈希，便于定位具体构建。快照只发布到 `maven-snapshots` 并上传产物，不改 Release。共享提供者同步发布为 `top.wcpe.taboolib:provider:<version>`，正式版进入 release 仓库，`-SNAPSHOT` 版本进入 snapshots 仓库。
+正式发布仅在推送有效版本标签时触发。工作流先测试并校验坐标，再发布 Maven 构件、创建对应的 GitHub Release。快照工作流只支持手动运行，必须显式填写完整版本，缺少版本或格式不正确时直接失败。快照的 Maven 坐标保持标准 `X.Y.Z-SNAPSHOT`，构件名称同时记录当前提交短哈希，便于定位具体构建。快照只发布到 `maven-snapshots` 并上传产物，不改 Release。共享提供者同步发布为 `top.wcpe.taboolib:provider:<version>`，正式版进入 release 仓库，`-SNAPSHOT` 版本进入 snapshots 仓库。
 
 - JDK：构建用 JDK 21，产物 `jvmTarget = 1.8`
 - 构建工具：Gradle `9.9.3`

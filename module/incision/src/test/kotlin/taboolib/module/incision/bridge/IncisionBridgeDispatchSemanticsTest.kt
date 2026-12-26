@@ -1,9 +1,7 @@
-package taboolib.module.incision.bridge
+package io.izzel.incision.bridge
 
-import io.izzel.incision.bridge.IncisionBridge
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -54,15 +52,25 @@ class IncisionBridgeDispatchSemanticsTest {
             )
 
             cls.getMethod("setThrowing", Boolean::class.javaPrimitiveType).invoke(null, true)
-            val stderr = captureErr { IncisionBridge.dispatch(cls, signature, null, emptyArray<Any?>()) }
+            val diagnostics = mutableListOf<String>()
+            IncisionBridge.setDiagnosticSink { diagnostics += it }
+            try {
+                IncisionBridge.dispatch(cls, signature, null, emptyArray<Any?>())
+            } finally {
+                IncisionBridge.setDiagnosticSink(null)
+            }
 
-            assertTrue(
-                stderr.contains("local dispatch failed: java.lang.reflect.InvocationTargetException"),
-                "handler 异常必须以 InvocationTargetException 形态进入日志（与反射路径一致），实际输出:\n$stderr",
-            )
-            assertFalse(
-                stderr.contains("IllegalStateException"),
-                "MethodHandle 的原始异常不得直接漏到日志里，实际输出:\n$stderr",
+            val expected = try {
+                dispatchMethod.invoke(null, signature, null, emptyArray<Any?>())
+                "no-error"
+            } catch (t: Throwable) {
+                t.toString()
+            }
+            assertEquals(2, diagnostics.size, "失败路由应记录本地调用失败和最终不可用两条诊断")
+            assertEquals(
+                "[Incision][Bridge] local dispatch failed: $expected",
+                diagnostics[0],
+                "handler 异常必须以反射路径的包装类型进入结构化诊断接收器",
             )
         } finally {
             IncisionBridge.unregisterLocalDispatcher(cls.classLoader)
@@ -97,17 +105,22 @@ class IncisionBridgeDispatchSemanticsTest {
 
         try {
             IncisionBridge.registerLocalDispatcher(cls)
-            val stderr = captureErr {
+            val diagnostics = mutableListOf<String>()
+            IncisionBridge.setDiagnosticSink { diagnostics += it }
+            try {
                 assertNull(
                     IncisionBridge.dispatch(cls, signature, null, emptyArray<Any?>()),
                     "无法调用的路由不得被当成命中，返回值必须是 null",
                 )
+            } finally {
+                IncisionBridge.setDiagnosticSink(null)
             }
-            assertTrue(
-                stderr.contains("local dispatch failed: $expectedReflectionError"),
-                "兜底路径必须仍然调用 Method.invoke 并打印同样的错误，期望包含" +
-                    "「local dispatch failed: $expectedReflectionError」，实际输出:\n$stderr",
-            )        } finally {
+            assertEquals(
+                listOf("[Incision][Bridge] local dispatch failed: $expectedReflectionError"),
+                diagnostics,
+                "兜底路径必须仍然调用 Method.invoke 并通过结构化诊断接收器报告同样的错误",
+            )
+        } finally {
             IncisionBridge.unregisterLocalDispatcher(cls.classLoader)
         }
     }
@@ -122,19 +135,6 @@ class IncisionBridgeDispatchSemanticsTest {
         val bytes = IncisionBridgeDispatchSemanticsTest::class.java.classLoader
             .getResourceAsStream(path)!!.use { it.readBytes() }
         return Class.forName(fixtureName, true, FixtureLoader(fixtureName, bytes))
-    }
-
-    /** 捕获 System.err —— Bridge 的失败路径只通过 stderr 暴露，这是它唯一的可观察出口。 */
-    private fun captureErr(block: () -> Unit): String {
-        val original = System.err
-        val buffer = java.io.ByteArrayOutputStream()
-        System.setErr(java.io.PrintStream(buffer, true, "UTF-8"))
-        try {
-            block()
-        } finally {
-            System.setErr(original)
-        }
-        return buffer.toString("UTF-8")
     }
 
     /** child-first 仅作用于夹具类，确保测试与 Bridge 仍然共享同一份 JUnit / Bridge 类型。 */

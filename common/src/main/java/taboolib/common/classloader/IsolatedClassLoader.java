@@ -88,7 +88,6 @@ public class IsolatedClassLoader extends URLClassLoader {
         excludedClasses.add("taboolib.common.PrimitiveIO");
         excludedClasses.add("taboolib.common.PrimitiveSettings");
         excludedClasses.add("taboolib.common.SharedFrameworkCheck");
-        excludedClasses.add("taboolib.common.SharedFrameworkCheck$CompatMode");
         excludedClasses.add("taboolib.common.platform.Platform");
         excludedClasses.add("taboolib.common.platform.PlatformSide");
 

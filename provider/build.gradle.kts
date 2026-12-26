@@ -309,3 +309,43 @@ val providerJar = tasks.register<ProviderJarTask>("providerJar") {
 tasks.named("build") {
     dependsOn(providerJar)
 }
+
+// 提供者使用独立坐标发布，避免与普通框架模块的发布构件混淆。
+val providerPublicationVersion = project.version.toString().let { version ->
+    if ((project.hasProperty("devLocal") || project.hasProperty("dev")) && !version.endsWith("-local")) {
+        "$version-local"
+    } else {
+        version
+    }
+}
+
+publishing {
+    repositories {
+        val releaseRepository = "https://maven.wcpe.top/repository/maven-tabooproject-release/"
+        val snapshotRepository = "https://maven.wcpe.top/repository/maven-snapshots/"
+        maven {
+            name = "wcpe"
+            url = uri(if (providerPublicationVersion.endsWith("-SNAPSHOT")) snapshotRepository else releaseRepository)
+            credentials {
+                username = project.findProperty("wcpeUsername").toString()
+                password = project.findProperty("wcpePassword").toString()
+            }
+            authentication {
+                create<org.gradle.authentication.http.BasicAuthentication>("basic")
+            }
+        }
+        mavenLocal()
+    }
+    publications {
+        create<org.gradle.api.publish.maven.MavenPublication>("maven") {
+            groupId = project.group.toString()
+            artifactId = "provider"
+            version = providerPublicationVersion
+            artifact(providerJar)
+            pom {
+                name.set("TabooLibProvider")
+                description.set("TabooLib 共享运行时提供者插件")
+            }
+        }
+    }
+}

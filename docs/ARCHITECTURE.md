@@ -3,7 +3,7 @@
 > 本文是 TabooLib 的架构总览。面向「要改这个框架」或「要排查运行时问题」的开发者与 AI 智能体。
 > 文中所有机制均以源码为依据，关键类/文件路径均标注，便于核对。
 >
-> 目标版：框架 `6.4.0`、Gradle 插件 `3.0.0`（均尚未发布）。历史基线为 `6.3.0-wcpe.14`，实测记录保留当时版本。
+> 下一版：框架 `6.4.1`、Gradle 插件 `3.0.0`。历史基线为 `6.3.0-wcpe.14`，实测记录保留当时版本。
 
 ---
 
@@ -333,7 +333,7 @@ enable-isolated-classloader=false
    plugins { id("top.wcpe.taboolib") version "3.0.0" }
 
    taboolib {
-       version { taboolib = "6.4.0"; skipKotlin = true }  // 只跳过下载，不负责内嵌 Kotlin
+       version { taboolib = "6.4.1"; skipKotlin = true }  // 只跳过下载，不负责内嵌 Kotlin
        env { install(Basic, Bukkit) }
        relocate("org.objectweb.asm", "your.pkg.shadow.asm")  // 按需重定位
    }
@@ -511,37 +511,35 @@ Paper 的插件类解析顺序为：父级（服务端）→ **自身 jar** → 
   `sharedTabooLibProviderName` 覆盖，默认 `TabooLib`）。
 - **`PrimitiveSettings` 全局只读首个加载者 jar 的配置**：框架类被共享后，其静态初始化
   只执行一次，读到的 `env.properties` / `version.properties` 永远是提供者的。
-  消费者的版本声明靠 `SharedFrameworkCheck` 经自己的类加载器单独读取校验。
+  消费者的 `env.properties` 由 `SharedFrameworkCheck` 经自己的类加载器单独读取用于模块补全；
+  版本声明**不比对**（不做版本校验）。
 
 `env` 中的 `sharedTabooLib` 与 `bundleModules` 互斥；**`sharedTabooLib` 默认开启**。仅声明 `bundleModules = true` 且未显式设置 `sharedTabooLib` 时自动按独立包处理；显式关闭共享（`sharedTabooLib = false`）且未选择自打包时沿用传统按需下载模式。`sharedTabooLibFallback` 必须搭配有效共享模式，不能单独开启（关闭共享后单独开启会报错）。
 
 | 形态 | 配置 | Bukkit 对提供者的依赖 | 语义 |
 |---|---|---|---|
-| 瘦消费者（默认） | 不设置，或 `env { sharedTabooLib = true }` | `depend: [TabooLib]` | 不含框架字节，保留原包名和模块声明；默认严格校验版本 |
+| 瘦消费者（默认） | 不设置，或 `env { sharedTabooLib = true }` | `depend: [TabooLib]` | 不含框架字节，保留原包名和模块声明；不做版本校验 |
 | 独立包 | `env { bundleModules = true }`（未显式开启共享） | 无 | 内嵌所选模块，默认重定位 |
 | 提供者 | 在独立包的 `version` 块中加 `skipTabooLibRelocate = true` | 无 | 保留原包名 `taboolib.*` 供瘦消费者共享 |
 | 回退变体 | `env { sharedTabooLibFallback = true }`（保持共享开启） | `softdepend: [TabooLib]` | 保留引导代码并自托管，即使存在提供者也优先使用自身副本；并非全量内嵌，仍可能下载模块 |
 | 传统按需下载 | `env { sharedTabooLib = false }` | 无 | 关闭共享，沿用运行期按需下载模块的旧模式 |
 
-框架 GitHub Release 会附带同版本的 `TabooLibProvider-<version>.jar`（插件名 `TabooLib`，保持 `taboolib.*` 原包名并内嵌上述模块）；共享服务端由管理员手动安装/更新到 `plugins/` 后重启，不提供运行期自动下载提供者。
+框架 GitHub Release 会附带同版本的 `TabooLibProvider-<version>.jar`（插件名 `TabooLib`，保持 `taboolib.*` 原包名并内嵌上述模块）；同时发布 Maven 坐标 `top.wcpe.taboolib:provider:<version>`，便于构建工具获取同一份提供者构件。共享服务端由管理员手动安装/更新到 `plugins/` 后重启，不提供运行期自动下载提供者。
 
-### 版本兼容校验（SharedFrameworkCheck）
+### 共享框架入口（SharedFrameworkCheck）
 
 瘦消费者在构造期比较「框架类的定义加载器」与「自己 main 类的加载器」：不同即说明运行在
-别人的框架上，必须校验自己 jar 内 `version.properties` 声明的 `taboolib` / `kotlin` /
-`kotlin-coroutines` 三个键与运行中框架的值完全一致——Kotlin 重定位命名空间按版本号区分
-（`kotlin{版本}.*`），任何失配都会在运行期以 NoClassDefFoundError 爆发。
+别人的框架上，此时只做**模块补全**（见下一节），**不做任何版本校验**。
+
+**为什么不校验版本**：TabooLib 默认向前兼容旧版本 API，运维也会直接换用最新版提供者；
+把消费者 jar 里的 `taboolib` / `kotlin` / `kotlin-coroutines` 版本号与运行框架做比对
+（无论严格相等还是主版向前兼容）都会在没有必要时拒载插件。因此这里**完全不比版本号**，
+任何版本的瘦消费者都直接放行；真缺类时运行期自然会以 `NoClassDefFoundError` 暴露。
 
 **配置读取必须直读插件 jar 条目**（`JarFile`），不得经插件类加载器资源解析：
 Paper 的资源解析严格按插件隔离，但 BungeeCord/Velocity 的插件类加载器是跨插件聚合的
 （共享框架成立的同一前提），`getResource` 会返回提供者 jar 里的同名资源，
-校验与模块补全被静默旁路。直读 jar 在所有平台上无条件正确。
-
-级别由 `shared-compat` 控制（env.properties / 服务端根目录 env.properties / `-Dtaboolib.shared-compat`）：
-
-- `strict`（默认）：失配即拒绝加载本插件，打印双语错误明细与修复指引；
-- `warn`：打印醒目警告后继续（风险自担）；
-- `off`：不校验。
+模块补全被静默旁路。直读 jar 在所有平台上无条件正确。
 
 ### 模块补全（ensurePluginModules）
 
@@ -573,7 +571,9 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 ### 共享模式的固有限制
 
-- 所有共享插件必须用**完全一致的 TabooLib/Kotlin 版本**构建（strict 校验强制保证）；
+- 共享插件与提供者的 **Kotlin / 协程版本必须完全一致**（`kotlin{版本}.*` 命名空间按版本号
+  区分：Kotlin 版本不同会导致类找不到，这是运行期硬约束而非校验）；TabooLib 主版本身
+  **不校验版本**（向前兼容，任何版本的瘦消费者都放行）；
 - 模块级 `@Awake` 副作用（监听器注册、全局单例）在每个插件的生命周期里各执行一遍，
   模块自身需保证幂等；
 - `Reflex.clearCaches()` 是进程级清理，一个插件到 ACTIVE/DISABLE 会影响其他插件的重建
@@ -588,7 +588,7 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 - **共享拓扑**（胖提供者 + 两个瘦消费者）：各插件 `Plugin.getInstance()` 各归各、
   生命周期完整、`@Awake` 按插件唤醒、注入缓存键隔离、全程零错误；
-- **版本失配**：strict 下消费者被拒载且错误明细准确（其他插件不受影响），warn 下警告放行；
+- **版本校验**：已移除——任何版本的瘦消费者都直接放行（不再比对版本号）；
 - **模块补全**：消费者独有的模块被加载一次（init 单次执行）、生命周期任务经 retro
   传播在全部三个插件上下文各执行一遍、模块内 `@Awake` 经扫描代数重建后逐插件命中；
   CONST 阶段任务的 retro 立即执行实测触发（补全期已越过 CONST 的插件各执行一遍），
@@ -618,11 +618,12 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 1. **部署一个提供者插件**（默认名 `TabooLib`），框架、Kotlin 和协程版本与所有消费者一致；
 2. 共享消费者使用 `sharedTabooLib = true` 构建。无提供者且要内嵌所选模块时，改用 `bundleModules = true` 独立包；
-3. 版本升级必须**提供者与全部消费者同批重建**——混版本部署会被 strict 校验拦截，
-   这正是设计意图（静默混版本必然在运行期爆炸）。特别注意：**框架模块的修复
+3. 版本升级：**运行期不做版本校验，任何版本的消费者都放行**（TabooLib 默认向前兼容旧版 API）。
+   但 Kotlin 重定位命名空间（`kotlin{版本}.*`）是运行期硬约束：提供者与消费者的 Kotlin/协程
+   版本若不同，运行期仍可能 `NoClassDefFoundError`，发布前请对齐。特别注意：**框架模块的修复
    （如 ConfigLoader）必须重建提供者才生效**——探针命中时运行的是提供者内嵌的
    模块字节，消费者侧下载的同名模块永远不会被加载；
-4. 临时放行失配可用 `-Dtaboolib.shared-compat=warn` 观察影响面，但不得作为常态；
+4. 无版本放行开关（`shared-compat` 已移除）；旧版 `env.properties` 里写着的该键会被忽略；
 5. 重定位缓存在 `cache/taboolib/`：源构件同名覆盖更新会按内容指纹自动重建，
    不需要手动清理；怀疑污染时整目录删除即可（纯缓存）。
 
@@ -634,12 +635,13 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 ./gradlew build                      # 全量构建
 ./gradlew :common-util:build         # 单模块
 ./gradlew :platform:platform-bukkit-impl:build
-./gradlew publishToMavenLocal -Pversion=6.4.0-local  # 仅发布到本地 Maven
+./gradlew publishToMavenLocal -Pversion=6.4.1-local  # 仅发布到本地 Maven
+./gradlew :provider:publishToMavenLocal -Pversion=6.4.1 -PdevLocal  # 发布提供者 6.4.1-local
 ```
 
 两仓独立定版。构建优先用 `-Pversion`，否则取当前提交的 `vX.Y.Z` 标签（允许预发布后缀，去掉 `v`）；没有精确标签时，按最近有效标签、提交距离和短哈希推导开发版，无有效标签则使用开发版默认值。框架各模块使用同一版本。
 
-正式发布仅在推送有效版本标签时触发。工作流先测试并校验坐标，再发布 Maven 构件、创建对应的 GitHub Release。PR 更新会自动发布快照：版本优先取手动输入，否则由最近的有效 `vX.Y.Z` 标签追加 `-SNAPSHOT`；仓库暂无有效标签时使用默认目标快照版本（框架 `6.4.0-SNAPSHOT`、Gradle 插件 `3.0.0-SNAPSHOT`），快照只发布到 `maven-snapshots` 并上传产物，不改 Release。框架、构建插件均不自动发布共享提供者。
+正式发布仅在推送有效版本标签时触发。工作流先测试并校验坐标，再发布 Maven 构件、创建对应的 GitHub Release。PR 更新会自动发布下一正式版本的快照：版本优先取手动输入，否则把最近的稳定 `vX.Y.Z` 标签修订号加一后追加 `-SNAPSHOT`，例如 `v6.4.0` 推导为 `6.4.1-SNAPSHOT`。快照的 Maven 坐标保持标准 `6.4.1-SNAPSHOT`，PR 说明和构件名称同时记录当前提交短哈希，便于定位具体构建。快照只发布到 `maven-snapshots` 并上传产物，不改 Release。共享提供者同步发布为 `top.wcpe.taboolib:provider:<version>`，正式版进入 release 仓库，`-SNAPSHOT` 版本进入 snapshots 仓库。
 
 - JDK：构建用 JDK 21，产物 `jvmTarget = 1.8`
 - 构建工具：Gradle `9.9.3`

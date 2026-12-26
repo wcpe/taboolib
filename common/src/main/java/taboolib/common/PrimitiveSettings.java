@@ -241,20 +241,6 @@ public class PrimitiveSettings {
     public static final String[] BUNDLED_MODULES = RUNTIME_PROPERTIES.getProperty("bundled-modules", "").split(",");
 
     /**
-     * 共享框架版本兼容校验级别。
-     * <p>
-     * 瘦消费者插件（自身 jar 不含 taboolib.* 字节）运行在别人提供的共享框架上时，
-     * 其 jar 内声明的 taboolib/kotlin/kotlin-coroutines 版本必须与运行中的框架一致，
-     * 否则类解析与 Kotlin 重定位命名空间必然失配（NoClassDefFoundError）。
-     * <ul>
-     *     <li>{@code strict}（默认）：失配即拒绝加载本插件，打印双语错误与修复指引；</li>
-     *     <li>{@code warn}：打印醒目警告后继续加载（风险自担）；</li>
-     *     <li>{@code off}：不校验。</li>
-     * </ul>
-     */
-    public static final String SHARED_COMPAT = RUNTIME_PROPERTIES.getProperty("shared-compat", getProperty(ID + ".shared-compat", "strict")).trim().toLowerCase();
-
-    /**
      * 格式化版本号
      */
     public static String formatVersion(String str) {

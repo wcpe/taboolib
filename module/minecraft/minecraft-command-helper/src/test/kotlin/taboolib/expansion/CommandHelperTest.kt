@@ -105,12 +105,8 @@ class CommandHelperTest {
         val result = CommandHelper.buildHelperText("test", listOf(add, remove))
         val lines = result.lines()
         assertEquals("§cUsage: /test", lines[0])
-        assert(lines[1].contains("§7├── ") && lines[1].contains("§cadd") && lines[1].contains("§7<player>")) {
-            "第二行应包含 ├── add <player>，实际：${lines[1]}"
-        }
-        assert(lines[2].contains("§7└── ") && lines[2].contains("§cremove") && lines[2].contains("§7<player>")) {
-            "第三行应包含 └── remove <player>，实际：${lines[2]}"
-        }
+        assertEquals("        §7├── §cadd §7<player>", lines[1])
+        assertEquals("        §7└── §cremove §7<player>", lines[2])
     }
 
     @Test
@@ -125,8 +121,7 @@ class CommandHelperTest {
         visible.parent = parent
         hidden.parent = parent
         val result = CommandHelper.buildHelperText("test", listOf(parent))
-        assert(!result.contains("§chidden")) { "hidden 节点不应出现在输出中，实际：$result" }
-        assert(result.contains("§cvisible")) { "visible 节点应出现在输出中，实际：$result" }
+        assertEquals("§cUsage: /test §cparent §cvisible", result)
     }
 
     @Test
@@ -144,8 +139,8 @@ class CommandHelperTest {
         val b = literal("b", index = 0)
         val result = CommandHelper.buildHelperText("longcmd", listOf(a, b))
         val lines = result.lines()
-        assert(lines[1].startsWith("        §7├── ")) { "期望 8 空格缩进，实际：'${lines[1]}'" }
-        assert(lines[2].startsWith("        §7└── ")) { "期望 8 空格缩进，实际：'${lines[2]}'" }
+        assertEquals("        §7├── §ca", lines[1])
+        assertEquals("        §7└── §cb", lines[2])
     }
 
     @Test
@@ -156,9 +151,9 @@ class CommandHelperTest {
         val c = literal("c", index = 0)
         val result = CommandHelper.buildHelperText("test", listOf(a, b, c))
         val lines = result.lines()
-        assert(lines[1].contains("§7├── §ca")) { "a 应使用 ├──，实际：${lines[1]}" }
-        assert(lines[2].contains("§7├── §cb")) { "b 应使用 ├──，实际：${lines[2]}" }
-        assert(lines[3].contains("§7└── §cc")) { "c 应使用 └──，实际：${lines[3]}" }
+        assertEquals("        §7├── §ca", lines[1])
+        assertEquals("        §7├── §cb", lines[2])
+        assertEquals("        §7└── §cc", lines[3])
     }
 
     // ===== buildDescriptionHelperText 测试 =====
@@ -168,7 +163,7 @@ class CommandHelperTest {
         // leaf literal 节点有描述时，应在行尾追加 " §7- §c描述" 格式
         val add = literal("add", description = "添加玩家", index = 0)
         val result = CommandHelper.buildDescriptionHelperText("test", listOf(add))
-        assert(result.contains("§7- §c添加玩家")) { "应包含描述，实际：$result" }
+        assertEquals("§cUsage: /test §cadd §7- §c添加玩家", result)
     }
 
     @Test
@@ -180,7 +175,7 @@ class CommandHelperTest {
         add.children.add(player)
         player.parent = add
         val result = CommandHelper.buildDescriptionHelperText("test", listOf(add))
-        assert(result.contains("§7- §c添加对象")) { "literal 描述应传递到叶子节点，实际：$result" }
+        assertEquals("§cUsage: /test §cadd §7<player> §7- §c添加对象", result)
     }
 
     @Test
@@ -188,7 +183,7 @@ class CommandHelperTest {
         // leaf dynamic 节点有描述时，应在行尾追加描述
         val player = dynamic("player", description = "目标玩家", index = 0)
         val result = CommandHelper.buildDescriptionHelperText("test", listOf(player))
-        assert(result.contains("§7- §c目标玩家")) { "应包含 dynamic 描述，实际：$result" }
+        assertEquals("§cUsage: /test §7<player> §7- §c目标玩家", result)
     }
 
     @Test
@@ -197,8 +192,14 @@ class CommandHelperTest {
         val add = literal("add", description = "添加", index = 0)
         val remove = literal("remove", description = "删除", index = 0)
         val result = CommandHelper.buildDescriptionHelperText("test", listOf(add, remove))
-        assert(result.contains("§7- §c添加")) { "add 描述应存在，实际：$result" }
-        assert(result.contains("§7- §c删除")) { "remove 描述应存在，实际：$result" }
+        assertEquals(
+            listOf(
+                "§cUsage: /test",
+                "        §7├── §cadd §7- §c添加",
+                "        §7└── §cremove §7- §c删除",
+            ),
+            result.lines(),
+        )
     }
 
     @Test
@@ -206,7 +207,7 @@ class CommandHelperTest {
         // 描述字段以 @ 开头时，应通过 langResolver 解析为实际文本
         val add = literal("add", description = "@cmd.add.desc", index = 0)
         val result = CommandHelper.buildDescriptionHelperText("test", listOf(add)) { key -> "描述:$key" }
-        assert(result.contains("§7- §c描述:cmd.add.desc")) { "描述应被解析，实际：$result" }
+        assertEquals("§cUsage: /test §cadd §7- §c描述:cmd.add.desc", result)
     }
 
     @Test
@@ -214,7 +215,7 @@ class CommandHelperTest {
         // 无描述的 leaf 节点不应追加 "§7- §c" 分隔符
         val add = literal("add", index = 0)
         val result = CommandHelper.buildDescriptionHelperText("test", listOf(add))
-        assert(!result.contains("§7- §c")) { "无描述时不应追加分隔符，实际：$result" }
+        assertEquals("§cUsage: /test §cadd", result)
     }
 
     @Test
@@ -262,35 +263,15 @@ class CommandHelperTest {
         assertEquals("§cUsage: /plugin", lines[0])
 
         // reload 行：leaf literal，末尾追加描述
-        assert(lines[1].contains("§7├── ") && lines[1].contains("§creload") && lines[1].contains("§7- §c重载插件配置")) {
-            "reload 行格式不符，实际：${lines[1]}"
-        }
+        assertEquals("        §7├── §creload §7- §c重载插件配置", lines[1])
 
         // enable 行：literal + dynamic <name>，末尾追加描述
-        assert(
-            lines[2].contains("§7├── ") && lines[2].contains("§cenable") && lines[2].contains("§7<name>") && lines[2].contains(
-                "§7- §c启用插件"
-            )
-        ) {
-            "enable 行格式不符，实际：${lines[2]}"
-        }
+        assertEquals("        §7├── §cenable §7<name> §7- §c启用插件", lines[2])
 
         // disable 行：literal + dynamic <name>，末尾追加描述
-        assert(
-            lines[3].contains("§7├── ") && lines[3].contains("§cdisable") && lines[3].contains("§7<name>") && lines[3].contains(
-                "§7- §c禁用插件"
-            )
-        ) {
-            "disable 行格式不符，实际：${lines[3]}"
-        }
+        assertEquals("        §7├── §cdisable §7<name> §7- §c禁用插件", lines[3])
 
         // info 行：literal + dynamic <name> + optional [<page>]，末尾追加描述
-        assert(
-            lines[4].contains("§7└── ") && lines[4].contains("§cinfo") && lines[4].contains("§7<name>") && lines[4].contains(
-                "§8[<page>]"
-            ) && lines[4].contains("§7- §c查看插件信息")
-        ) {
-            "info 行格式不符，实际：${lines[4]}"
-        }
+        assertEquals("        §7└── §cinfo §7<name> §8[<page>] §7- §c查看插件信息", lines[4])
     }
 }

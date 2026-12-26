@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Opcodes
 import java.io.File
@@ -15,6 +17,7 @@ import java.io.File
  * 隔离模式共享兜底：共享空间中的叶子库类可被 IsolatedClassLoader 解析，
  * 未注入共享空间的类仍然抛 ClassNotFoundException（不误放）。
  */
+@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class IsolatedClassLoaderSharedFallbackTest {
 
     private val spaceKey = SharedLibrarySpace.REGISTRY_PREFIX + "loader"

@@ -181,17 +181,16 @@ class SupplierLazyTest {
     @Test
     fun `test supplier lazy toString`() {
         val lazy1 = supplierLazy<String, Int> { it.length }
-        assertTrue(lazy1.toString().contains("not initialized"))
+        assertEquals("SupplierLazy value not initialized yet.", lazy1.toString())
 
         lazy1["test"]
-        assertFalse(lazy1.toString().contains("not initialized"))
+        assertEquals("4", lazy1.toString())
 
         val lazy2 = supplierLazy<String, Int>(typeIsolation = true) { it.length }
-        assertTrue(lazy2.toString().contains("not initialized"))
+        assertEquals("SupplierLazy(typeIsolation) value not initialized yet.", lazy2.toString())
 
         lazy2["test"]
-        assertTrue(lazy2.toString().contains("typeIsolation"))
-        assertTrue(lazy2.toString().contains("1 type(s)"))
+        assertEquals("SupplierLazy(typeIsolation) with 1 type(s) initialized", lazy2.toString())
     }
 
     @Test

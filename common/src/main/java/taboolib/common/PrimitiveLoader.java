@@ -787,17 +787,9 @@ public class PrimitiveLoader {
             TabooLibContext.suppressInference(suppressed);
         }
         properties.put(registryKey, "loaded");
-        // 非 strict 模式下版本失配被强行放行：探针按运行版本的模块 jar 判定可解析性，
-        // 证明不了消费者字节内嵌引用（按其构建期版本命名空间）真实存在，
-        // 成功日志必须附带该限定，避免给人虚假的兼容信心。
-        // 与 SharedFrameworkCheck.CompatMode.parse 的语义一致：strict 为默认，仅 warn/off 为非严格
-        String compatValue = PrimitiveSettings.SHARED_COMPAT;
-        boolean strictMode = compatValue == null || (!"warn".equalsIgnoreCase(compatValue.trim()) && !"off".equalsIgnoreCase(compatValue.trim()));
         PrimitiveIO.println(t(
-                "共享框架模块补全：已为插件 \"" + pluginName + "\" 加载模块 " + module + "（进程内首个声明者）"
-                        + (strictMode ? "" : "。【注意】非 strict 兼容模式下版本失配被强行放行，模块可用性未按消费者构建版本验证"),
+                "共享框架模块补全：已为插件 \"" + pluginName + "\" 加载模块 " + module + "（进程内首个声明者）",
                 "Shared framework module completion: loaded module " + module + " for plugin \"" + pluginName + "\" (first declarer in process)"
-                        + (strictMode ? "" : ". [NOTE] Version mismatch was force-tolerated under non-strict mode; module availability was NOT verified against the consumer's build version")
         ));
     }
 

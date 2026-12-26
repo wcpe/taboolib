@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import java.io.File
 
 /**
@@ -16,6 +18,7 @@ import java.io.File
  *
  * 这里通过 taboolib.dev 系统属性显式控制 IS_DEV_MODE 来覆盖两条分支。
  */
+@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class PrimitiveLoaderSha1Test {
 
     @TempDir

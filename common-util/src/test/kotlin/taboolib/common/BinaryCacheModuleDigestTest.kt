@@ -1,8 +1,8 @@
 package taboolib.common
 
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import taboolib.common.io.extraLoadedFiles
@@ -43,7 +43,11 @@ class BinaryCacheModuleDigestTest {
             val after = BinaryCache.primarySrcVersion
 
             assertNotEquals(before, after, "模块集合变化后缓存版本必须变，否则残缺缓存会被永久命中")
-            assertTrue(after.contains(BinaryCache.modulesDigest), "版本串必须包含模块摘要")
+            assertEquals(
+                "${PrimitiveSettings.TABOOLIB_VERSION}:${BinaryCache.primarySrcDigest}:${BinaryCache.modulesDigest}",
+                after,
+                "版本串必须由 TabooLib 版本、主 jar 摘要和模块摘要组成",
+            )
         } finally {
             module.delete()
         }
@@ -55,7 +59,7 @@ class BinaryCacheModuleDigestTest {
         extraLoadedFiles.clear()
         val a = BinaryCache.primarySrcVersion
         val b = BinaryCache.primarySrcVersion
-        assertTrue(a == b, "同一时刻重复读取必须得到同一个版本，否则缓存永远无法命中")
+        assertEquals(a, b, "同一时刻重复读取必须得到同一个版本，否则缓存永远无法命中")
     }
 
     @Test

@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
  * Incision 字节码桥 — 所有被 incision 织入的 INVOKESTATIC 调用都指向这里。
@@ -42,6 +43,30 @@ public final class IncisionBridge {
     private IncisionBridge() {}
 
     private static final Object BYPASS_MISS = new Object();
+
+    /**
+     * 诊断输出接收器。默认直接写入标准错误，测试可在内存中接收结构化消息，避免劫持全局输出流。
+     * 该字段只用于桥自身的诊断路径，不改变 dispatch 的返回值和异常语义。
+     */
+    private static volatile Consumer<String> diagnosticSink;
+
+    /** 仅供同包测试注入内存诊断接收器，传入 null 恢复标准错误输出。 */
+    static void setDiagnosticSink(Consumer<String> sink) {
+        diagnosticSink = sink;
+    }
+
+    private static void reportDiagnostic(String message) {
+        Consumer<String> sink = diagnosticSink;
+        if (sink != null) {
+            try {
+                sink.accept(message);
+                return;
+            } catch (Throwable ignored) {
+                // 诊断接收器不能影响桥的业务路径，失败时回退到标准错误。
+            }
+        }
+        System.err.println(message);
+    }
 
     /**
      * 路由句柄类型：3 参与 4 参两种 dispatch 统一归一化到这一种。
@@ -146,7 +171,7 @@ public final class IncisionBridge {
                     if (localResult != null) result = localResult;
                     invoked = true;
                 } catch (Throwable t) {
-                    System.err.println("[Incision][Bridge] local dispatch failed: " + t);
+                    reportDiagnostic("[Incision][Bridge] local dispatch failed: " + t);
                 }
             }
             if (invoked) return result;
@@ -157,11 +182,11 @@ public final class IncisionBridge {
             try {
                 return invokeRoute(m, systemHandle, host, targetSignature, self, args);
             } catch (Throwable t) {
-                System.err.println("[Incision][Bridge] system host dispatch failed: " + t);
+                reportDiagnostic("[Incision][Bridge] system host dispatch failed: " + t);
             }
         }
         // 精确 loader 路由失败属于生命周期错误，不能静默伪装成 advice 未命中。
-        System.err.println("[Incision][Bridge] dispatch unavailable: owner=" +
+        reportDiagnostic("[Incision][Bridge] dispatch unavailable: owner=" +
             (ownerClass == null ? "null" : ownerClass.getName()) + " loader=" + definingLoader +
             " localLeases=" + localCache.size() + " targetRoutes=" + targetRoutes.size() +
             " target=" + targetSignature);
@@ -179,7 +204,7 @@ public final class IncisionBridge {
                 Object result = local.invoke(null, targetSignature, self, args);
                 if (!isBypassMiss(result)) return result;
             } catch (Throwable t) {
-                System.err.println("[Incision][Bridge] local bypass dispatch failed: " + t);
+                reportDiagnostic("[Incision][Bridge] local bypass dispatch failed: " + t);
             }
         }
         return BYPASS_MISS;

@@ -48,12 +48,12 @@ jobs:
         # e2e 依赖真实服务端与外部网络，不在 CI 中运行；这里只跑纯单元测试
         # 仓库含有多个 buildFinished 清理器，项目并行时 Gradle 9 可能在文件快照阶段
         # 观察到已被其它子项目清理的输出目录。CI 关闭项目并行，保证测试和报告稳定。
-        run: ./gradlew test --no-daemon --no-parallel --max-workers=4 --console=plain --stacktrace
+        run: ./gradlew test -Pversion=6.4.1-SNAPSHOT --no-daemon --no-parallel --max-workers=4 --console=plain --stacktrace
 
       - name: 构建并校验共享 Provider
         # Provider 是共享瘦包插件的运行时底座，单元测试不会触发自定义 jar 组装任务。
         run: |
-          ./gradlew :provider:providerJar --no-daemon --no-parallel --max-workers=4 --console=plain --stacktrace
+          ./gradlew :provider:providerJar -Pversion=6.4.1-SNAPSHOT --no-daemon --no-parallel --max-workers=4 --console=plain --stacktrace
           python - <<'PY'
           import glob
           import zipfile

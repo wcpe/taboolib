@@ -3,7 +3,7 @@
 > 本文是 TabooLib 的架构总览。面向「要改这个框架」或「要排查运行时问题」的开发者与 AI 智能体。
 > 文中所有机制均以源码为依据，关键类/文件路径均标注，便于核对。
 >
-> 目标版：框架 `6.4.0`、Gradle 插件 `3.0.0`（均尚未发布）。历史基线为 `6.3.0-wcpe.14`，实测记录保留当时版本。
+> 下一版：框架 `6.4.1`、Gradle 插件 `3.0.0`。历史基线为 `6.3.0-wcpe.14`，实测记录保留当时版本。
 
 ---
 
@@ -333,7 +333,7 @@ enable-isolated-classloader=false
    plugins { id("top.wcpe.taboolib") version "3.0.0" }
 
    taboolib {
-       version { taboolib = "6.4.0"; skipKotlin = true }  // 只跳过下载，不负责内嵌 Kotlin
+       version { taboolib = "6.4.1"; skipKotlin = true }  // 只跳过下载，不负责内嵌 Kotlin
        env { install(Basic, Bukkit) }
        relocate("org.objectweb.asm", "your.pkg.shadow.asm")  // 按需重定位
    }
@@ -635,13 +635,13 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 ./gradlew build                      # 全量构建
 ./gradlew :common-util:build         # 单模块
 ./gradlew :platform:platform-bukkit-impl:build
-./gradlew publishToMavenLocal -Pversion=6.4.0-local  # 仅发布到本地 Maven
-./gradlew :provider:publishToMavenLocal -Pversion=6.4.0 -PdevLocal  # 发布提供者 6.4.0-local
+./gradlew publishToMavenLocal -Pversion=6.4.1-local  # 仅发布到本地 Maven
+./gradlew :provider:publishToMavenLocal -Pversion=6.4.1 -PdevLocal  # 发布提供者 6.4.1-local
 ```
 
 两仓独立定版。构建优先用 `-Pversion`，否则取当前提交的 `vX.Y.Z` 标签（允许预发布后缀，去掉 `v`）；没有精确标签时，按最近有效标签、提交距离和短哈希推导开发版，无有效标签则使用开发版默认值。框架各模块使用同一版本。
 
-正式发布仅在推送有效版本标签时触发。工作流先测试并校验坐标，再发布 Maven 构件、创建对应的 GitHub Release。PR 更新会自动发布快照：版本优先取手动输入，否则由最近的有效 `vX.Y.Z` 标签追加 `-SNAPSHOT`；仓库暂无有效标签时使用默认目标快照版本（框架 `6.4.0-SNAPSHOT`、Gradle 插件 `3.0.0-SNAPSHOT`），快照只发布到 `maven-snapshots` 并上传产物，不改 Release。共享提供者同步发布为 `top.wcpe.taboolib:provider:<version>`，正式版进入 release 仓库，`-SNAPSHOT` 版本进入 snapshots 仓库。
+正式发布仅在推送有效版本标签时触发。工作流先测试并校验坐标，再发布 Maven 构件、创建对应的 GitHub Release。PR 更新会自动发布下一正式版本的快照：版本优先取手动输入，否则把最近的稳定 `vX.Y.Z` 标签修订号加一后追加 `-SNAPSHOT`，例如 `v6.4.0` 推导为 `6.4.1-SNAPSHOT`。快照的 Maven 坐标保持标准 `6.4.1-SNAPSHOT`，PR 说明和构件名称同时记录当前提交短哈希，便于定位具体构建。快照只发布到 `maven-snapshots` 并上传产物，不改 Release。共享提供者同步发布为 `top.wcpe.taboolib:provider:<version>`，正式版进入 release 仓库，`-SNAPSHOT` 版本进入 snapshots 仓库。
 
 - JDK：构建用 JDK 21，产物 `jvmTarget = 1.8`
 - 构建工具：Gradle `9.9.3`

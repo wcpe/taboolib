@@ -27,7 +27,7 @@ TabooLib 正式创建于 2018/02/06, 为 Minecraft（Java 版）提供一个跨�
 
 ## 构件仓库
 
-**目标版（尚未发布）**：框架 `top.wcpe.taboolib:common:6.4.0`，Gradle 插件 `top.wcpe.taboolib:taboolib-gradle-plugin:3.0.0`。两仓独立按 `vX.Y.Z` 标签发布，不再每次提交都发版。旧版 `io.izzel.taboolib`（如 `6.3.0-<短哈希>`）请继续配套旧插件使用，已发布版本见 [Releases](https://github.com/wcpe/taboolib/releases/latest)。
+**下一版**：框架 `top.wcpe.taboolib:common:6.4.1`，Gradle 插件 `top.wcpe.taboolib:taboolib-gradle-plugin:3.0.0`。两仓独立按 `vX.Y.Z` 标签发布，不再每次提交都发版。旧版 `io.izzel.taboolib`（如 `6.3.0-<短哈希>`）请继续配套旧插件使用，已发布版本见 [Releases](https://github.com/wcpe/taboolib/releases/latest)。
 
 发布后，在 `settings.gradle.kts` 的 `pluginManagement.repositories` 中添加 `maven("https://maven.wcpe.top/repository/maven-releases/")`。在已有 Kotlin/JVM 工程的 `build.gradle.kts` 中添加以下配置。框架版本须显式指定，DSL 导入和业务代码的 `taboolib.*` 包名不变：
 
@@ -41,7 +41,7 @@ taboolib {
         install(Basic, Bukkit)
         repoTabooLib = "https://maven.wcpe.top/repository/maven-public/"
     }
-    version { taboolib = "6.4.0" }
+    version { taboolib = "6.4.1" }
 }
 ```
 

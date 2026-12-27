@@ -4,9 +4,8 @@ package taboolib.module.incision.gate
  * IncisionGate 的跨 ClassLoader 契约。
  *
  * 约定：**只用基础类型与 proxy 接口**，不允许出现插件 ClassLoader 中才存在的类型。
- * 真正的实现类由 GateBootstrapper 合成并通过 `Instrumentation.appendToSystemClassLoaderSearch`
- * 推入系统 ClassLoader；若 Instrumentation 不可用，则通过 Bukkit ServicesManager (Exchanges)
- * 共享实例，并由调用方以 invocation handler 代理。
+ * 真正的实现类由 [GateBootstrapper] 发布到跨 ClassLoader 共享槽位 [SharedGateSlot]（JDK 系统属性表），
+ * 各插件经同一槽位接入同一个实例，并由调用方以 invocation handler 代理。
  */
 interface IncisionGateApi {
 

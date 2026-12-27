@@ -7,14 +7,21 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
+import org.objectweb.asm.AnnotationVisitor
 import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Opcodes
 import org.objectweb.asm.commons.ClassRemapper
 import org.objectweb.asm.commons.Remapper
 
@@ -34,13 +41,17 @@ buildscript {
 // 供各 release 作为可手动安装/更新的 TabooLibProvider-<version>.jar 发布。
 // 核心模块与业务工具模块的选择与 TabooLibProvider 保持一致；模块自带的初始化入口
 // 从各模块源码资源读取，生成 bundled.properties，避免手工维护初始化清单。
-val providerModulePaths = listOf(
+// core 模块是两种平台提供者共用的引导集合。
+val coreModulePaths = listOf(
     ":common",
     ":common-env",
     ":common-util",
     ":common-legacy-api",
     ":common-platform-api",
-    ":common-reflex",
+    ":common-reflex"
+)
+
+val providerModulePaths = coreModulePaths + listOf(
     ":module:basic:basic-configuration",
     ":module:basic:basic-submit-chain",
     ":module:bukkit:bukkit-hook",
@@ -60,6 +71,14 @@ val providerModulePaths = listOf(
     ":module:minecraft:minecraft-kether",
     ":platform:platform-bukkit",
     ":platform:platform-bukkit-impl"
+)
+
+// Velocity 提供者变体：核心模块 + Velocity 平台实现 + incision（织入模块）。
+// 模块清单须覆盖 Velocity 消费者会声明的模块，否则消费者构造期会走模块补全重复加载。
+val providerVelocityModulePaths = coreModulePaths + listOf(
+    ":platform:platform-velocity",
+    ":platform:platform-velocity-impl",
+    ":module:incision"
 )
 
 // env.properties 的 bundled-modules 只登记非 core 模块（core 模块属于默认引导集合）。
@@ -85,17 +104,36 @@ val bundledModuleNames = listOf(
     "platform-bukkit-impl"
 )
 
-val providerInitSources = providerModulePaths.map { path ->
+val velocityBundledModuleNames = listOf(
+    "incision",
+    "platform-velocity",
+    "platform-velocity-impl"
+)
+
+fun providerInitFiles(modulePaths: List<String>) = modulePaths.map { path ->
     project(path).file("src/main/resources/META-INF/taboolib/extra.properties")
 }
 
-val providerMetadataDir = layout.buildDirectory.dir("generated/provider-resources")
-
-val generateProviderMetadata = tasks.register("generateProviderMetadata") {
-    val outputDir = providerMetadataDir
+/**
+ * 注册一份提供者元数据生成任务。
+ *
+ * @param platform `bukkit` 生成 plugin.yml；`velocity` 生成 velocity-plugin.json（不含 plugin.yml，
+ *                 Velocity 会拒绝带 plugin.yml 的插件 jar）
+ */
+fun registerProviderMetadataTask(
+    taskName: String,
+    outputDirProvider: Provider<Directory>,
+    modulePaths: List<String>,
+    bundledNames: List<String>,
+    platform: String,
+): TaskProvider<Task> = tasks.register(taskName) {
+    val outputDir = outputDirProvider
     val versionText = project.version.toString()
+    val initSources = providerInitFiles(modulePaths)
     outputs.dir(outputDir)
     inputs.property("version", versionText)
+    inputs.property("platform", platform)
+    inputs.property("bundled", bundledNames.joinToString(","))
     doLast {
         val root = outputDir.get().asFile
         root.deleteRecursively()
@@ -114,7 +152,7 @@ val generateProviderMetadata = tasks.register("generateProviderMetadata") {
         }
 
         val inits = linkedMapOf<String, String>()
-        providerInitSources.filter { it.isFile }.forEach { file ->
+        initSources.filter { it.isFile }.forEach { file ->
             val props = Properties()
             file.inputStream().use { props.load(it) }
             val method = props.getProperty("main-method")?.trim()
@@ -127,18 +165,31 @@ val generateProviderMetadata = tasks.register("generateProviderMetadata") {
             .sortedWith(compareBy({ priority(it.key) }, { it.key }))
             .joinToString("\n") { "${it.key}=${it.value}" }
 
-        writeText("plugin.yml", """
-            |# 由 TabooLib 构建插件生成
-            |
-            |name: TabooLib
-            |main: taboolib.platform.BukkitPlugin
-            |version: $versionText
-            |authors:
-            |  - 'WCPE'
-            |api-version: 1.13
-            |description: TabooLib 共享运行时提供者插件（taboolib.* 原包名，供其它插件复用）
-            |folia-supported: true
-            |""".trimMargin())
+        if (platform == "velocity") {
+            writeText("velocity-plugin.json", """
+                |{
+                |  "id": "taboolib",
+                |  "name": "TabooLib",
+                |  "version": "$versionText",
+                |  "description": "TabooLib 共享运行时提供者插件（Velocity，taboolib.* 原包名，供其它插件复用）",
+                |  "authors": ["WCPE"],
+                |  "main": "taboolib.platform.VelocityPlugin"
+                |}
+                |""".trimMargin())
+        } else {
+            writeText("plugin.yml", """
+                |# 由 TabooLib 构建插件生成
+                |
+                |name: TabooLib
+                |main: taboolib.platform.BukkitPlugin
+                |version: $versionText
+                |authors:
+                |  - 'WCPE'
+                |api-version: 1.13
+                |description: TabooLib 共享运行时提供者插件（taboolib.* 原包名，供其它插件复用）
+                |folia-supported: true
+                |""".trimMargin())
+        }
 
         writeText("META-INF/taboolib/env.properties", """
             |# 由 TabooLib 构建插件生成
@@ -155,7 +206,7 @@ val generateProviderMetadata = tasks.register("generateProviderMetadata") {
             |disable-on-unsupported-version=true
             |disable-when-primitive-loader-error=false
             |module=
-            |bundled-modules=${bundledModuleNames.joinToString(",")}
+            |bundled-modules=${bundledNames.joinToString(",")}
             |""".trimMargin())
 
         writeText("META-INF/taboolib/version.properties", """
@@ -178,6 +229,16 @@ val generateProviderMetadata = tasks.register("generateProviderMetadata") {
     }
 }
 
+val providerMetadataDir = layout.buildDirectory.dir("generated/provider-resources")
+val providerVelocityMetadataDir = layout.buildDirectory.dir("generated/provider-velocity-resources")
+
+val generateProviderMetadata = registerProviderMetadataTask(
+    "generateProviderMetadata", providerMetadataDir, providerModulePaths, bundledModuleNames, "bukkit"
+)
+val generateProviderVelocityMetadata = registerProviderMetadataTask(
+    "generateProviderVelocityMetadata", providerVelocityMetadataDir, providerVelocityModulePaths, velocityBundledModuleNames, "velocity"
+)
+
 /**
  * 提供者打包任务：只重定位 Kotlin / 协程引用，保留 taboolib.* 原包名。
  * 规则与 TabooLibGradle 插件的 shared 提供者保持一致（kotlin2321 / coroutines181）。
@@ -191,6 +252,17 @@ abstract class ProviderJarTask : DefaultTask() {
 
     @get:OutputFile
     abstract val outputJar: RegularFileProperty
+
+    // @com.velocitypowered.api.plugin.Plugin 注解里的构建期占位符（来自 platform-velocity 源码），
+    // 打包提供者时按实际值替换（与 TabooLib Gradle 插件的 PluginAnnotationVisitor 行为一致）。
+    @get:Input
+    abstract val pluginId: Property<String>
+
+    @get:Input
+    abstract val pluginName: Property<String>
+
+    @get:Input
+    abstract val pluginVersion: Property<String>
 
     private val skipKotlinAnnotations = listOf(
         "kotlin/annotation/Repeatable",
@@ -235,7 +307,31 @@ abstract class ProviderJarTask : DefaultTask() {
     private fun remapClass(bytes: ByteArray): ByteArray {
         val reader = ClassReader(bytes)
         val writer = ClassWriter(0)
-        reader.accept(ClassRemapper(writer, ProviderRemapper()), 0)
+        val remapper = ClassRemapper(writer, ProviderRemapper())
+        // 仅替换 Velocity 插件注解中的占位符，其余类原样透传（重定位交给 ClassRemapper）。
+        val annotationRewriter = object : ClassVisitor(Opcodes.ASM9, remapper) {
+            override fun visitAnnotation(descriptor: String, visible: Boolean): AnnotationVisitor? {
+                val delegate = super.visitAnnotation(descriptor, visible)
+                if (delegate != null && descriptor == "Lcom/velocitypowered/api/plugin/Plugin;") {
+                    return object : AnnotationVisitor(Opcodes.ASM9, delegate) {
+                        override fun visit(name: String?, value: Any?) {
+                            if (value is String) {
+                                super.visit(
+                                    name, value
+                                        .replace("@plugin_id@", pluginId.get())
+                                        .replace("@plugin_name@", pluginName.get())
+                                        .replace("@plugin_version@", pluginVersion.get())
+                                )
+                            } else {
+                                super.visit(name, value)
+                            }
+                        }
+                    }
+                }
+                return delegate
+            }
+        }
+        reader.accept(annotationRewriter, 0)
         return writer.toByteArray()
     }
 
@@ -293,6 +389,9 @@ val providerJar = tasks.register<ProviderJarTask>("providerJar") {
     description = "合并框架模块并生成 release 附带的 TabooLibProvider-<version>.jar"
     outputJar.set(layout.buildDirectory.file("libs/TabooLibProvider-${project.version}.jar"))
     metadataDir.set(providerMetadataDir)
+    pluginId.set("taboolib")
+    pluginName.set("TabooLib")
+    pluginVersion.set(project.version.toString())
     dependsOn(generateProviderMetadata)
     val sourceFiles = providerModulePaths.map { path ->
         val module = project(path)
@@ -306,8 +405,32 @@ val providerJar = tasks.register<ProviderJarTask>("providerJar") {
     sourceJars.from(sourceFiles)
 }
 
+// Velocity 版共享提供者插件：与 Bukkit 变体同源，但描述符为 velocity-plugin.json，
+// 打包核心模块 + Velocity 平台实现 + incision。
+val providerVelocityJar = tasks.register<ProviderJarTask>("providerVelocityJar") {
+    group = "build"
+    description = "合并框架模块并生成 Velocity 版共享提供者插件 TabooLibProvider-Velocity-<version>.jar"
+    outputJar.set(layout.buildDirectory.file("libs/TabooLibProvider-Velocity-${project.version}.jar"))
+    metadataDir.set(providerVelocityMetadataDir)
+    pluginId.set("taboolib")
+    pluginName.set("TabooLib")
+    pluginVersion.set(project.version.toString())
+    dependsOn(generateProviderVelocityMetadata)
+    val sourceFiles = providerVelocityModulePaths.map { path ->
+        val module = project(path)
+        val moduleJar = module.tasks.named<org.gradle.api.tasks.bundling.Jar>("jar")
+        val moduleShadowJar = module.tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar")
+        dependsOn(moduleJar)
+        dependsOn(moduleShadowJar)
+        moduleShadowJar.configure { dependsOn(moduleJar) }
+        moduleShadowJar.flatMap { it.archiveFile }
+    }
+    sourceJars.from(sourceFiles)
+}
+
 tasks.named("build") {
     dependsOn(providerJar)
+    dependsOn(providerVelocityJar)
 }
 
 // 提供者使用独立坐标发布，避免与普通框架模块的发布构件混淆。

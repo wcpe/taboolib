@@ -39,22 +39,27 @@ jobs:
           # 与发布工作流保持一致：仓库依赖 1.21.x NMS（v61）与 Hytale（hytale-server v65=Java 21），
           # 构建 JDK 必须为 21 才能读取全部依赖字节码；产物仍按 jvmTarget=1.8 输出
           java-version: '21'
-          cache: gradle
+
+      - name: 复用 Gradle 依赖和构建缓存
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: 授予 gradlew 执行权限
         run: chmod +x ./gradlew
 
-      - name: 运行单元测试
-        # e2e 依赖真实服务端与外部网络，不在 CI 中运行；这里只跑纯单元测试
-        # 仓库含有多个 buildFinished 清理器，项目并行时 Gradle 9 可能在文件快照阶段
-        # 观察到已被其它子项目清理的输出目录。CI 关闭项目并行，保证测试和报告稳定。
-        run: ./gradlew test --no-daemon --no-parallel --max-workers=4 --console=plain --stacktrace
-
-      - name: 构建并校验共享 Provider
-        # Provider 是共享瘦包插件的运行时底座，单元测试不会触发自定义 jar 组装任务。
+      - name: 运行单测、构建共享 Provider 并校验 Incision 原生构件
+        # PR 只为含测试源码的项目创建单测任务，classes 保留对全仓主源码的编译检查。
+        # verifyNative 仍在独立 JVM 中加载 JVMTI，避免影响单测。
+        env:
+          TEST_TASK: ${{ github.event_name == 'pull_request' && 'ciUnitTest' || 'test' }}
         run: |
-          ./gradlew :provider:providerJar --no-daemon --no-parallel --max-workers=4 --console=plain --stacktrace
-          python - <<'PY'
+          ./gradlew "$TEST_TASK" classes :provider:providerJar :module:incision:verifyNative \
+            --no-daemon --parallel --max-workers=4 --profile --console=plain --stacktrace
+
+      - name: 校验共享 Provider
+        shell: python
+        run: |
           import glob
           import zipfile
 
@@ -65,6 +70,9 @@ jobs:
               names = set(jar.namelist())
               required = {
                   'plugin.yml',
+                  'kether.yml',
+                  'datasource.yml',
+                  'taboolib/common/PrimitiveLoader.class',
                   'META-INF/taboolib/env.properties',
                   'META-INF/taboolib/version.properties',
                   'META-INF/taboolib/extra.properties',
@@ -79,11 +87,6 @@ jobs:
                   raise SystemExit('Provider plugin.yml 名称错误')
           print(f'Provider 构件校验通过：{paths[0]}')
 
-      - name: 校验 Incision 原生构件
-        # 该任务检查六个平台二进制、JNI_OnLoad、源码摘要，并在 Linux runner 实际加载 JVMTI。
-        # 它独立于 JUnit，避免 native 库加载污染测试 JVM。
-        run: ./gradlew :module:incision:verifyNative --no-daemon --no-parallel --max-workers=4 --console=plain --stacktrace
-
       - name: 收集测试报告
         # 测试失败时仍要上传报告，便于定位具体用例
         if: always()
@@ -91,6 +94,7 @@ jobs:
         with:
           name: test-reports
           path: |
+            build/reports/profile
             **/build/reports/tests/test
             **/build/test-results/test
           retention-days: 7

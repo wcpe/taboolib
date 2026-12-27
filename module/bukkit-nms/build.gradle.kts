@@ -19,7 +19,3 @@ dependencies {
     testImplementation(project(":common"))
     testImplementation(project(":common-util"))
 }
-
-gradle.buildFinished {
-    buildDir.deleteRecursively()
-}

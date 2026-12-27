@@ -50,20 +50,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
+
+      - name: 复用 Gradle 依赖和构建缓存
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
 
       - name: 授予 gradlew 执行权限
         run: chmod +x ./gradlew
 
-      - name: 测试并发布快照
+      - name: 运行单元测试并构建提供者快照
         env:
           SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
-          ORG_GRADLE_PROJECT_wcpeUsername: ${{ secrets.WCPE_USERNAME }}
-          ORG_GRADLE_PROJECT_wcpePassword: ${{ secrets.WCPE_PASSWORD }}
         run: |
-          set -euo pipefail
-          ./gradlew test publish :provider:providerJar -Pversion="$SNAPSHOT_VERSION" \
-            --no-daemon --console=plain --stacktrace
+          ./gradlew test :provider:providerJar -Pversion="$SNAPSHOT_VERSION" \
+            --no-daemon --parallel --max-workers=4 --console=plain --stacktrace
 
       - name: 校验提供者快照
         shell: python
@@ -88,6 +89,15 @@ jobs:
               if f'taboolib={version}' not in jar.read('META-INF/taboolib/version.properties').decode('utf-8'):
                   raise SystemExit('提供者快照版本信息不正确')
           print(f'提供者快照校验通过：{path}')
+
+      - name: 发布快照
+        env:
+          SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
+          ORG_GRADLE_PROJECT_wcpeUsername: ${{ secrets.WCPE_USERNAME }}
+          ORG_GRADLE_PROJECT_wcpePassword: ${{ secrets.WCPE_PASSWORD }}
+        run: |
+          ./gradlew publish -Pversion="$SNAPSHOT_VERSION" \
+            --no-daemon --parallel --max-workers=4 --console=plain --stacktrace
 
       - name: 上传提供者快照
         uses: actions/upload-artifact@v4

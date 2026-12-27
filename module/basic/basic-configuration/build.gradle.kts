@@ -44,7 +44,4 @@ tasks {
         // snakeyaml
         relocate("org.yaml.snakeyaml", "org.yaml.snakeyaml_2_6")
     }
-    withType<Test> {
-        dependsOn(project(":common-util").tasks.named("shadowJar"))
-    }
 }

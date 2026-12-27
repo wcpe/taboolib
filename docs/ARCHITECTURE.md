@@ -647,6 +647,7 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 - 构建工具：Gradle `9.9.3`
 - Kotlin 语言/运行时 `1.8.22`，构建插件 `1.9.24`（`languageVersion/apiVersion = 1.8` 保持元数据兼容），`-Xjvm-default=all`
 - Shadow `9.6.1`（`com.gradleup.shadow`；提供者构建脚本显式声明 ASM `9.9`）；`org.tabooproject → taboolib.library` 重定位在 shadowJar 任务中完成
+- 普通 `jar` 输出到 `build/plain-libs/`，供模块间依赖和单测使用。Maven 发布和 Provider 组装使用 `build/libs/` 下的 `shadowJar`。
 - 仓库：`repo.tabooproject.org`、`maven.wcpe.top`、aliyun 镜像、mavenCentral
 
 **注意**：`maven.wcpe.top` / `repo.wcpe.top` 偶有不可达，会表现为构建卡在解析自定义 fork（如 `reflex:1.2.5-wcpe.1`）。遇到「编译卡死」先查仓库连通性，不要误判为编译慢。
@@ -655,7 +656,9 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 ## 8. 测试
 
-- 单元测试：`./gradlew test`（CI 同款）
+- `./gradlew ciUnitTest` 按测试源目录自动选择项目，运行全部常规单测。
+- `./gradlew test` 还会编译没有单测的模块，主分支、手动构建和发布前使用此任务。
+- `./gradlew ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=4 --profile` 复现 PR 的 Gradle 步骤。独立的 `classes` 保留全仓编译检查，耗时报告保存在 `build/reports/profile/`。
 - 端到端：`userspace/e2e-harness`，基于 [mc-testkit](https://github.com/wcpe/mc-testkit)，会拉起真实 Paper/Folia 服务端并注入被测插件
 - e2e 不在 CI 默认跑
 

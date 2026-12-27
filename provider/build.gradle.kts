@@ -1,3 +1,4 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import java.io.BufferedOutputStream
 import java.util.Properties
 import java.util.jar.Attributes
@@ -139,6 +140,7 @@ fun registerProviderMetadataTask(
     inputs.property("version", versionText)
     inputs.property("platform", platform)
     inputs.property("bundled", bundledNames.joinToString(","))
+    inputs.files(initSources)
     if (platform == "bukkit") {
         inputs.files(providerDefaultResources.values)
     }
@@ -399,6 +401,11 @@ abstract class ProviderJarTask : DefaultTask() {
     }
 }
 
+// 从任务输出取文件，保留 Gradle 的构建依赖，确保只合并重定位后的构件。
+fun providerJars(paths: List<String>) = paths.map { path ->
+    project(path).tasks.named<ShadowJar>("shadowJar").flatMap { it.archiveFile }
+}
+
 val providerJar = tasks.register<ProviderJarTask>("providerJar") {
     group = "build"
     description = "合并框架模块并生成 release 附带的 TabooLibProvider-<version>.jar"
@@ -408,16 +415,7 @@ val providerJar = tasks.register<ProviderJarTask>("providerJar") {
     pluginName.set("TabooLib")
     pluginVersion.set(project.version.toString())
     dependsOn(generateProviderMetadata)
-    val sourceFiles = providerModulePaths.map { path ->
-        val module = project(path)
-        val moduleJar = module.tasks.named<org.gradle.api.tasks.bundling.Jar>("jar")
-        val moduleShadowJar = module.tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar")
-        dependsOn(moduleJar)
-        dependsOn(moduleShadowJar)
-        moduleShadowJar.configure { dependsOn(moduleJar) }
-        moduleShadowJar.flatMap { it.archiveFile }
-    }
-    sourceJars.from(sourceFiles)
+    sourceJars.from(providerJars(providerModulePaths))
 }
 
 // Velocity 版共享提供者插件：与 Bukkit 变体同源，但描述符为 velocity-plugin.json，
@@ -431,16 +429,7 @@ val providerVelocityJar = tasks.register<ProviderJarTask>("providerVelocityJar")
     pluginName.set("TabooLib")
     pluginVersion.set(project.version.toString())
     dependsOn(generateProviderVelocityMetadata)
-    val sourceFiles = providerVelocityModulePaths.map { path ->
-        val module = project(path)
-        val moduleJar = module.tasks.named<org.gradle.api.tasks.bundling.Jar>("jar")
-        val moduleShadowJar = module.tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar")
-        dependsOn(moduleJar)
-        dependsOn(moduleShadowJar)
-        moduleShadowJar.configure { dependsOn(moduleJar) }
-        moduleShadowJar.flatMap { it.archiveFile }
-    }
-    sourceJars.from(sourceFiles)
+    sourceJars.from(providerJars(providerVelocityModulePaths))
 }
 
 tasks.named("build") {

@@ -45,9 +45,6 @@ tasks.register<JavaExec>("verifyNative") {
     // 独立 JVM 中运行：native 库一经加载便无法在同一 JVM 内卸载，不能污染 Gradle daemon
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("taboolib.module.incision.verify.NativeVerify")
-    // classpath 里的 :common 产物由 shadowJar 生成，Gradle 无法从 FileCollection 推断，
-    // 必须显式声明，否则 Gradle 会按「隐式依赖」报错
-    dependsOn(project(":common").tasks.named("shadowJar"))
     args(
         layout.buildDirectory.dir("resources/main/native").get().asFile.absolutePath,
         layout.projectDirectory.dir("src/main/c").asFile.absolutePath,

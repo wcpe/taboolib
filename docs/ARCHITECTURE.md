@@ -658,7 +658,8 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 - `./gradlew ciUnitTest` 按测试源目录自动选择项目，运行全部常规单测。
 - `./gradlew test` 还会编译没有单测的模块，主分支、手动构建和发布前使用此任务。
-- `./gradlew ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=4 --profile` 复现 PR 的 Gradle 步骤。独立的 `classes` 保留全仓编译检查，耗时报告保存在 `build/reports/profile/`。
+- `./gradlew ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=4 --profile --info` 复现 PR 的 Gradle 步骤。独立的 `classes` 保留全仓编译检查，耗时报告保存在 `build/reports/profile/`。
+- 测试工作流在主分支和同仓库 PR 中写入 Gradle 缓存。PR 写入的缓存仅在该 PR 内复用，外部 PR 和发布工作流只读。对照冷、热缓存时，等首次运行保存缓存后再重跑同一提交，分别检查缓存恢复日志、依赖下载和 `FROM-CACHE` 任务数。
 - 端到端：`userspace/e2e-harness`，基于 [mc-testkit](https://github.com/wcpe/mc-testkit)，会拉起真实 Paper/Folia 服务端并注入被测插件
 - e2e 不在 CI 默认跑
 

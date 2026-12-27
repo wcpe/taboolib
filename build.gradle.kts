@@ -63,6 +63,16 @@ subprojects {
     apply(plugin = "maven-publish")
 
     repositories {
+        // 服务端大包优先从实际发布仓库解析，避免先逐个请求通用仓库。
+        val tabooReleases = "https://repo.tabooproject.org/repository/releases"
+        maven(tabooReleases) {
+            name = "TabooProjectServer"
+            content {
+                includeGroup("ink.ptms.core")
+                includeModule("ink.ptms", "nms-all")
+                includeModule("com.hypixel", "hytale-server")
+            }
+        }
         maven("https://jitpack.io")
         maven("https://libraries.minecraft.net")
         maven("https://repo1.maven.org/maven2")
@@ -74,7 +84,7 @@ subprojects {
                 includeGroup("org.tabooproject.reflex")
             }
         }
-        maven("https://repo.tabooproject.org/repository/releases")
+        maven(tabooReleases)
         maven("https://maven.wcpe.top/repository/maven-public")
         mavenLocal()
         mavenCentral()

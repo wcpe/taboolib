@@ -6,6 +6,7 @@ import org.objectweb.asm.commons.ClassRemapper
 import taboolib.common.BinaryCache
 import taboolib.common.BinaryCache.getCacheFile
 import taboolib.common.TabooLib
+import taboolib.common.TabooLibContext
 import taboolib.common.io.digest
 import taboolib.common.io.newFile
 import taboolib.common.io.taboolibPath
@@ -40,10 +41,19 @@ class AsmClassTranslation(val source: String) {
 
     @Synchronized
     fun createNewClass(): Class<*> {
-        var inputStream = AsmClassTranslation::class.java.classLoader.getResourceAsStream(source.replace('.', '/') + ".class")
-        if (inputStream == null) {
-            inputStream = TabooLib::class.java.classLoader.getResourceAsStream(source.replace('.', '/') + ".class")
-        }
+        val resource = source.replace('.', '/') + ".class"
+        // 共享 Provider 场景下，待转译的实现类位于消费者插件的 PluginClassLoader，
+        // Provider 自身的 ClassLoader 无法直接访问。优先使用当前线程和插件上下文的
+        // 类加载器，再回退到框架类加载器，兼容自包含插件与旧版启动路径。
+        val classLoaders = linkedSetOf<ClassLoader?>()
+        classLoaders += Thread.currentThread().contextClassLoader
+        classLoaders += TabooLibContext.current().pluginClassLoader
+        classLoaders += AsmClassTranslation::class.java.classLoader
+        classLoaders += TabooLib::class.java.classLoader
+        val inputStream = classLoaders.asSequence()
+            .filterNotNull()
+            .mapNotNull { it.getResourceAsStream(resource) }
+            .firstOrNull()
         if (inputStream == null) {
             error(
                 """

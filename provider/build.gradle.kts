@@ -114,6 +114,11 @@ fun providerInitFiles(modulePaths: List<String>) = modulePaths.map { path ->
     project(path).file("src/main/resources/META-INF/taboolib/extra.properties")
 }
 
+val providerDefaultResources = mapOf(
+    "kether.yml" to project(":module:minecraft:minecraft-kether").file("src/main/resources/kether.yml"),
+    "datasource.yml" to project(":module:database").file("src/main/resources/datasource.yml")
+)
+
 /**
  * 注册一份提供者元数据生成任务。
  *
@@ -134,6 +139,9 @@ fun registerProviderMetadataTask(
     inputs.property("version", versionText)
     inputs.property("platform", platform)
     inputs.property("bundled", bundledNames.joinToString(","))
+    if (platform == "bukkit") {
+        inputs.files(providerDefaultResources.values)
+    }
     doLast {
         val root = outputDir.get().asFile
         root.deleteRecursively()
@@ -226,6 +234,13 @@ fun registerProviderMetadataTask(
             |""".trimMargin())
 
         writeText("META-INF/taboolib/bundled.properties", bundledLines + "\n")
+        if (platform == "bukkit") {
+            providerDefaultResources.forEach { (name, file) ->
+                if (file.isFile) {
+                    writeText(name, file.readText(Charsets.UTF_8))
+                }
+            }
+        }
     }
 }
 

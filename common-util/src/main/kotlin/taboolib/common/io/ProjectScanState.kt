@@ -83,7 +83,11 @@ class ProjectScanState internal constructor(private val owner: TabooLibContext) 
             val frameworkLocation = TabooLib::class.java.protectionDomain.codeSource.location
             if (!sameFile(frameworkLocation, scanRoot())) {
                 val frameworkResources = frameworkLocation.getResourceView().filterKeys {
-                    it.startsWith("taboolib/") || it.startsWith("META-INF/taboolib")
+                    it == "mapping.json" ||
+                        it == "kether.yml" ||
+                        it == "datasource.yml" ||
+                        it.startsWith("taboolib/") ||
+                        it.startsWith("META-INF/taboolib")
                 }
                 if (frameworkResources.isNotEmpty()) {
                     maps += frameworkResources

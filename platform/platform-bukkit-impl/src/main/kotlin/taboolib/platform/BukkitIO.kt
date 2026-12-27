@@ -59,13 +59,20 @@ class BukkitIO : PlatformIO {
         if (file.exists() && !replace) {
             return file
         }
-        // 资源归属必须按当前插件上下文解析：共享框架模式下 javaClass.classLoader 是
-        // 框架类的定义加载器（即提供者插件的加载器），用它读资源永远读不到消费者
-        // 自己 jar 里的 config.yml 等——历史上这正是共享部署下 @Config 注入
-        // 全线报「resource not found」的根因。优先用上下文的插件类加载器，
-        // 缺失时回落框架加载器（单插件/旧行为等价）。
-        val resourceLoader = taboolib.common.TabooLibContext.current().pluginClassLoader ?: javaClass.classLoader
-        newFile(file).writeBytes(resourceLoader.getResourceAsStream(source)?.readBytes() ?: error("resource not found: $source"))
+        // 共享框架模式下，消费者插件与 Provider 的资源分别位于不同的类加载器。
+        // 先读取消费者资源，找不到时继续回退到当前 IO 实现和 TabooLib 框架，
+        // 这样 @Config("kether.yml")、@Config("datasource.yml") 等框架默认资源
+        // 不会因上下文类加载器遮蔽 Provider 资源而产生告警。
+        val resource = sequenceOf(
+            taboolib.common.TabooLibContext.current().pluginClassLoader,
+            Thread.currentThread().contextClassLoader,
+            taboolib.common.ClassAppender.getClassLoader(),
+            javaClass.classLoader,
+            taboolib.common.TabooLib::class.java.classLoader
+        ).filterNotNull().distinct().mapNotNull { loader ->
+            loader.getResourceAsStream(source)?.use { it.readBytes() }
+        }.firstOrNull() ?: error("resource not found: $source")
+        newFile(file).writeBytes(resource)
         return file
     }
 

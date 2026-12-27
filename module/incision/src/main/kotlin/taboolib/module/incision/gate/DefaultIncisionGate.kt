@@ -9,9 +9,8 @@ import java.util.concurrent.atomic.AtomicLong
  * 默认 IncisionGate 实现。
  *
  * 加载路径取决于 [GateBootstrapper]:
- * - 理想路径：被推进系统 ClassLoader（通过 Instrumentation.appendToSystemClassLoaderSearch）
- * - Fallback：加载在某个 incision ClassLoader 内，通过 Exchanges 共享实例；其他插件通过
- *   reflective proxy 调用该实例
+ * - 发布到跨 ClassLoader 共享槽位 [SharedGateSlot]（JDK 系统属性表），所有插件共享同一实例；
+ *   其他插件 ClassLoader 通过 reflective proxy 调用该实例
  *
  * 本类只用 [IncisionGateApi] 的基础类型参数，避免跨 ClassLoader 类型泄漏。
  */

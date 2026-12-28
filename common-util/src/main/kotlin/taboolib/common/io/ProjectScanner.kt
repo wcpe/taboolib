@@ -4,10 +4,11 @@ import org.tabooproject.reflex.LazyClass
 import org.tabooproject.reflex.Reflex
 import org.tabooproject.reflex.ReflexClass
 import org.tabooproject.reflex.ReflexClassMap
-import taboolib.common.ClassAppender
-import taboolib.common.TabooLibContext
 import taboolib.common.BinaryCache
+import taboolib.common.ClassAppender
 import taboolib.common.Inject
+import taboolib.common.TabooLibContext
+import taboolib.common.classloader.IsolatedClassLoader
 import taboolib.common.util.CompositeClassMap
 import java.io.File
 import java.net.JarURLConnection
@@ -140,12 +141,21 @@ private fun computeTaboolibInjectClasses(classes: Map<String, ReflexClass>): Set
 }
 
 /**
- * 获取 URL 下的所有类。
- * <p>
- * 类解析默认使用当前插件上下文的类加载器（业务类只有插件自身的
- * PluginClassLoader 可见），缺失时回落到 ClassAppender 的全局加载器。
+ * 自托管插件的入口与运行期模块必须在同一个隔离加载器中解析。
+ * 共享框架的消费者拥有独立的插件加载器，不能借用提供者的隔离加载器。
  */
-fun URL.getClasses(classLoader: ClassLoader = TabooLibContext.current().pluginClassLoader ?: ClassAppender.getClassLoader()): Map<String, ReflexClass> {
+private fun projectClassLoader(): ClassLoader {
+    val moduleLoader = ClassAppender.getClassLoader()
+    val pluginLoader = TabooLibContext.current().pluginClassLoader ?: return moduleLoader
+    return if (moduleLoader is IsolatedClassLoader && moduleLoader.parent === pluginLoader) {
+        moduleLoader
+    } else {
+        pluginLoader
+    }
+}
+
+/** 获取 URL 下的所有类，显式指定加载器时沿用调用方的选择。 */
+fun URL.getClasses(classLoader: ClassLoader = projectClassLoader()): Map<String, ReflexClass> {
     val classes = ConcurrentHashMap<String, ReflexClass>()
     val srcFile = try {
         File(toURI())

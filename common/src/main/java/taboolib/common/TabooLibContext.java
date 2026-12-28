@@ -5,10 +5,13 @@ import org.jetbrains.annotations.Nullable;
 import taboolib.common.platform.Plugin;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 
 /**
  * 每插件上下文。
@@ -108,6 +111,61 @@ public final class TabooLibContext {
 
     /** 其他模块挂载的每插件状态（类图扫描结果、类结构集合等） */
     public final ConcurrentHashMap<String, Object> extensions = new ConcurrentHashMap<>();
+
+    /** 运行期资源归当前插件所有，不参与生命周期模板复制。 */
+    private final Map<Class<?>, AutoCloseable> resources = new LinkedHashMap<>();
+    private boolean released;
+
+    /** 同一插件内按类型惰性创建。构造时允许先取得依赖资源，释放时顺序相反。 */
+    public synchronized <T extends AutoCloseable> T resource(Class<T> type, Supplier<T> factory) {
+        if (released) {
+            throw new IllegalStateException("插件上下文已释放：" + name);
+        }
+        AutoCloseable existing = resources.get(type);
+        if (existing != null) {
+            return type.cast(existing);
+        }
+        T value = factory.get();
+        resources.put(type, value);
+        return value;
+    }
+
+    /** 先摘除再逐项关闭，不在持锁期间调用外部代码。 */
+    public void releaseResources() throws Exception {
+        List<AutoCloseable> pending;
+        synchronized (this) {
+            released = true;
+            pending = new ArrayList<>(resources.values());
+            resources.clear();
+        }
+        Throwable failure = null;
+        for (int i = pending.size() - 1; i >= 0; i--) {
+            try {
+                pending.get(i).close();
+            } catch (Throwable ex) {
+                if (failure == null) {
+                    failure = ex;
+                } else if (failure != ex) {
+                    failure.addSuppressed(ex);
+                }
+            }
+        }
+        // 共享框架的提供者持有注册表。消费者卸载后，不能再通过旧的调用栈或名称找到它。
+        // 首个上下文属于框架自身，仍承担模板来源和无绑定调用的兜底职责。
+        if (this != first) {
+            REGISTRY.remove(name, this);
+            CALLER_CACHE.values().removeIf(context -> context == this);
+        }
+        if (failure instanceof Error) {
+            throw (Error) failure;
+        }
+        if (failure instanceof Exception) {
+            throw (Exception) failure;
+        }
+        if (failure != null) {
+            throw new IllegalStateException(failure);
+        }
+    }
 
     /** 类查找器 */
     public volatile TabooLib.ClassFinder classFinder = TabooLib.newClassFinder();

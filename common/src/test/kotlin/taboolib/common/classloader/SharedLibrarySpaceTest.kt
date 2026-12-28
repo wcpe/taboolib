@@ -28,6 +28,35 @@ class SharedLibrarySpaceTest {
     }
 
     @Test
+    fun `共享加载器的定义不依赖首个插件且回落时忽略已退出的参与者`() {
+        val key = SharedLibrarySpace.REGISTRY_PREFIX + "participants"
+        val previous = System.getProperties().remove(key)
+        val parent = ClassLoader.getSystemClassLoader()
+        val shared = SharedLibrarySpace.join(parent)
+        val first = IsolatedClassLoader(emptyArray(), javaClass.classLoader)
+        val second = IsolatedClassLoader(emptyArray(), javaClass.classLoader)
+        try {
+            assertSame(parent, shared.parent)
+            assertNull(shared.javaClass.classLoader.parent)
+            assertNull(shared.javaClass.classLoader.javaClass.classLoader)
+            SharedLibrarySpace.registerParticipant(first)
+            SharedLibrarySpace.registerParticipant(second)
+            SharedLibrarySpace.registerParticipant(second)
+            SharedLibrarySpace.unregisterParticipant(first)
+            val participants = System.getProperties()[key] as List<*>
+            assertSame(second, (participants.single() as java.lang.ref.WeakReference<*>).get())
+            SharedLibrarySpace.unregisterParticipant(second)
+            assertTrue(participants.isEmpty())
+        } finally {
+            first.close()
+            second.close()
+            shared.close()
+            System.getProperties().remove(key)
+            if (previous != null) System.getProperties()[key] = previous
+        }
+    }
+
+    @Test
     fun `join 幂等返回同一实例`() {
         val parent = SharedLibrarySpaceTest::class.java.classLoader
         val first = SharedLibrarySpace.join(parent)

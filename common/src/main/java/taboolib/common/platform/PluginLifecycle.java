@@ -1,9 +1,13 @@
 package taboolib.common.platform;
 
 import org.jetbrains.annotations.Nullable;
+import taboolib.common.ClassAppender;
 import taboolib.common.LifeCycle;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.TabooLib;
+import taboolib.common.TabooLibContext;
+import taboolib.common.classloader.IsolatedClassLoader;
+import taboolib.common.classloader.SharedLibrarySpace;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -21,6 +25,7 @@ public final class PluginLifecycle {
      * 执行用户卸载回调、框架关闭生命周期与反射缓存清理。
      */
     public static void disable(@Nullable Plugin plugin) {
+        TabooLibContext context = TabooLibContext.current();
         Throwable failure = null;
         try {
             if (plugin != null && !TabooLib.isStopped()) {
@@ -31,7 +36,12 @@ public final class PluginLifecycle {
         }
 
         failure = runCleanup(failure, () -> TabooLib.lifeCycle(LifeCycle.DISABLE));
+        failure = runCleanup(failure, context::releaseResources);
         failure = runCleanup(failure, PluginLifecycle::clearReflexCaches);
+        // 共享框架的消费者不拥有提供者的隔离加载器。
+        if (context.getPluginClassLoader() == PluginLifecycle.class.getClassLoader()) {
+            failure = runCleanup(failure, () -> SharedLibrarySpace.unregisterParticipant(IsolatedClassLoader.INSTANCE));
+        }
 
         if (failure != null) {
             rethrow(failure);
@@ -74,7 +84,11 @@ public final class PluginLifecycle {
      */
     @Nullable
     private static Class<?> findReflexClass() {
-        ClassLoader loader = PluginLifecycle.class.getClassLoader();
+        // 与模块注入使用同一个入口，隔离加载器会按原有规则回落到共享空间。
+        ClassLoader loader = ClassAppender.getClassLoader();
+        if (loader == null) {
+            loader = PluginLifecycle.class.getClassLoader();
+        }
         for (String className : candidateClassNames()) {
             try {
                 return Class.forName(className, false, loader);
@@ -92,7 +106,7 @@ public final class PluginLifecycle {
         String pluginPackage = self.endsWith(suffix) ? self.substring(0, self.length() - suffix.length()) : null;
         // 1. PrimitiveLoader 登记的共享命名空间（键与登记端一致：前缀 + 插件包名）
         if (pluginPackage != null) {
-            Object registered = System.getProperties().get("taboolib.shared-space.reflex-ns." + pluginPackage);
+            Object registered = System.getProperties().get(SharedLibrarySpace.REGISTRY_PREFIX + "reflex-ns." + pluginPackage);
             if (registered instanceof String) {
                 candidates.add(registered + ".Reflex");
             }
@@ -127,9 +141,9 @@ public final class PluginLifecycle {
         throw new RuntimeException(failure);
     }
 
-    private static Throwable runCleanup(@Nullable Throwable failure, Runnable cleanup) {
+    private static Throwable runCleanup(@Nullable Throwable failure, AutoCloseable cleanup) {
         try {
-            cleanup.run();
+            cleanup.close();
         } catch (Throwable ex) {
             return mergeFailure(failure, ex);
         }

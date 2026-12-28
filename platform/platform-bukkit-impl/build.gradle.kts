@@ -1,8 +1,6 @@
 @file:Suppress("GradlePackageUpdate", "VulnerableLibrariesLocal")
 
 repositories {
-    maven { url = uri("https://jitpack.io") }
-    maven { url = uri("https://libraries.minecraft.net") }
     maven { url = uri("https://repo.papermc.io/repository/maven-public/") }
 }
 

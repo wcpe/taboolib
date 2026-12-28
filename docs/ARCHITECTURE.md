@@ -648,7 +648,8 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 - Kotlin 语言/运行时 `1.8.22`，构建插件 `1.9.24`（`languageVersion/apiVersion = 1.8` 保持元数据兼容），`-Xjvm-default=all`
 - Shadow `9.6.1`（`com.gradleup.shadow`；提供者构建脚本显式声明 ASM `9.9`）；`org.tabooproject → taboolib.library` 重定位在 shadowJar 任务中完成
 - 普通 `jar` 输出到 `build/plain-libs/`，供模块间依赖和单测使用。Maven 发布和 Provider 组装使用 `build/libs/` 下的 `shadowJar`。
-- 仓库：`repo.tabooproject.org`、`maven.wcpe.top`、aliyun 镜像、mavenCentral
+- 服务端大包优先从 TabooProject 解析，通用依赖使用 Maven Central 及其镜像，Reflex 优先使用 WCPE 发布件。
+- 根构建将 JitPack 限定到 `com.github.AfyerDev.AfyBroker`，将 Minecraft 仓库限定到 `com.mojang`。新增专用依赖时在根构建调整对应的 `content`，避免子项目重复声明未过滤的仓库。
 
 **注意**：`maven.wcpe.top` / `repo.wcpe.top` 偶有不可达，会表现为构建卡在解析自定义 fork（如 `reflex:1.2.5-wcpe.1`）。遇到「编译卡死」先查仓库连通性，不要误判为编译慢。
 

@@ -1,9 +1,5 @@
 @file:Suppress("GradlePackageUpdate", "VulnerableLibrariesLocal")
 
-repositories {
-    maven { url = uri("https://jitpack.io") }
-}
-
 dependencies {
     compileOnly(project(":common"))
     compileOnly(project(":common-legacy-api"))

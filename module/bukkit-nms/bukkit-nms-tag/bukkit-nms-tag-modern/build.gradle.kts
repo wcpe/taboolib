@@ -1,7 +1,3 @@
-repositories {
-    maven("https://libraries.minecraft.net")
-}
-
 dependencies {
     compileOnly(project(":module:bukkit-nms"))
     compileOnly(project(":module:bukkit-nms:bukkit-nms-tag"))

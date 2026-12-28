@@ -73,8 +73,13 @@ subprojects {
                 includeModule("com.hypixel", "hytale-server")
             }
         }
-        maven("https://jitpack.io")
-        maven("https://libraries.minecraft.net")
+        // 专用仓库只解析对应依赖，通用库直接走后面的 Maven 仓库。
+        maven("https://jitpack.io") {
+            content { includeGroup("com.github.AfyerDev.AfyBroker") }
+        }
+        maven("https://libraries.minecraft.net") {
+            content { includeGroup("com.mojang") }
+        }
         maven("https://repo1.maven.org/maven2")
         maven("https://maven.aliyun.com/repository/central")
         maven("https://repo.codemc.io/repository/nms/")

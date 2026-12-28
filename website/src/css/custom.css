@@ -44,3 +44,8 @@ html[data-theme='dark'] {
   .navbar__brand { margin-right: 0; }
   .navbar__search-input { width: 8rem; }
 }
+
+/* 搜索插件的左栏与命中标题相同，合并为一栏给正文留出空间。 */
+html .navbar .ds-dropdown-menu .ds-suggestion .algolia-docsearch-suggestion--subcategory-column,
+.navbar .ds-dropdown-menu .algolia-docsearch-suggestion--content::before { display: none; }
+.navbar .ds-dropdown-menu .algolia-docsearch-suggestion--content { width: 100%; }

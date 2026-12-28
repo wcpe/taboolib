@@ -22,7 +22,7 @@ index cf19eeb1..4794cfb3 100644
 +        aria-label="搜索文档"
          className={clsx(
 diff --git a/src/theme/SearchBar/lunar-search.js b/src/theme/SearchBar/lunar-search.js
-index 24193095..e58f765b 100644
+index 24193095..284e72aa 100644
 --- a/src/theme/SearchBar/lunar-search.js
 +++ b/src/theme/SearchBar/lunar-search.js
 @@ -20,3 +20,5 @@ class LunrSearchAdapter {
@@ -46,7 +46,7 @@ index 24193095..e58f765b 100644
 +            for (const hit of hits) {
 +                if (!sections.has(hit.url)) sections.set(hit.url, hit);
 +            }
-+            resolve([...sections.values()].slice(0, this.maxHits));
++            resolve(Array.from(sections.values()).slice(0, this.maxHits));
          });
 diff --git a/src/theme/SearchBar/templates.js b/src/theme/SearchBar/templates.js
 index e3939573..2d180095 100644

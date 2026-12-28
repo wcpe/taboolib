@@ -31,6 +31,7 @@
 
 .subtitle {
   font-size: clamp(1.25rem, 2.15vw, 1.85rem);
+  text-wrap: balance;
   font-weight: 650;
   letter-spacing: -.02em;
   margin-bottom: 1rem;
@@ -112,6 +113,7 @@
   .intro, .guides { grid-template-columns: 1fr; }
   .intro { text-align: center; gap: .6rem; margin-bottom: 1rem; }
   .detail { margin: auto; font-size: 1rem; }
+  .subtitle { font-size: min(1.25rem, 5.45vw); }
   .actions { justify-content: center; }
   .actions a { padding: .8rem 1rem; }
   .layers { max-width: 18rem; margin: auto; }

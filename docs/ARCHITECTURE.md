@@ -457,15 +457,16 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 
 ### 8.3 文档站
 
-[文档站](https://taboolib.wcpe.top/) 使用 Docusaurus 3.10.2。Node.js 和 pnpm 版本见 [website/package.json](https://github.com/wcpe/taboolib/blob/main/website/package.json)。在仓库根目录安装锁定依赖并验证生产构建。
+[文档站](https://taboolib.wcpe.top/) 使用 Docusaurus 3.10.2。浏览器测试配置见[站点维护说明](../website/README.md)，Node.js 和 pnpm 版本见 [website/package.json](https://github.com/wcpe/taboolib/blob/main/website/package.json)。在仓库根目录安装锁定依赖并验证生产构建。
 
 ```bash
 pnpm --dir website install --frozen-lockfile
 pnpm --dir website typecheck
 pnpm --dir website build
+pnpm --dir website test
 ```
 
-[Docs Sync](https://github.com/wcpe/taboolib/blob/main/.github/workflows/docs-sync.yml) 在面向 `main` 的 PR 中只检查类型和构建文档。Markdown、站点或该工作流的变更推送到 `main` 后，才上传并部署 Pages 产物。Markdown 文档之间可使用相对链接。链接源码、构建配置或工作流时使用 GitHub 完整地址，避免文档站将文件路径当成页面路由。
+[Docs Sync](https://github.com/wcpe/taboolib/blob/main/.github/workflows/docs-sync.yml) 在面向 `main` 的 PR 中检查类型、构建文档并用浏览器验证中文搜索。Markdown、站点或该工作流的变更推送到 `main` 后，才上传并部署 Pages 产物。Markdown 文档之间可使用相对链接。链接源码、构建配置或工作流时使用 GitHub 完整地址，避免文档站将文件路径当成页面路由。
 
 ---
 

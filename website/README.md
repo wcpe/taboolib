@@ -17,8 +17,11 @@ pnpm start
 ```bash
 pnpm typecheck
 pnpm build
+pnpm test
 pnpm serve
 ```
+
+`pnpm test` 使用 Playwright 启动本地生产预览，验证中文检索、结果去重和章节跳转。默认使用已安装的 Chrome，使用其他 Chromium 时可指定路径，例如 `CHROMIUM_PATH=/usr/bin/chromium pnpm test`。
 
 构建时会分词并生成本地搜索索引。请在生产预览中搜索“共享”或“任务链”，打开结果并确认跳转到了对应小节。开发预览只用于检查正文和样式。
 
@@ -30,7 +33,7 @@ pnpm serve
 
 ## Docs Sync 如何发布
 
-[Docs Sync](https://github.com/wcpe/taboolib/actions/workflows/docs-sync.yml) 在发往 `main` 的 PR 中用只读权限检查类型、构建页面并校验站内链接。PR 不上传 Pages 产物，没有部署权限。
+[Docs Sync](https://github.com/wcpe/taboolib/actions/workflows/docs-sync.yml) 在发往 `main` 的 PR 中用只读权限检查类型、构建页面、校验站内链接并用浏览器验证搜索。PR 不上传 Pages 产物，没有部署权限。
 
 文档、网站或工作流改动推送到 `main` 后，构建任务才会上传 `website/build/`。独立的部署任务使用 `github-pages` 环境发布。部署失败时请检查该次运行的构建与部署记录。
 

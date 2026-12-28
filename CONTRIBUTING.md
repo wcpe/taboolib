@@ -33,15 +33,16 @@
 
 涉及真实服务端行为时，参考 [E2E 工程](https://github.com/wcpe/taboolib/tree/main/userspace/e2e-harness)选择 Paper 或 Folia 场景，并在 PR 写明服务端版本和实测结果。默认单测不会启动服务端。
 
-修改文档或站点时，按 [站点配置](https://github.com/wcpe/taboolib/blob/main/website/package.json)准备 Node.js 和 pnpm。安装依赖后构建并检查受影响页面的链接与示例。
+修改文档或站点时，按 [站点配置](https://github.com/wcpe/taboolib/blob/main/website/package.json)准备 Node.js 和 pnpm。安装依赖后构建并检查受影响页面的链接与示例。浏览器测试默认使用 Chrome，其他 Chromium 安装路径见[站点维护说明](website/README.md)。
 
 ```bash
 pnpm --dir website install --frozen-lockfile
 pnpm --dir website typecheck
 pnpm --dir website build
+pnpm --dir website test
 ```
 
-文档工作流在 PR 中只构建站点，合入 `main` 后才部署到[文档站](https://taboolib.wcpe.top/)。
+文档工作流在 PR 中构建并验证站点，合入 `main` 后才部署到[文档站](https://taboolib.wcpe.top/)。
 
 ## 提交与评审
 

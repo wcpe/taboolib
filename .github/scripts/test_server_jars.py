@@ -21,8 +21,8 @@ class ServerJarTest(unittest.TestCase):
     def setUp(self):
         Path(".tmp").mkdir(exist_ok=True)
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory(dir=".tmp")))
-        self.jar = server.Jar("ink.ptms.core:v12104:12104:mapped", 7, hashlib.sha256(b"abcdefg").hexdigest())
-        self.other = server.Jar("ink.ptms.core:v11604:11604", 7, self.jar.sha256)
+        self.jar = server.Jar("ink.ptms.core:v12104:12104:mapped", 7, hashlib.sha256(b"abcdefg").hexdigest(), "a" * 40)
+        self.other = server.Jar("ink.ptms.core:v11604:11604", 7, self.jar.sha256, "b" * 40)
         self.local = self.home / "maven"
         self.get = self.enterContext(patch.object(server, "urlopen"))
         self.enterContext(patch.object(server, "CHUNK", 3))
@@ -72,8 +72,16 @@ class ServerJarTest(unittest.TestCase):
         self.assertEqual(b"abcdefg", (self.local / self.jar.maven_path).read_bytes())
         self.assertFalse((self.local / self.other.maven_path).exists())
 
+    def test_exclude_only_the_artifact_directory(self):
+        directory = "caches/modules-2/files-2.1/ink.ptms.core/v12104/12104/" + "a" * 40
+        self.assertEqual(directory, self.jar.cache_dir)
+        self.assertEqual(directory + "/v12104-12104-mapped.jar", self.jar.cache_path)
+        for invalid in ["", "*", "..", "a" * 39]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                server.Jar(self.jar.coordinate, 7, self.jar.sha256, invalid)
+
     def test_verify_exact_cache_without_network(self):
-        directory = self.home / "caches/modules-2/files-2.1/ink.ptms.core/v12104/12104/test"
+        directory = self.home / self.jar.cache_dir
         directory.mkdir(parents=True)
         (directory / "v12104-12104-universal.jar").write_bytes(b"abcdefg")
         self.assertFalse(self.jar.cached(self.home))
@@ -91,7 +99,7 @@ class ServerJarTest(unittest.TestCase):
         self.get.assert_not_called()
 
     def test_incomplete_cache_is_not_saved_and_cannot_be_restored(self):
-        cached = self.home / self.other.cache_pattern.replace("*", "test")
+        cached = self.home / self.other.cache_path
         cached.parent.mkdir(parents=True)
         cached.write_bytes(b"abcdefg")
         with patch.object(server, "LOG"):

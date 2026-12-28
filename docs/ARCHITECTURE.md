@@ -662,8 +662,8 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 - `./gradlew test` 还会编译没有单测的模块，主分支、手动构建和发布前使用此任务。
 - `./gradlew ciPrefetchServerJars ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=6 --profile --info` 运行 PR 的构建任务。预取任务仅使用 Hytale 和 NMS 主模块各自的编译类路径，提前请求这两个模块的服务端大包。独立的 `classes` 保留全仓编译检查，耗时报告保存在 `build/reports/profile/`。
 - 测试工作流通过 `-PciServerRanges=true` 开启分段预取，并通过 `-Dmaven.repo.local` 指向预先创建的临时目录。只预取清单中与编译坐标和分类器一致的构件。每个项目最多同时请求 6 段，每段 2 MiB。整包通过 SHA-256 校验后才放入临时 Maven 目录，Gradle 仍从原仓库解析 POM、核对摘要并管理缓存。
-- 网络重试失败或仓库不支持分段时，仅该文件回退到 Gradle 普通下载。摘要错误会导致构建失败。升级依赖时核对文件大小与 SHA-256，更新 `.github/scripts/server_jars.json`。未匹配清单的新版本、离线构建及普通本地构建沿用原有解析流程。
-- GitHub Actions 按清单指纹单独归档 Hytale、NMS v11604 和 v12104 mapped，通用 Gradle 缓存排除这三个精确文件。写入前和恢复后均验证完整性。清单缺件时跳过写入，避免生成部分缓存。测试工作流默认由主分支和同仓库 PR 写入，外部 PR 与发布流程只读。PR 专属缓存不能跨 PR 使用，主分支预热后可供其他分支和 PR 复用。
+- 网络重试失败或仓库不支持分段时，仅该文件回退到 Gradle 普通下载。摘要错误会导致构建失败。升级依赖时核对文件大小、SHA-256 和 Gradle 中该文件的哈希目录名，更新 `.github/scripts/server_jars.json`。未匹配清单的新版本、离线构建及普通本地构建沿用原有解析流程。
+- GitHub Actions 按清单指纹单独归档 Hytale、NMS v11604 和 v12104 mapped。通用 Gradle 缓存按目录名计算键，因此排除这三个 JAR 的哈希目录，保留同版本的 POM 和其他分类器。写入前和恢复后均验证完整性。清单缺件时跳过写入，避免生成部分缓存。测试工作流默认由主分支和同仓库 PR 写入，外部 PR 与发布流程只读。PR 专属缓存不能跨 PR 使用，主分支预热后可供其他分支和 PR 复用。
 - 对比冷、热缓存时，手动触发测试并勾选 `prime_cache`，跳过两类缓存恢复并预热当前分支。等工作流成功后，在同一分支和提交上取消勾选再手动触发一次。两轮都执行完整的 `test`，核对缓存键、逐包耗时和 `FROM-CACHE` 任务数。
 - 端到端：`userspace/e2e-harness`，基于 [mc-testkit](https://github.com/wcpe/mc-testkit)，会拉起真实 Paper/Folia 服务端并注入被测插件
 - e2e 不在 CI 默认跑

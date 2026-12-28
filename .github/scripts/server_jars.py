@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +26,11 @@ class Jar:
     coordinate: str
     size: int
     sha256: str
+    gradle_hash: str
+
+    def __post_init__(self):
+        if not re.fullmatch(r"[0-9a-f]{40}", self.gradle_hash):
+            raise ValueError(f"{self.coordinate} 的 Gradle 缓存目录名无效")
 
     @property
     def filename(self):
@@ -37,18 +43,22 @@ class Jar:
         return f"{group.replace('.', '/')}/{name}/{version}/{self.filename}"
 
     @property
-    def cache_pattern(self):
+    def cache_dir(self):
         group, name, version, *_ = self.coordinate.split(":")
-        return f"caches/modules-2/files-2.1/{group}/{name}/{version}/*/{self.filename}"
+        return f"caches/modules-2/files-2.1/{group}/{name}/{version}/{self.gradle_hash}"
+
+    @property
+    def cache_path(self):
+        return f"{self.cache_dir}/{self.filename}"
 
     def cached(self, home):
-        found = False
-        for path in home.glob(self.cache_pattern):
-            with path.open("rb") as source:
-                if path.stat().st_size != self.size or hashlib.file_digest(source, "sha256").hexdigest() != self.sha256:
-                    raise ValueError(f"{self.filename} 缓存校验失败")
-            found = True
-        return found
+        path = home / self.cache_path
+        if not path.is_file():
+            return False
+        with path.open("rb") as source:
+            if path.stat().st_size != self.size or hashlib.file_digest(source, "sha256").hexdigest() != self.sha256:
+                raise ValueError(f"{self.filename} 缓存校验失败")
+        return True
 
 
 class UnsupportedRange(Exception):
@@ -131,12 +141,15 @@ def main(command, *args):
     manifest = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
     jars = {key: Jar(key, **value) for key, value in manifest.items()}
     if command == "paths":
-        # 两个缓存使用同一份清单，通用 Gradle 归档排除单独保存的文件。
-        for name, prefix in [("exclude", ""), ("paths", "~/.gradle/")]:
-            print(f"{name}<<EOF")
-            for jar in jars.values():
-                print(prefix + jar.cache_pattern)
-            print("EOF")
+        # setup-gradle 按哈希目录列表计算依赖缓存键，留下空目录仍会命中旧归档。
+        print("exclude<<EOF")
+        for jar in jars.values():
+            print(jar.cache_dir)
+        print("EOF")
+        print("paths<<EOF")
+        for jar in jars.values():
+            print("~/.gradle/" + jar.cache_path)
+        print("EOF")
     elif command == "verify":
         verify(jars.values(), Path(args[0]), required=True)
     elif command == "check-save":

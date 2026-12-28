@@ -1,13 +1,16 @@
 {
   "com.hypixel:hytale-server:1.0.0": {
+    "gradle_hash": "a5c668b51c8079028db237d57080e9dd3d3366f9",
     "size": 83624919,
     "sha256": "b97e77918adc0f510129aca199369e8b7749ce93a0a42881571a9b62c8d12b13"
   },
   "ink.ptms.core:v11604:11604": {
+    "gradle_hash": "cebc86f71eeb2f720a18a8cebace97defaba7bd8",
     "size": 53921316,
     "sha256": "74914cc223921c7cebaab4acd81eb84d88ff55a70082170ee34ed0cf2a77ff67"
   },
   "ink.ptms.core:v12104:12104:mapped": {
+    "gradle_hash": "3b3154e3f320a2c959dc740b1236bef7113a2899",
     "size": 17667037,
     "sha256": "e76a0dae1aa6fb640a7fa0a3b083f9736836e0e4c57f3c03cdfa1ab8ae9f62bd"
   }

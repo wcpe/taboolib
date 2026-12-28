@@ -15,7 +15,7 @@
   --tl-border: #dae4f0;
 }
 
-[data-theme='dark'] {
+html[data-theme='dark'] {
   --ifm-color-primary: #84bcff;
   --ifm-color-primary-dark: #60abff;
   --ifm-color-primary-darker: #519eff;
@@ -37,3 +37,10 @@
 .markdown { line-height: 1.9; overflow-wrap: anywhere; }
 .markdown table { font-size: .94rem; }
 .markdown h1:first-child { font-size: clamp(1.9rem, 4vw, 2.65rem); }
+.navbar__search-input::placeholder { color: var(--tl-secondary); opacity: 1; }
+
+@media (max-width: 380px) {
+  .navbar__title { font-size: 1rem; }
+  .navbar__brand { margin-right: 0; }
+  .navbar__search-input { width: 8rem; }
+}

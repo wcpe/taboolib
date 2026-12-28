@@ -29,7 +29,7 @@ export default function Home() {
   return (
     <Layout>
       <Head>
-        <title>Minecraft 跨平台插件开发框架</title>
+        <title>TabooLib · Minecraft 跨平台插件开发框架</title>
         <meta name="description" content="使用 TabooLib 开发 Kotlin 和 Java 服务端插件，按需选择模块，使用 Provider 部署共享框架。" />
       </Head>
       <main className={styles.home}>

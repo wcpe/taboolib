@@ -1,11 +1,13 @@
 diff --git a/src/theme/SearchBar/index.jsx b/src/theme/SearchBar/index.jsx
-index cf19eeb1..b38dad06 100644
+index cf19eeb1..4794cfb3 100644
 --- a/src/theme/SearchBar/index.jsx
 +++ b/src/theme/SearchBar/index.jsx
-@@ -103,3 +103,3 @@ const Search = props => {
-     placeholder = window.navigator.platform.startsWith("Mac") ?
+@@ -102,4 +102,4 @@ const Search = props => {
+     loadAlgolia();
+-    placeholder = window.navigator.platform.startsWith("Mac") ?
 -      'Search ⌘+K' : 'Search Ctrl+K'
-+      '搜索文档 ⌘+K' : '搜索文档 Ctrl+K'
++    const shortcut = window.navigator.platform.startsWith("Mac") ? '⌘+K' : 'Ctrl+K'
++    placeholder = window.matchMedia('(max-width: 996px)').matches ? '搜索文档' : '搜索文档 ' + shortcut
    }
 @@ -116,3 +116,3 @@ const Search = props => {
        <span
@@ -20,7 +22,7 @@ index cf19eeb1..b38dad06 100644
 +        aria-label="搜索文档"
          className={clsx(
 diff --git a/src/theme/SearchBar/lunar-search.js b/src/theme/SearchBar/lunar-search.js
-index 24193095..c69c2374 100644
+index 24193095..e58f765b 100644
 --- a/src/theme/SearchBar/lunar-search.js
 +++ b/src/theme/SearchBar/lunar-search.js
 @@ -20,3 +20,5 @@ class LunrSearchAdapter {
@@ -35,6 +37,17 @@ index 24193095..c69c2374 100644
 -                            hits.push(this.getTitleHit(doc, position, input.length));
 +                            hits.push(this.getTitleHit(doc, position, position[1]));
                              this.titleHitsRes.push(result.ref);
+@@ -149,4 +151,8 @@ class LunrSearchAdapter {
+             });
+-            hits.length > this.maxHits && (hits.length = this.maxHits);
+-            resolve(hits);
++            // 同一章节的多个分词可能分别命中标题和正文。
++            const sections = new Map();
++            for (const hit of hits) {
++                if (!sections.has(hit.url)) sections.set(hit.url, hit);
++            }
++            resolve([...sections.values()].slice(0, this.maxHits));
+         });
 diff --git a/src/theme/SearchBar/templates.js b/src/theme/SearchBar/templates.js
 index e3939573..2d180095 100644
 --- a/src/theme/SearchBar/templates.js

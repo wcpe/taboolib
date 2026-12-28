@@ -38,6 +38,6 @@ GitHub Pages 的来源应为 GitHub Actions，自定义域名为 `taboolib.wcpe.
 
 ## 维护中文搜索
 
-站点使用 `docusaurus-lunr-search` 在构建时生成中文索引。3.6.0 的搜索框默认按空格切词，导致“任务链”等连续汉字查不到。随仓库提交的 [pnpm 补丁](https://github.com/wcpe/taboolib/tree/main/website/patches) 为支持 `Intl.Segmenter` 的浏览器启用中文分词，按命中词长度高亮并汉化搜索框。
+站点使用 `docusaurus-lunr-search` 在构建时生成中文索引。3.6.0 的搜索框默认按空格切词，导致“任务链”等连续汉字查不到。随仓库提交的 [pnpm 补丁](https://github.com/wcpe/taboolib/tree/main/website/patches) 为支持 `Intl.Segmenter` 的浏览器启用中文分词，按章节合并重复结果，按命中词长度高亮并汉化搜索框。
 
 升级搜索插件时，用生产预览检查中文复合词、英文类名、空结果和章节跳转。如果新版本已经支持相同行为，可同时移除补丁与 `pnpm-workspace.yaml` 中的对应项并更新锁文件。

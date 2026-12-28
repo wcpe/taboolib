@@ -11,6 +11,8 @@ import org.bukkit.plugin.Plugin
 import org.bukkit.plugin.PluginDescriptionFile
 import org.bukkit.plugin.PluginLoader
 import org.bukkit.plugin.ServicePriority
+import org.bukkit.plugin.ServicesManager
+import taboolib.common.TabooLibContext
 import java.io.File
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -23,8 +25,11 @@ import java.util.logging.Logger
 @Suppress("UNCHECKED_CAST")
 object Exchanges {
 
-    // Minecraft 语言文件缓存
+    // 旧版语言缓存每行含名称、源文件、解析容器。保留旧键供仍使用三列格式的插件使用。
     const val MINECRAFT_LANGUAGE = "minecraft_language"
+
+    // 只共享名称和源文件，禁止覆盖仍由旧插件读取的三列缓存。
+    const val MINECRAFT_LANGUAGE_SOURCES = "minecraft_language_sources_v2"
 
     // Spigot 映射表
     const val MAPPING_SPIGOT = "mapping_spigot"
@@ -33,14 +38,22 @@ object Exchanges {
     const val MAPPING_PAPER = "mapping_paper"
 
     private val map: MutableMap<String, Any>
+        get() = TabooLibContext.current().resource(Registration::class.java) {
+            Registration(Bukkit.getServicesManager())
+        }.values
 
-    init {
-        val registration = Bukkit.getServicesManager().getRegistrations(ConcurrentHashMap::class.java).find { it.plugin.name == ExchangePlugin.name }
-        if (registration != null) {
-            map = registration.provider as ConcurrentHashMap<String, Any>
-        } else {
-            map = ConcurrentHashMap()
-            Bukkit.getServicesManager().register(ConcurrentHashMap::class.java, map, ExchangePlugin, ServicePriority.Low)
+    /** 每个上下文用独立身份登记同一份数据，首个插件卸载时其它登记仍然有效。 */
+    internal class Registration(private val services: ServicesManager) : AutoCloseable {
+        private val owner = object : Plugin by ExchangePlugin {}
+        val values = synchronized(services) {
+            val previous = services.getRegistrations(ConcurrentHashMap::class.java).find { it.plugin.name == owner.name }
+            val shared = previous?.provider as? ConcurrentHashMap<String, Any> ?: ConcurrentHashMap()
+            services.register(ConcurrentHashMap::class.java, shared, owner, ServicePriority.Low)
+            shared
+        }
+
+        override fun close() {
+            services.unregisterAll(owner)
         }
     }
 

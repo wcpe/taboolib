@@ -3,7 +3,9 @@ package taboolib.common;
 import sun.misc.Unsafe;
 import taboolib.common.classloader.IsolatedClassLoader;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -11,6 +13,7 @@ import java.lang.reflect.Field;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
+import java.security.SecureClassLoader;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -55,6 +58,36 @@ public class ClassAppender {
                 ));
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 从引导包读取共享加载器自己的字节。它只能依赖 JDK，由独立的空加载器定义，
+     * 否则即使把所有插件参与者改成弱引用，加载器自身的 Class 也会保留首个插件。
+     */
+    public static URLClassLoader createSharedLoader(ClassLoader parent, String participants, ThreadLocal<Boolean> resolving) {
+        String name = ClassAppender.class.getPackage().getName() + ".classloader.SharedLibrarySpace$SharedLoader";
+        try (InputStream in = ClassAppender.class.getResourceAsStream("/" + name.replace('.', '/') + ".class")) {
+            if (in == null) {
+                throw new IllegalStateException("缺少共享加载器定义：" + name);
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int size;
+            while ((size = in.read(buffer)) != -1) {
+                out.write(buffer, 0, size);
+            }
+            byte[] bytes = out.toByteArray();
+            ClassLoader host = (ClassLoader) lookup.findConstructor(SecureClassLoader.class,
+                    MethodType.methodType(void.class, ClassLoader.class)).invoke((ClassLoader) null);
+            Class<?> type = (Class<?>) lookup.findVirtual(ClassLoader.class, "defineClass",
+                    MethodType.methodType(Class.class, String.class, byte[].class, int.class, int.class))
+                    .invoke(host, name, bytes, 0, bytes.length);
+            return (URLClassLoader) lookup.findStatic(type, "create", MethodType.methodType(
+                    URLClassLoader.class, ClassLoader.class, String.class, ThreadLocal.class))
+                    .invoke(parent, participants, resolving);
+        } catch (Throwable ex) {
+            throw new IllegalStateException("无法创建独立的叶子库共享加载器", ex);
         }
     }
 

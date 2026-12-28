@@ -101,6 +101,10 @@ Bukkit 入口在构造阶段先运行共享模块补全，再认领并绑定插�
 - `@PlatformSide` 限定平台范围。`@Inject` 标记需要交给 `ClassVisitor` 扫描的框架类。
 - `@SubscribeEvent` 用于声明事件监听。`PlatformFactory` 与 `ClassVisitorHandler` 负责扫描、实例化及注册。
 
+运行期资源通过 `TabooLibContext.resource` 按插件上下文和类型创建，不复制到生命周期模板。关闭时先执行 `DISABLE`，再按创建顺序的逆序释放资源。某一项抛错时，其余项仍会执行，后续异常附加到首个异常上。Bukkit NMS 映射器只撤销当前插件的实例。各插件使用独立的服务登记共享同一份 `Exchanges` 数据，最后一份登记撤销后，服务管理器不再持有这份数据。
+
+Minecraft 语言源文件以语言名到文件的映射存入 `minecraft_language_sources_v2`。旧插件通过 `minecraft_language` 读取包含解析容器的三列记录。两种格式互不覆盖，解析容器留在各插件自己的加载器内。
+
 ---
 
 ## 4. 类加载与重定位
@@ -109,12 +113,14 @@ Bukkit 入口在构造阶段先运行共享模块补全，再认领并绑定插�
 
 | 作用域 | 负责什么 | 排查要点 |
 |---|---|---|
-| 平台插件加载器 | 定义业务插件类，按平台依赖规则查找其他插件的类 | 跨插件可见性受服务端、加载顺序和依赖声明影响 |
-| `IsolatedClassLoader` | 执行引导，并在隔离模式中加载运行依赖 | `enable-isolated-classloader` 默认为 `false`，引导阶段仍会创建此加载器 |
+| 平台插件加载器 | 定义平台入口，加载普通插件与共享框架消费者的业务类 | 跨插件可见性受服务端、加载顺序和依赖声明影响 |
+| `IsolatedClassLoader` | 执行引导，按需加载的自托管插件开启隔离后，由它一起加载业务类和运行期模块 | `enable-isolated-classloader` 默认为 `false`，引导阶段仍会创建此加载器 |
 | `SharedLibrarySpace` | 复用可共享的叶子依赖，如 Reflex 和 analyser | `shared-space` 与共享整个框架的 `sharedTabooLib` 分属不同机制 |
 | 共享提供者的插件加载器 | 向瘦消费者提供原包名的框架类 | 同一份框架类通过 `TabooLibContext` 管理多个插件的状态 |
 
-排查同名类冲突时，同时检查完整类名、定义它的 `ClassLoader` 和代码来源。相同包名或版本号无法保证 JVM 将两份类视为同一类型。
+共享叶子库加载器的实现由独立的 JDK 加载器定义，构造时不保留首个插件的访问上下文。共享空间可在进程内继续复用，退出的隔离加载器要从回落查询列表移除。关闭阶段的 Reflex 兜底清理通过模块注入使用的类加载器解析已协商的命名空间。
+
+扫描插件时，只有当前模块加载器是该插件加载器的隔离子加载器，才用它解析业务类。共享框架的消费者使用自己的插件加载器，显式指定加载器的模块扫描保持原样。排查同名类冲突时，同时检查完整类名、定义它的 `ClassLoader` 和代码来源。相同包名或版本号无法保证 JVM 将两份类视为同一类型。
 
 ### 4.2 重定位规则
 
@@ -151,6 +157,20 @@ Bukkit 入口在构造阶段先运行共享模块补全，再认领并绑定插�
 | `file-libs`、`file-assets` | 库和资源目录，默认分别为 `libraries`、`assets` |
 | `enable-isolated-classloader`、`shared-space` | 是否启用隔离模式、共享叶子依赖 |
 | `module`、`bundled-modules` | 需要加载和已经内嵌的模块名，使用英文逗号分隔 |
+
+### 4.4 Bukkit NMS 预绑定读取器
+
+公开成员直接在 `nmsProxy` 实现中调用。Java 17 及以上可在实现类的构造阶段为非公开成员创建只读访问器。传入实际声明类、Mojang 成员名以及精确的字段类型，示例使用 1.20.1 的 Spigot 类名。
+
+```kotlin
+private val jump = nmsFloatMethod<Entity>("getBlockJumpFactor")
+private val packets = nmsIntField<PlayerConnection>("receivedMovePacketCount")
+private val pending = nmsFieldPresent<PlayerConnection, Vec3D>("awaitingPositionFromClient")
+```
+
+调用方应在注册输入事件前初始化代理。映射、签名及访问权限在绑定时验证，绑定失败会抛出异常。之后的 `jump(entity)` 保留虚方法分派，`packets(connection)` 和 `pending(connection)` 每次读取当前字段。访问器不保存实体或字段值，调用方仍须遵守实体线程归属。
+
+读取器使用 Java 隐藏类和巢成员访问，生成的指令为 `INVOKEVIRTUAL` 或 `GETFIELD`。当插件与服务端分属不同的未命名模块时，首次绑定会在获准定义类的目标包中定义一个无状态的本地入口。该入口只依赖 JDK，随宿主加载器回收。读取器按插件上下文、声明类和成员签名缓存，在对应插件停用时释放。常驻服务端类不保存插件定义的读取器或缓存键。装配过程使用 `MethodHandles.Lookup`，读值过程不做反射、句柄调用或按名称查询。
 
 ---
 
@@ -323,7 +343,7 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 
 - 对齐共享插件与提供者的 Kotlin、协程版本。版本号决定重定位后的类名，入口不校验版本也无法弥补命名空间不匹配。
 - 模块级 `@Awake` 可能在多个插件的生命周期中执行。监听器注册和共享单例初始化需考虑重复执行。
-- `Reflex.clearCaches()` 会影响共享缓存。上下文注册表可能在插件卸载后继续持有状态，替换提供者时应重启进程。
+- `Reflex.clearCaches()` 会影响共享缓存。消费者关闭时从上下文注册表和调用栈缓存移除。首个上下文仍承担模板和默认上下文职责，替换提供者时应重启进程。
 - 在模块初始化期间直接写上下文状态，可能只影响首个插件。需要逐插件生效的逻辑应登记为生命周期任务。
 - 启用 `enable-isolated-classloader` 后共享模块补全会跳过，不能组合使用这两种部署方式。
 

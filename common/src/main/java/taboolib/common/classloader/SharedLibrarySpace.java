@@ -2,6 +2,7 @@ package taboolib.common.classloader;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import taboolib.common.ClassAppender;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.PrimitiveSettings;
 
@@ -9,6 +10,8 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.security.AccessController;
+import java.security.PrivilegedAction;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -82,7 +85,7 @@ public final class SharedLibrarySpace {
             if (existing instanceof URLClassLoader) {
                 return (URLClassLoader) existing;
             }
-            URLClassLoader loader = new SharedLoader(parent);
+            URLClassLoader loader = ClassAppender.createSharedLoader(parent, PARTICIPANTS_KEY, resolvingState());
             properties.put(SPACE_KEY, loader);
             PrimitiveIO.debug("已创建叶子库共享空间，父加载器：{0}", String.valueOf(parent));
             return loader;
@@ -130,20 +133,25 @@ public final class SharedLibrarySpace {
         }
     }
 
+    /** 卸载后立即停止回落查询该插件，并顺带清除已失效的弱引用。 */
+    public static void unregisterParticipant(@Nullable ClassLoader loader) {
+        Properties properties = System.getProperties();
+        synchronized (properties) {
+            Object raw = properties.get(PARTICIPANTS_KEY);
+            if (raw instanceof List) {
+                ((List<?>) raw).removeIf(item -> {
+                    Object participant = item instanceof WeakReference ? ((WeakReference<?>) item).get() : item;
+                    return participant == null || participant == loader;
+                });
+            }
+        }
+    }
+
     /**
      * 共享加载器是否正在回落询问插件加载器（供 IsolatedClassLoader 的共享兜底做递归保护）。
      */
     static boolean isResolvingParticipants() {
         return Boolean.TRUE.equals(resolvingState().get());
-    }
-
-    private static void setResolvingParticipants(boolean value) {
-        ThreadLocal<Boolean> state = resolvingState();
-        if (value) {
-            state.set(Boolean.TRUE);
-        } else {
-            state.remove();
-        }
     }
 
     @SuppressWarnings("unchecked")
@@ -169,8 +177,20 @@ public final class SharedLibrarySpace {
      */
     static final class SharedLoader extends URLClassLoader {
 
-        SharedLoader(ClassLoader parent) {
+        private final String participants;
+        private final ThreadLocal<Boolean> resolving;
+
+        // 共享加载器本身不引用外层类。隔离构造栈，避免 URLClassLoader 的访问上下文保留创建者。
+        @SuppressWarnings("removal")
+        public static URLClassLoader create(ClassLoader parent, String participants, ThreadLocal<Boolean> resolving) {
+            return AccessController.doPrivileged((PrivilegedAction<URLClassLoader>)
+                    () -> new SharedLoader(parent, participants, resolving));
+        }
+
+        private SharedLoader(ClassLoader parent, String participants, ThreadLocal<Boolean> resolving) {
             super(new URL[0], parent);
+            this.participants = participants;
+            this.resolving = resolving;
         }
 
         @Override
@@ -178,12 +198,12 @@ public final class SharedLibrarySpace {
             try {
                 return super.findClass(name);
             } catch (ClassNotFoundException ex) {
-                Object raw = System.getProperties().get(PARTICIPANTS_KEY);
-                if (!(raw instanceof List) || isResolvingParticipants()) {
+                Object raw = System.getProperties().get(participants);
+                if (!(raw instanceof List) || Boolean.TRUE.equals(resolving.get())) {
                     throw ex;
                 }
                 // 递归保护：回落查找期间 IsolatedClassLoader 的共享兜底不再查回共享加载器
-                setResolvingParticipants(true);
+                resolving.set(Boolean.TRUE);
                 try {
                     for (Object item : (List<?>) raw) {
                         Object candidate = item instanceof WeakReference ? ((WeakReference<?>) item).get() : item;
@@ -203,7 +223,7 @@ public final class SharedLibrarySpace {
                         }
                     }
                 } finally {
-                    setResolvingParticipants(false);
+                    resolving.remove();
                 }
                 throw ex;
             }

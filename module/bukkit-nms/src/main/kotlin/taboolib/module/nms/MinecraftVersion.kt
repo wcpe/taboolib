@@ -2,9 +2,11 @@ package taboolib.module.nms
 
 import org.bukkit.Bukkit
 import org.tabooproject.reflex.Reflex
+import org.tabooproject.reflex.ReflexRemapper
 import taboolib.common.Inject
 import taboolib.common.LifeCycle
 import taboolib.common.PrimitiveSettings
+import taboolib.common.TabooLibContext
 import taboolib.common.UnsupportedVersionException
 import taboolib.common.io.isDevelopmentMode
 import taboolib.common.platform.Awake
@@ -366,7 +368,20 @@ object MinecraftVersion {
         // 在 Bukkit 平台下，注册 Reflex 重定向实现
         // 如果是非混淆服务端（26.1+），则不注册
         if (runningPlatform == Platform.BUKKIT && !isUnobfuscated) {
-            Reflex.remapper.add(if (isUniversalCraftBukkit) RemapReflexPaper() else RemapReflexSpigot())
+            TabooLibContext.current().resource(ReflexRegistration::class.java) {
+                ReflexRegistration(if (isUniversalCraftBukkit) RemapReflexPaper() else RemapReflexSpigot())
+            }
         }
+    }
+}
+
+/** 映射器列表可能由多个插件共享，只撤销当前上下文添加的实例。 */
+internal class ReflexRegistration(private val instance: ReflexRemapper) : AutoCloseable {
+    init {
+        synchronized(Reflex.remapper) { Reflex.remapper.add(instance) }
+    }
+
+    override fun close() {
+        synchronized(Reflex.remapper) { Reflex.remapper.removeIf { it === instance } }
     }
 }

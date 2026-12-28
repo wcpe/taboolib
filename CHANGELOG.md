@@ -4,6 +4,12 @@
 
 ## 尚未发布
 
+- 为按需解析的 Minecraft 语言文件使用独立的共享键，避免混装旧插件时旧版读取第三列出现数组越界。
+
+- 修复隔离模式下停服时 Reflex 兜底清理找不到类的问题。卸载插件时释放自身的 NMS 读取器、映射器和交换服务登记，避免共享空间保留旧插件加载器。
+- 修复自托管插件开启类加载隔离后，业务入口直接调用 `nmsProxy` 等运行期模块时可能出现的 `NoClassDefFoundError`。
+- Bukkit NMS 支持在 Java 17 及以上预绑定无参浮点方法、整数字段和引用字段非空判断。使用方式见[预绑定读取器](docs/ARCHITECTURE.md#44-bukkit-nms-预绑定读取器)。
+
 [PR #36](https://github.com/wcpe/taboolib/pull/36) 已合入主分支。以下变化尚未包含在 6.4.3 的发行包里。
 
 - **移除 Hytale 平台工程及事件接口会影响兼容性。** 使用 `Platform.HYTALE`、`registerHytaleListener`、`HytaleEventHandler`、`HytaleEcsContext`、`HytaleEventType` 或 `@SubscribeEvent` 的 `eventType`、`eventKey` 参数的项目，需要先移除或隔离相关代码，再重新编译。

@@ -13,7 +13,6 @@ import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.function.info
-import taboolib.common.util.MatrixList
 import taboolib.common.util.t
 import taboolib.platform.bukkit.Exchanges
 import java.io.File
@@ -187,22 +186,18 @@ object MinecraftLanguage {
 
     /** 从 Exchanges 空间中获取语言文件，跳过 I/O 过程 */
     private fun loadFilesFromExchange(): Boolean {
-        if (Exchanges.MINECRAFT_LANGUAGE in Exchanges) {
-            val map = Exchanges.get<MatrixList<Any>>(Exchanges.MINECRAFT_LANGUAGE)
-            if (MinecraftVersion.isHigher(MinecraftVersion.V1_12)) {
-                map.forEach { files[it[0] as String] = LanguageFile.FormatJson(it[1] as File) }
-            } else {
-                map.forEach { files[it[0] as String] = LanguageFile.FormatProperties(it[1] as File) }
-            }
-            return true
+        if (Exchanges.MINECRAFT_LANGUAGE_SOURCES !in Exchanges) return false
+        val sources = Exchanges.get<Map<String, File>>(Exchanges.MINECRAFT_LANGUAGE_SOURCES)
+        val json = MinecraftVersion.isHigher(MinecraftVersion.V1_12)
+        sources.forEach { (name, source) ->
+            files[name] = if (json) LanguageFile.FormatJson(source) else LanguageFile.FormatProperties(source)
         }
-        return false
+        return true
     }
 
-    /** 将已加载的语言文件写入到 Exchange 空间 */
+    /** 仅共享源文件。解析容器按需在各插件自己的类加载器中创建。 */
     private fun saveExchanges() {
-        // 只共享来源文件，不共享已解析容器——解析本身是懒的，各插件用到时各自解析（未用到则永不解析）
-        Exchanges[Exchanges.MINECRAFT_LANGUAGE] = files.map { (k, v) -> listOf(k, v.sourceFile) }
+        Exchanges[Exchanges.MINECRAFT_LANGUAGE_SOURCES] = files.mapValues { it.value.sourceFile }
     }
 
     /** 检查语言文件 */

@@ -11,7 +11,7 @@
 
 ## 项目概述
 
-TabooLib 是 Minecraft（Java 版）服务端的跨平台插件开发框架，基于 Kotlin 构建，支持 Bukkit / Folia / BungeeCord / Velocity / AfyBroker / Hytale。
+TabooLib 是 Minecraft（Java 版）服务端的跨平台插件开发框架，基于 Kotlin 构建，支持 Bukkit / Folia / BungeeCord / Velocity / AfyBroker。
 
 - 当前版本：`gradle.properties` 的 `version`（当前 `6.3.0-wcpe.14`），主线分支 `main`
 - 两条铁律：**跨平台模块只依赖 `common-platform-api`**；**不得改变非 Folia（旧 Bukkit）语义**
@@ -39,7 +39,7 @@ common-env/          运行时环境：依赖下载、重定位、Kotlin 与协�
 common-util/         工具库、内部事件总线、ProjectScanner
 common-platform-api/ 平台抽象（ProxyPlayer/ProxyCommandSender、命令、事件、调度器、归属执行）
 common-legacy-api/   向后兼容层（common5 等）
-platform/            platform-{bukkit,bungee,velocity,afybroker,application,hytale}（发布件）+ 对应 *-impl
+platform/            platform-{bukkit,bungee,velocity,afybroker,application}（发布件）+ 对应 *-impl
 module/              basic / bukkit / bukkit-nms / database / minecraft / incision / script
 userspace/           消费者工程（e2e-harness 等，不进发布产物）
 ```

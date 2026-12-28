@@ -36,21 +36,9 @@ dependencies {
 }
 
 tasks {
-    // thin jar 与 shadowJar 在本模块同名（根构建把 shadowJar 的 classifier 设为空）会互相覆盖，
-    // 本模块的产物就是 fat jar，故禁用 thin jar
+    // 测试服只加载包含引导器和 Bukkit 入口的完整插件。
     jar {
         enabled = false
-    }
-
-    withType<ShadowJar> {
-        dependsOn(project(":common").tasks.named("shadowJar"))
-        dependsOn(project(":platform:platform-bukkit").tasks.named("shadowJar"))
-        archiveClassifier.set("")
-    }
-
-    test {
-        dependsOn(project(":common").tasks.named("shadowJar"))
-        dependsOn(project(":platform:platform-bukkit").tasks.named("shadowJar"))
     }
 
     processResources {

@@ -95,7 +95,7 @@ fun <T> ((T) -> Unit).withContext(): (T) -> Unit {
     }
 }
 
-/** [withContext] 的双参函数变体（Hytale ECS 事件回调使用）。 */
+/** [withContext] 的双参函数变体。 */
 fun <A, B> ((A, B) -> Unit).withContext(): (A, B) -> Unit {
     val captured = TabooLibContext.current()
     return { a, b ->
@@ -109,7 +109,7 @@ fun <A, B> ((A, B) -> Unit).withContext(): (A, B) -> Unit {
 }
 
 /**
- * [withContext] 的 Hytale 异步事件链变体。
+ * [withContext] 的异步事件链变体。
  *
  * 只绑定异步链的入口帧；链内后续的 [CompletableFuture] 阶段在何种线程恢复
  * 由用户自己控制，不在本包装的保障范围内。

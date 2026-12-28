@@ -63,18 +63,46 @@ subprojects {
     apply(plugin = "maven-publish")
 
     repositories {
-        maven("https://jitpack.io")
-        maven("https://libraries.minecraft.net")
-        maven("https://repo1.maven.org/maven2")
-        maven("https://maven.aliyun.com/repository/central")
-        maven("https://repo.codemc.io/repository/nms/")
         // Reflex 使用 wcpe 发布件，优先于上游仓库中已存在的同名旧版本
         maven("https://maven.wcpe.top/repository/maven-tabooproject-release/") {
             content {
                 includeGroup("org.tabooproject.reflex")
             }
         }
-        maven("https://repo.tabooproject.org/repository/releases")
+        // 仅将已确认的专用构件优先交给发布仓库，其他版本仍按原有顺序回退。
+        val tabooReleases = "https://repo.tabooproject.org/repository/releases"
+        maven(tabooReleases) {
+            name = "TabooProjectReleases"
+            content {
+                includeGroup("ink.ptms.core")
+                includeModule("ink.ptms", "nms-all")
+                includeModule("io.paper", "folia-api")
+                includeModule("net.md_5.bungee", "BungeeCord")
+                includeModule("public", "PlaceholderAPI")
+                includeModule("net.milkbowl.vault", "Vault")
+                includeModule("com.electronwill.night-config", "core-conversion")
+                // 新版 bungeecord-chat 由 Maven Central 提供。
+                includeVersion("net.md-5", "bungeecord-chat", "1.17")
+                includeVersion("net.md-5", "bungeecord-chat", "1.20")
+            }
+        }
+        maven("https://repo.papermc.io/repository/maven-public/") {
+            content {
+                includeModule("com.velocitypowered", "velocity-api")
+                includeModule("com.velocitypowered", "velocity-brigadier")
+            }
+        }
+        // 专用仓库只解析对应依赖，通用库直接走后面的 Maven 仓库。
+        maven("https://jitpack.io") {
+            content { includeGroup("com.github.AfyerDev.AfyBroker") }
+        }
+        maven("https://libraries.minecraft.net") {
+            content { includeGroup("com.mojang") }
+        }
+        maven("https://repo1.maven.org/maven2")
+        maven("https://maven.aliyun.com/repository/central")
+        maven("https://repo.codemc.io/repository/nms/")
+        maven(tabooReleases)
         maven("https://maven.wcpe.top/repository/maven-public")
         mavenLocal()
         mavenCentral()
@@ -107,32 +135,17 @@ subprojects {
         withSourcesJar()
     }
 
-    tasks.withType<Test> {
+    tasks.withType<Test>().configureEach {
         useJUnitPlatform()
     }
 
-    // Gradle 9：test 类路径消费依赖工程 shadowJar（classifier 为空）时须显式 dependsOn；
-    // ProjectDependency 已不再暴露 dependencyProject，按项目路径解析依赖工程。
-    afterEvaluate {
-        tasks.withType<Test>().configureEach {
-            val shadowTasks = configurations.findByName("testImplementation")?.dependencies
-                ?.filterIsInstance<org.gradle.api.artifacts.ProjectDependency>()
-                ?.mapNotNull { dep ->
-                    val depProject = rootProject.findProject(dep.path) ?: return@mapNotNull null
-                    depProject.tasks.findByName("shadowJar")?.let { depProject.tasks.named("shadowJar") }
-                }
-                ?: emptyList()
-            if (shadowTasks.isNotEmpty()) {
-                dependsOn(shadowTasks)
-            }
-        }
+    // 项目间依赖使用普通 jar，发布和 Provider 使用重定位后的 jar。两者不能写入同一路径。
+    tasks.named<Jar>("jar") {
+        destinationDirectory.set(layout.buildDirectory.dir("plain-libs"))
     }
 
-    tasks.withType<ShadowJar> {
+    tasks.withType<ShadowJar>().configureEach {
         archiveClassifier.set("")
-        // shadowJar 与 jar 共用默认产物名（-<version>.jar）：先执行 jar，再由 shadowJar
-        // 写入最终产物，避免发布任务读取路径时被 Gradle 判定缺少任务依赖。
-        dependsOn("jar")
         relocate("org.tabooproject", "taboolib.library")
     }
 
@@ -160,8 +173,14 @@ subprojects {
     }
 }
 
-gradle.buildFinished {
-    buildDir.deleteRecursively()
+tasks.register("ciUnitTest") {
+    group = "verification"
+    description = "运行有测试源码的项目，避免为无测试的模块编译主代码"
+    // 按各项目声明的测试源目录选择任务，新模块无需维护清单。
+    dependsOn(rootProject.allprojects.filter { proj ->
+        val tests = proj.extensions.getByType<SourceSetContainer>()["test"]
+        tests.allSource.srcDirs.any { it.isDirectory }
+    }.map { it.tasks.named("test") })
 }
 
 subprojects

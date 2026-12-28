@@ -12,7 +12,7 @@
 TabooLib 是 Minecraft Java 版服务端的**跨平台插件开发框架**。它在设计上必须同时解决两个硬问题：
 
 1. **依赖冲突**——服务端与其它插件可能自带不同版本的 Guava / Gson / Kotlin / ASM 等。直接把这些库放进插件 jar 并暴露原始包名，几乎必然撞车（`NoSuchMethodError`、`ClassCastException`、`LinkageError`）。
-2. **平台差异**——Bukkit / BungeeCord / Velocity / AfyBroker / Hytale / Folia 的 API、线程模型、生命周期各不相同。
+2. **平台差异**——Bukkit / BungeeCord / Velocity / AfyBroker / Folia 的 API、线程模型、生命周期各不相同。
 
 对应两套机制：
 
@@ -36,7 +36,7 @@ platform/            平台发布件 + 实现
   platform-bukkit / platform-bukkit-impl
   platform-bungee / platform-bungee-impl
   platform-velocity / platform-velocity-impl
-  platform-afybroker / platform-application / platform-hytale
+  platform-afybroker / platform-application
 module/              功能模块（按领域分组）
   basic/       basic-configuration、basic-submit-chain
   bukkit/      bukkit-ui、bukkit-util、bukkit-xseries、bukkit-hook、bukkit-fake-op、bukkit-navigation
@@ -647,7 +647,10 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 - 构建工具：Gradle `9.9.3`
 - Kotlin 语言/运行时 `1.8.22`，构建插件 `1.9.24`（`languageVersion/apiVersion = 1.8` 保持元数据兼容），`-Xjvm-default=all`
 - Shadow `9.6.1`（`com.gradleup.shadow`；提供者构建脚本显式声明 ASM `9.9`）；`org.tabooproject → taboolib.library` 重定位在 shadowJar 任务中完成
-- 仓库：`repo.tabooproject.org`、`maven.wcpe.top`、aliyun 镜像、mavenCentral
+- 普通 `jar` 输出到 `build/plain-libs/`，供模块间依赖和单测使用。Maven 发布和 Provider 组装使用 `build/libs/` 下的 `shadowJar`。
+- 服务端大包和旧版平台依赖优先从 TabooProject 解析。`bungeecord-chat` 的 1.17、1.20 优先走该仓库，1.21-R0.4 继续走 Maven Central。`velocity-api` 和 `velocity-brigadier` 优先走 PaperMC，Reflex 和 mc-testkit 优先走 WCPE。
+- Kotlin、Shadow、mc-testkit 的插件标记只包含实现依赖。设置脚本按请求版本直接解析实现模块，升级时需核对插件标记中的实现坐标。子项目未指定版本时沿用根工程的插件。
+- 根构建将 JitPack 限定到 `com.github.AfyerDev.AfyBroker`，将 Minecraft 仓库限定到 `com.mojang`。新增专用依赖时在根构建调整对应的 `content`，避免子项目重复声明未过滤的仓库。
 
 **注意**：`maven.wcpe.top` / `repo.wcpe.top` 偶有不可达，会表现为构建卡在解析自定义 fork（如 `reflex:1.2.5-wcpe.1`）。遇到「编译卡死」先查仓库连通性，不要误判为编译慢。
 
@@ -655,7 +658,11 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 ## 8. 测试
 
-- 单元测试：`./gradlew test`（CI 同款）
+- `./gradlew ciUnitTest` 按测试源目录自动选择项目，运行全部常规单测。
+- `./gradlew test` 还会编译没有单测的模块，主分支、手动构建和发布前使用此任务。
+- `./gradlew ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=6 --profile` 运行 PR 的构建任务。`classes` 保留全仓编译检查，耗时报告保存在 `build/reports/profile/`。
+- NMS 依赖由 Gradle 在构建时按需解析。GitHub Actions 通过 `gradle/actions/setup-gradle` 恢复依赖和构建缓存，主分支和同仓库 PR 默认可写，外部 PR 与发布工作流只读。
+- 手动运行测试时勾选 `prime_cache` 可跳过缓存恢复并预热当前分支。完成后取消勾选，在同一提交上再次运行即可对比缓存命中情况。
 - 端到端：`userspace/e2e-harness`，基于 [mc-testkit](https://github.com/wcpe/mc-testkit)，会拉起真实 Paper/Folia 服务端并注入被测插件
 - e2e 不在 CI 默认跑
 

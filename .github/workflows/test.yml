@@ -46,11 +46,12 @@ jobs:
           java-version: '21'
 
       - name: 复用 Gradle 依赖和构建缓存
-        uses: gradle/actions/setup-gradle@v5
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
         with:
           # 外部 PR 只读。手动冷启动仅写入本次引用，默认沿用原来的读取策略。
-          cache-write-only: ${{ github.event_name == 'workflow_dispatch' && inputs.prime_cache }}
-          cache-read-only: >-
+          cold: ${{ github.event_name == 'workflow_dispatch' && inputs.prime_cache }}
+          read-only: >-
             ${{ github.ref != 'refs/heads/main' &&
                 !(github.event_name == 'workflow_dispatch' && inputs.prime_cache) &&
                 (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
@@ -58,7 +59,7 @@ jobs:
       - name: 授予 gradlew 执行权限
         run: chmod +x ./gradlew
 
-      - name: 验证 Hytale 分段下载和缓存校验
+      - name: 验证服务端构件分段下载和缓存校验
         run: python3 -B -m unittest discover -s .github/scripts
 
       - name: 运行单测、构建共享 Provider 并校验 Incision 原生构件
@@ -69,9 +70,9 @@ jobs:
           TEST_TASK: ${{ github.event_name == 'pull_request' && 'ciUnitTest' || 'test' }}
         run: |
           # 隔离分段下载的候选文件，预先创建目录供 Gradle 识别本地 Maven 仓库。
-          mkdir -p "$RUNNER_TEMP/hytale-m2"
+          mkdir -p "$RUNNER_TEMP/server-m2"
           ./gradlew ciPrefetchServerJars "$TEST_TASK" classes :provider:providerJar :module:incision:verifyNative \
-            -PciHytaleRanges=true "-Dmaven.repo.local=$RUNNER_TEMP/hytale-m2" \
+            -PciServerRanges=true "-Dmaven.repo.local=$RUNNER_TEMP/server-m2" \
             --no-daemon --parallel --max-workers=6 --profile --info --console=plain --stacktrace
 
       - name: 校验共享 Provider
@@ -103,6 +104,18 @@ jobs:
               if 'name: TabooLib' not in plugin_yml:
                   raise SystemExit('Provider plugin.yml 名称错误')
           print(f'Provider 构件校验通过：{paths[0]}')
+
+      - name: 校验待缓存的服务端大包
+        id: verify-server
+        if: steps.gradle-cache.outputs.save == 'true'
+        run: python3 -B .github/scripts/server_jars.py check-save "$GRADLE_USER_HOME" >> "$GITHUB_OUTPUT"
+
+      - name: 保存 Hytale 和 NMS 主模块大包
+        if: steps.verify-server.outputs.complete == 'true'
+        uses: actions/cache/save@v5
+        with:
+          key: ${{ steps.gradle-cache.outputs.key }}
+          path: ${{ steps.gradle-cache.outputs.paths }}
 
       - name: 收集测试报告
         # 测试失败时仍要上传报告，便于定位具体用例

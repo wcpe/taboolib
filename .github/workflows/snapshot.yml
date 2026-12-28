@@ -52,9 +52,7 @@ jobs:
           java-version: '21'
 
       - name: 复用 Gradle 依赖和构建缓存
-        uses: gradle/actions/setup-gradle@v5
-        with:
-          cache-read-only: true
+        uses: ./.github/actions/gradle-cache
 
       - name: 授予 gradlew 执行权限
         run: chmod +x ./gradlew

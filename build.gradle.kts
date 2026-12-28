@@ -1,4 +1,5 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
@@ -63,14 +64,34 @@ subprojects {
     apply(plugin = "maven-publish")
 
     repositories {
-        // 服务端大包优先从实际发布仓库解析，避免先逐个请求通用仓库。
+        // Reflex 使用 wcpe 发布件，优先于上游仓库中已存在的同名旧版本
+        maven("https://maven.wcpe.top/repository/maven-tabooproject-release/") {
+            content {
+                includeGroup("org.tabooproject.reflex")
+            }
+        }
+        // 仅将已确认的专用构件优先交给发布仓库，其他版本仍按原有顺序回退。
         val tabooReleases = "https://repo.tabooproject.org/repository/releases"
         maven(tabooReleases) {
-            name = "TabooProjectServer"
+            name = "TabooProjectReleases"
             content {
                 includeGroup("ink.ptms.core")
                 includeModule("ink.ptms", "nms-all")
                 includeModule("com.hypixel", "hytale-server")
+                includeModule("io.paper", "folia-api")
+                includeModule("net.md_5.bungee", "BungeeCord")
+                includeModule("public", "PlaceholderAPI")
+                includeModule("net.milkbowl.vault", "Vault")
+                includeModule("com.electronwill.night-config", "core-conversion")
+                // 新版 bungeecord-chat 由 Maven Central 提供。
+                includeVersion("net.md-5", "bungeecord-chat", "1.17")
+                includeVersion("net.md-5", "bungeecord-chat", "1.20")
+            }
+        }
+        maven("https://repo.papermc.io/repository/maven-public/") {
+            content {
+                includeModule("com.velocitypowered", "velocity-api")
+                includeModule("com.velocitypowered", "velocity-brigadier")
             }
         }
         // 专用仓库只解析对应依赖，通用库直接走后面的 Maven 仓库。
@@ -83,12 +104,6 @@ subprojects {
         maven("https://repo1.maven.org/maven2")
         maven("https://maven.aliyun.com/repository/central")
         maven("https://repo.codemc.io/repository/nms/")
-        // Reflex 使用 wcpe 发布件，优先于上游仓库中已存在的同名旧版本
-        maven("https://maven.wcpe.top/repository/maven-tabooproject-release/") {
-            content {
-                includeGroup("org.tabooproject.reflex")
-            }
-        }
         maven(tabooReleases)
         maven("https://maven.wcpe.top/repository/maven-public")
         mavenLocal()
@@ -157,6 +172,28 @@ subprojects {
     extensions.configure<org.gradle.api.plugins.JavaPluginExtension> {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
+    }
+}
+
+// 这三个项目覆盖最慢的服务端依赖。按项目并行预取，保留各自选中的版本和分类器。
+configure(listOf(
+    project(":platform:platform-hytale"),
+    project(":module:bukkit-nms:bukkit-nms-stable"),
+    project(":module:bukkit:bukkit-navigation")
+)) {
+    tasks.register("ciPrefetchServerJars") {
+        group = "build setup"
+        description = "预取当前项目编译所需的服务端构件"
+        val serverJars = configurations.getByName("compileClasspath").incoming.artifactView {
+            componentFilter { id ->
+                id is ModuleComponentIdentifier && (id.group == "ink.ptms.core" ||
+                    id.group == "ink.ptms" && id.module == "nms-all" ||
+                    id.group == "com.hypixel" && id.module == "hytale-server")
+            }
+        }.files
+        doLast {
+            logger.info("已预取 {} 个服务端构件", serverJars.files.size)
+        }
     }
 }
 

@@ -648,7 +648,8 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 - Kotlin 语言/运行时 `1.8.22`，构建插件 `1.9.24`（`languageVersion/apiVersion = 1.8` 保持元数据兼容），`-Xjvm-default=all`
 - Shadow `9.6.1`（`com.gradleup.shadow`；提供者构建脚本显式声明 ASM `9.9`）；`org.tabooproject → taboolib.library` 重定位在 shadowJar 任务中完成
 - 普通 `jar` 输出到 `build/plain-libs/`，供模块间依赖和单测使用。Maven 发布和 Provider 组装使用 `build/libs/` 下的 `shadowJar`。
-- 服务端大包优先从 TabooProject 解析，通用依赖使用 Maven Central 及其镜像，Reflex 优先使用 WCPE 发布件。
+- 服务端大包和旧版平台依赖优先从 TabooProject 解析。`bungeecord-chat` 的 1.17、1.20 优先走该仓库，1.21-R0.4 继续走 Maven Central。`velocity-api` 和 `velocity-brigadier` 优先走 PaperMC，Reflex 和 mc-testkit 优先走 WCPE。
+- Kotlin、Shadow、mc-testkit 的插件标记只包含实现依赖。设置脚本按请求版本直接解析实现模块，升级时需核对插件标记中的实现坐标。子项目未指定版本时沿用根工程的插件。
 - 根构建将 JitPack 限定到 `com.github.AfyerDev.AfyBroker`，将 Minecraft 仓库限定到 `com.mojang`。新增专用依赖时在根构建调整对应的 `content`，避免子项目重复声明未过滤的仓库。
 
 **注意**：`maven.wcpe.top` / `repo.wcpe.top` 偶有不可达，会表现为构建卡在解析自定义 fork（如 `reflex:1.2.5-wcpe.1`）。遇到「编译卡死」先查仓库连通性，不要误判为编译慢。
@@ -659,8 +660,9 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 - `./gradlew ciUnitTest` 按测试源目录自动选择项目，运行全部常规单测。
 - `./gradlew test` 还会编译没有单测的模块，主分支、手动构建和发布前使用此任务。
-- `./gradlew ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=4 --profile --info` 复现 PR 的 Gradle 步骤。独立的 `classes` 保留全仓编译检查，耗时报告保存在 `build/reports/profile/`。
-- 测试工作流在主分支和同仓库 PR 中写入 Gradle 缓存。PR 写入的缓存仅在该 PR 内复用，外部 PR 和发布工作流只读。对照冷、热缓存时，等首次运行保存缓存后再重跑同一提交，分别检查缓存恢复日志、依赖下载和 `FROM-CACHE` 任务数。
+- `./gradlew ciPrefetchServerJars ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=4 --profile --info` 复现 PR 的 Gradle 步骤。预取任务使用 Hytale、稳定版 NMS 和导航模块各自的编译类路径，提前请求服务端大包。独立的 `classes` 保留全仓编译检查，耗时报告保存在 `build/reports/profile/`。
+- 测试工作流默认在主分支和同仓库 PR 中写入 Gradle 缓存。PR 写入的缓存仅在该 PR 内复用，外部 PR 和发布工作流只读。
+- 对比冷、热缓存时，手动触发测试并勾选 `prime_cache`，跳过恢复并预热当前分支。等工作流成功保存缓存后，在同一分支和提交上取消勾选再手动触发一次。两轮都执行完整的 `test`，核对缓存恢复日志、大包下载和 `FROM-CACHE` 任务数。
 - 端到端：`userspace/e2e-harness`，基于 [mc-testkit](https://github.com/wcpe/mc-testkit)，会拉起真实 Paper/Folia 服务端并注入被测插件
 - e2e 不在 CI 默认跑
 

@@ -1,7 +1,3 @@
-repositories {
-    maven { url = uri("https://repo.papermc.io/repository/maven-public/") }
-}
-
 dependencies {
     compileOnly(project(":common"))
     compileOnly(project(":common-util"))

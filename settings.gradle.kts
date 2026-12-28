@@ -1,8 +1,20 @@
 rootProject.name = "TabooLib"
 
 pluginManagement {
+    // 这三个插件的标记只含 POM，直接按请求版本解析实现，避免再探测不存在的标记 JAR。
+    resolutionStrategy.eachPlugin {
+        val version = requested.version ?: return@eachPlugin
+        when (requested.id.id) {
+            "org.jetbrains.kotlin.jvm" -> useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:$version")
+            "com.gradleup.shadow" -> useModule("com.gradleup.shadow:shadow-gradle-plugin:$version")
+            "top.wcpe.mc-testkit" -> useModule("top.wcpe.mc:mc-testkit:$version")
+        }
+    }
     repositories {
         mavenLocal()
+        maven("https://repo.wcpe.top/repository/maven-public/") {
+            content { includeModule("top.wcpe.mc", "mc-testkit") }
+        }
         maven("https://maven.aliyun.com/repository/gradle-plugin")
         maven("https://maven.aliyun.com/repository/public")
         maven("https://repo.wcpe.top/repository/maven-public/")

@@ -660,7 +660,7 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 - `./gradlew ciUnitTest` 按测试源目录自动选择项目，运行全部常规单测。
 - `./gradlew test` 还会编译没有单测的模块，主分支、手动构建和发布前使用此任务。
-- `./gradlew ciPrefetchServerJars ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=4 --profile --info` 复现 PR 的 Gradle 步骤。预取任务使用 Hytale、稳定版 NMS 和导航模块各自的编译类路径，提前请求服务端大包。独立的 `classes` 保留全仓编译检查，耗时报告保存在 `build/reports/profile/`。
+- `./gradlew ciPrefetchServerJars ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=6 --profile --info` 复现 PR 的 Gradle 步骤。预取任务仅使用 Hytale 和 NMS 主模块各自的编译类路径，提前请求这两个模块的服务端大包。独立的 `classes` 保留全仓编译检查，耗时报告保存在 `build/reports/profile/`。
 - 测试工作流默认在主分支和同仓库 PR 中写入 Gradle 缓存。PR 写入的缓存仅在该 PR 内复用，外部 PR 和发布工作流只读。
 - 对比冷、热缓存时，手动触发测试并勾选 `prime_cache`，跳过恢复并预热当前分支。等工作流成功保存缓存后，在同一分支和提交上取消勾选再手动触发一次。两轮都执行完整的 `test`，核对缓存恢复日志、大包下载和 `FROM-CACHE` 任务数。
 - 端到端：`userspace/e2e-harness`，基于 [mc-testkit](https://github.com/wcpe/mc-testkit)，会拉起真实 Paper/Folia 服务端并注入被测插件

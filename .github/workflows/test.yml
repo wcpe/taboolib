@@ -60,12 +60,13 @@ jobs:
 
       - name: 运行单测、构建共享 Provider 并校验 Incision 原生构件
         # PR 只为含测试源码的项目创建单测任务，classes 保留对全仓主源码的编译检查。
+        # 两个预取任务与正常构建并行，增加两个工作线程以减轻对编译的阻塞。
         # verifyNative 仍在独立 JVM 中加载 JVMTI，避免影响单测。
         env:
           TEST_TASK: ${{ github.event_name == 'pull_request' && 'ciUnitTest' || 'test' }}
         run: |
           ./gradlew ciPrefetchServerJars "$TEST_TASK" classes :provider:providerJar :module:incision:verifyNative \
-            --no-daemon --parallel --max-workers=4 --profile --info --console=plain --stacktrace
+            --no-daemon --parallel --max-workers=6 --profile --info --console=plain --stacktrace
 
       - name: 校验共享 Provider
         shell: python

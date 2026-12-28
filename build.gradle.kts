@@ -175,19 +175,14 @@ subprojects {
     }
 }
 
-// 这三个项目覆盖最慢的服务端依赖。按项目并行预取，保留各自选中的版本和分类器。
-configure(listOf(
-    project(":platform:platform-hytale"),
-    project(":module:bukkit-nms:bukkit-nms-stable"),
-    project(":module:bukkit:bukkit-navigation")
-)) {
+// 只提前解析 Hytale 和 NMS 主模块，避免多个大包队列长期占用编译线程。
+configure(listOf(project(":platform:platform-hytale"), project(":module:bukkit-nms"))) {
     tasks.register("ciPrefetchServerJars") {
         group = "build setup"
         description = "预取当前项目编译所需的服务端构件"
         val serverJars = configurations.getByName("compileClasspath").incoming.artifactView {
             componentFilter { id ->
                 id is ModuleComponentIdentifier && (id.group == "ink.ptms.core" ||
-                    id.group == "ink.ptms" && id.module == "nms-all" ||
                     id.group == "com.hypixel" && id.module == "hytale-server")
             }
         }.files

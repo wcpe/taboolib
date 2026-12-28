@@ -58,6 +58,9 @@ jobs:
       - name: 授予 gradlew 执行权限
         run: chmod +x ./gradlew
 
+      - name: 验证 Hytale 分段下载和缓存校验
+        run: python3 -B -m unittest discover -s .github/scripts
+
       - name: 运行单测、构建共享 Provider 并校验 Incision 原生构件
         # PR 只为含测试源码的项目创建单测任务，classes 保留对全仓主源码的编译检查。
         # 两个预取任务与正常构建并行，增加两个工作线程以减轻对编译的阻塞。
@@ -65,7 +68,10 @@ jobs:
         env:
           TEST_TASK: ${{ github.event_name == 'pull_request' && 'ciUnitTest' || 'test' }}
         run: |
+          # 隔离分段下载的候选文件，预先创建目录供 Gradle 识别本地 Maven 仓库。
+          mkdir -p "$RUNNER_TEMP/hytale-m2"
           ./gradlew ciPrefetchServerJars "$TEST_TASK" classes :provider:providerJar :module:incision:verifyNative \
+            -PciHytaleRanges=true "-Dmaven.repo.local=$RUNNER_TEMP/hytale-m2" \
             --no-daemon --parallel --max-workers=6 --profile --info --console=plain --stacktrace
 
       - name: 校验共享 Provider

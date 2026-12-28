@@ -660,7 +660,9 @@ retro 立即执行是**批处理**的：抑制窗口内遇到的立即执行需�
 
 - `./gradlew ciUnitTest` 按测试源目录自动选择项目，运行全部常规单测。
 - `./gradlew test` 还会编译没有单测的模块，主分支、手动构建和发布前使用此任务。
-- `./gradlew ciPrefetchServerJars ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=6 --profile --info` 复现 PR 的 Gradle 步骤。预取任务仅使用 Hytale 和 NMS 主模块各自的编译类路径，提前请求这两个模块的服务端大包。独立的 `classes` 保留全仓编译检查，耗时报告保存在 `build/reports/profile/`。
+- `./gradlew ciPrefetchServerJars ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=6 --profile --info` 运行 PR 的构建任务。预取任务仅使用 Hytale 和 NMS 主模块各自的编译类路径，提前请求这两个模块的服务端大包。独立的 `classes` 保留全仓编译检查，耗时报告保存在 `build/reports/profile/`。
+- 测试工作流额外指定 `-PciHytaleRanges=true` 和 `-Dmaven.repo.local`，后者指向预先创建的临时目录。命中 Gradle 缓存时只校验 Hytale JAR。冷启动时先验证首段，再以最多 8 个连接按 2 MiB 分段读取，整包通过 SHA-256 校验后才放入临时 Maven 目录。Gradle 仍从原仓库解析 POM、核对摘要并管理缓存。
+- 分段请求不受支持或网络异常时回退到 Gradle 下载，摘要不符会使构建失败。升级 Hytale 时先核对原始文件，再同步更新 `.github/scripts/prefetch_hytale.py` 的版本、文件大小和摘要。版本未匹配、离线构建和普通本地构建均不使用分段下载。
 - 测试工作流默认在主分支和同仓库 PR 中写入 Gradle 缓存。PR 写入的缓存仅在该 PR 内复用，外部 PR 和发布工作流只读。
 - 对比冷、热缓存时，手动触发测试并勾选 `prime_cache`，跳过恢复并预热当前分支。等工作流成功保存缓存后，在同一分支和提交上取消勾选再手动触发一次。两轮都执行完整的 `test`，核对缓存恢复日志、大包下载和 `FROM-CACHE` 任务数。
 - 端到端：`userspace/e2e-harness`，基于 [mc-testkit](https://github.com/wcpe/mc-testkit)，会拉起真实 Paper/Folia 服务端并注入被测插件

@@ -9,6 +9,12 @@ on:
       - '**/*.md'
       - 'website/**'
       - '.github/workflows/docs-sync.yml'
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 填写 PR 编号，用其已验证的文档覆盖 taboolib.wcpe.top。留空则发布 main
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -20,6 +26,7 @@ concurrency:
 jobs:
   build:
     name: 构建文档
+    if: github.event_name != 'workflow_dispatch' || (github.ref == 'refs/heads/main' && !inputs.pr_number)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -43,18 +50,69 @@ jobs:
         run: pnpm typecheck
       - name: 构建文档与中文搜索索引
         run: pnpm build
-      - name: 验证生产站点中文搜索与窄屏导航
+      - name: 验证章节链接、中文搜索与窄屏导航
         run: pnpm test
-      - name: 上传 Pages 产物
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: 保存已验证的 PR 站点
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: docs-pr-${{ github.event.pull_request.number }}
+          path: website/build
+          if-no-files-found: error
+          overwrite: true
+      - name: 上传主分支 Pages 产物
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:
           path: website/build
 
+  prepare:
+    name: 提取指定 PR 的站点
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.pr_number != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: read
+    steps:
+      # 只取本次提交对应的成品，避免在 main 的上下文中执行 PR 的构建脚本。
+      - name: 核对 PR 和构建记录
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::请填写正整数 PR 编号，不带井号"
+            exit 1
+          fi
+          api="repos/$GITHUB_REPOSITORY"
+          sha=$(gh api "$api/pulls/$PR_NUMBER" --jq 'select(.state == "open" and .base.ref == "main") | .head.sha')
+          if [[ -z "$sha" ]]; then
+            echo "::error::指定的 PR 必须处于打开状态并以 main 为目标"
+            exit 1
+          fi
+          run_id=$(gh api "$api/actions/workflows/docs-sync.yml/runs?event=pull_request&head_sha=$sha&per_page=1" \
+            --jq '.workflow_runs[0] | select(.conclusion == "success") | .id')
+          if [[ -z "$run_id" ]]; then
+            echo "::error::PR #$PR_NUMBER 最新提交的 Docs Sync 尚未通过"
+            exit 1
+          fi
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "docs-pr-$PR_NUMBER" --dir site
+          test -s site/index.html
+          echo "PR #$PR_NUMBER · $sha · [构建记录]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id)" >> "$GITHUB_STEP_SUMMARY"
+      - name: 上传指定 PR 的 Pages 产物
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
   deploy:
     name: 发布到 GitHub Pages
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, prepare]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (needs.build.result == 'success' || needs.prepare.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

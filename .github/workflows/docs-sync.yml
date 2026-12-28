@@ -48,6 +48,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: 检查类型
         run: pnpm typecheck
+      - name: 验证发布切换时的资源保留与清理
+        run: python3 -B -m unittest discover -s tests
       - name: 构建文档与中文搜索索引
         run: pnpm build
       - name: 验证章节链接、中文搜索与窄屏导航
@@ -60,23 +62,42 @@ jobs:
           path: website/build
           if-no-files-found: error
           overwrite: true
-      - name: 上传主分支 Pages 产物
+      - name: 保存待发布的主分支站点
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
+          name: docs-main
           path: website/build
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
 
   prepare:
-    name: 提取指定 PR 的站点
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.pr_number != ''
+    name: 组装 Pages 站点
+    needs: build
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       actions: read
       pull-requests: read
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: website/pages_assets.py
+          sparse-checkout-cone-mode: false
+      - name: 提取当前主分支构建
+        if: inputs.pr_number == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name docs-main --dir site
       # 只取本次提交对应的成品，避免在 main 的上下文中执行 PR 的构建脚本。
       - name: 核对 PR 和构建记录
+        if: inputs.pr_number != ''
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr_number }}
@@ -100,19 +121,23 @@ jobs:
             exit 1
           fi
           gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "docs-pr-$PR_NUMBER" --dir site
-          test -s site/index.html
           echo "PR #$PR_NUMBER · $sha · [构建记录]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id)" >> "$GITHUB_STEP_SUMMARY"
-      - name: 上传指定 PR 的 Pages 产物
+      - name: 为缓存中的旧页面补齐版本化资源
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s site/index.html
+          python3 -I website/pages_assets.py site
+      - name: 上传 Pages 产物
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          retention-days: 90
 
   deploy:
     name: 发布到 GitHub Pages
-    needs: [build, prepare]
-    if: >-
-      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      (needs.build.result == 'success' || needs.prepare.result == 'success')
+    needs: prepare
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.prepare.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

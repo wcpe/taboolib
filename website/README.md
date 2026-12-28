@@ -16,12 +16,13 @@ pnpm start
 
 ```bash
 pnpm typecheck
+python3 -B -m unittest discover -s tests
 pnpm build
 pnpm test
 pnpm serve
 ```
 
-`pnpm test` 使用 Playwright 启动本地生产预览，验证中文检索、结果去重和章节跳转。默认使用已安装的 Chrome，使用其他 Chromium 时可指定路径，例如 `CHROMIUM_PATH=/usr/bin/chromium pnpm test`。
+发布切换测试只使用 Python 3.9 及以上版本的标准库。`pnpm test` 使用 Playwright 启动本地生产预览，验证中文检索、结果去重和章节跳转。默认使用已安装的 Chrome，使用其他 Chromium 时可指定路径，例如 `CHROMIUM_PATH=/usr/bin/chromium pnpm test`。
 
 构建时会分词并生成本地搜索索引。请在生产预览中搜索“共享”或“任务链”，打开结果并确认跳转到了对应小节。开发预览只用于检查正文和样式。
 
@@ -36,6 +37,12 @@ pnpm serve
 [Docs Sync](https://github.com/wcpe/taboolib/actions/workflows/docs-sync.yml) 在发往 `main` 的 PR 上构建站点。类型检查、章节链接和中文搜索测试通过后，运行记录会保留名为 `docs-pr-编号` 的静态站点压缩包。日常推送到 PR 不会改动正式站。下载并解压后，可在包含 `index.html` 的目录运行 `python3 -m http.server 8000 --bind 127.0.0.1`，再访问 `http://127.0.0.1:8000/`。
 
 文档、网站或工作流改动推送到 `main` 后，工作流自动构建并发布。所有发布均通过 `main` 上的 `github-pages` 环境执行。
+
+### 发布切换时的旧资源
+
+CDN 可能仍在返回缓存的旧页面。即使两次构建使用相同的提交，中文搜索索引和主脚本的文件名也可能变化。自动发布、手动发布 PR 和恢复主站都会从上一次成功发布的 Pages 产物中补齐旧页面所需的带版本号的脚本、样式、许可证和搜索索引。新站的同名文件优先，旧页面、无版本号的索引和其他静态文件不会带回。
+
+资源从被替换时起保留 30 分钟，连续发布不延长这个时间。到期后在下一次部署时清理。因此恢复主站后，原 PR 的版本化文件仍可能通过原网址直接访问。Pages 产物在 Actions 中保留 90 天，若上次产物已过期或被删除，工作流会提示警告并只发布本次构建。
 
 ### 手动将 PR 版发布到正式域名
 

@@ -1,5 +1,10 @@
 # TabooLib
 
+<p>
+  <a href="https://github.com/wcpe/taboolib/releases/latest"><img src="https://img.shields.io/github/v/release/wcpe/taboolib?label=TabooLib&amp;color=1b58da" alt="TabooLib 正式版" height="20" loading="lazy" /></a>&nbsp;<a href="https://github.com/wcpe/taboolib-gradle-plugin/releases/latest"><img src="https://img.shields.io/github/v/release/wcpe/taboolib-gradle-plugin?label=Gradle%20%E6%8F%92%E4%BB%B6&amp;color=315585" alt="Gradle 插件正式版" height="20" loading="lazy" /></a>
+  <a href="https://github.com/wcpe/taboolib/actions/workflows/test.yml?query=branch%3Amain+event%3Apush"><img src="https://github.com/wcpe/taboolib/actions/workflows/test.yml/badge.svg?branch=main&amp;event=push" alt="主线测试状态" height="20" loading="lazy" /></a>&nbsp;<a href="https://github.com/wcpe/taboolib/actions/workflows/docs-sync.yml?query=branch%3Amain+event%3Apush"><img src="https://github.com/wcpe/taboolib/actions/workflows/docs-sync.yml/badge.svg?branch=main&amp;event=push" alt="主线 Docs Sync 状态" height="20" loading="lazy" /></a>
+</p>
+
 TabooLib 是面向 Minecraft Java 版服务端的跨平台插件开发框架。用 Kotlin 或 Java 编写插件，通过统一的命令、事件和调度接口支持 Bukkit、Folia、BungeeCord、Velocity 和 AfyBroker。
 
 TabooLib is a cross-platform Kotlin and Java framework for Minecraft server plugins. It provides common APIs for commands, events and scheduling across Bukkit, Folia, BungeeCord, Velocity and AfyBroker.
@@ -8,12 +13,12 @@ TabooLib is a cross-platform Kotlin and Java framework for Minecraft server plug
 
 ## 从哪里开始
 
-| 你的目标 | 建议步骤 |
-| --- | --- |
-| 开发第一个插件 | 跟随[入门示例](docs/getting-started.md)配置 Gradle、编写入口，在 Paper 上验证产物。 |
-| 为多个插件共享框架 | 按 [Provider 部署指南](docs/provider.md)核对版本，安装前置插件，检查插件加载顺序。 |
-| 发布无需前置的插件 | 在业务工程的 `env` 中设置 `sharedTabooLib = false` 和 `bundleModules = true`，再在空白测试服验证。 |
-| 维护框架 | 先了解[模块分层与启动过程](docs/ARCHITECTURE.md)，再按[贡献指南](CONTRIBUTING.md)选择测试。 |
+[WCPE 版框架](https://github.com/wcpe/taboolib)与 Gradle 插件独立发布。入门示例使用 [TabooLib 6.4.3](https://github.com/wcpe/taboolib/releases/tag/v6.4.3) 和 [Gradle 插件 3.0.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.0.0)。Kotlin `2.3.21` 和协程 `1.8.1` 与 Bukkit Provider 6.4.3 保持一致。
+
+- **开发插件**　跟随[入门示例](docs/getting-started.md)配置 Gradle，在 Paper 上验证[业务入口](#一个最小的业务入口)，再按需查阅[模块指南](#模块指南)。
+- **部署插件**　示例默认生成 Bukkit 共享瘦包，依赖名为 `TabooLib` 的前置插件。下载 [TabooLibProvider-6.4.3.jar](https://github.com/wcpe/taboolib/releases/download/v6.4.3/TabooLibProvider-6.4.3.jar)，与业务插件一起放进服务端的 `plugins/`。其他平台和升级步骤见 [Provider 部署指南](docs/provider.md)。
+- **发布独立包**　在业务工程的 `env` 中设置 `sharedTabooLib = false` 和 `bundleModules = true`，再在未安装 Provider 的测试服验证。
+- **维护框架**　先了解[模块分层与启动过程](docs/ARCHITECTURE.md)，再[构建框架](#构建框架)并按[贡献指南](CONTRIBUTING.md)选择测试。
 
 ### 一个最小的业务入口
 
@@ -30,9 +35,7 @@ object Greeting : Plugin() {
 }
 ```
 
-本仓库维护 [WCPE 版本](https://github.com/wcpe/taboolib)。[Gradle 插件 3.0.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.0.0) 的 ID 为 `top.wcpe.taboolib`，框架模块坐标形如 `top.wcpe.taboolib:common:6.4.3`。两者独立发布，业务代码继续使用 `taboolib.*` 包名。完整仓库配置、Kotlin 与协程版本见[示例工程](docs/getting-started.md)。
-
-默认的 Bukkit 共享瘦包依赖名为 `TabooLib` 的前置插件。使用示例版本时，请从 [v6.4.3 发布页](https://github.com/wcpe/taboolib/releases/tag/v6.4.3) 下载 `TabooLibProvider-6.4.3.jar`，与业务插件一同放入服务端的 `plugins/` 目录。
+Gradle 插件 ID 为 `top.wcpe.taboolib`，框架模块坐标形如 `top.wcpe.taboolib:common:6.4.3`。业务代码继续使用 `taboolib.*` 包名。
 
 ## 模块指南
 

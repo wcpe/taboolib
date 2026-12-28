@@ -1,48 +1,51 @@
-# expansion-submit-chain
+# 协程任务链
 
-对 Kotlin `Coroutine API` 的封装。
+`basic-submit-chain` 把平台调度器封装成 Kotlin 协程。用 `chain` 或 `submitChain` 可以按顺序等待、切换执行线程、取得计算结果和执行重复任务。两个入口默认从 `DispatcherType.ASYNC` 启动，也可以传入 `DispatcherType.SYNC`。
 
-## 范例代码
+## 等待、求值和重复执行
+
+下面的任务先等待 10 个 tick 对应的时间，再异步计算总分，最后每隔 20 个 tick 报告一次进度。第 10 次执行时调用 `cancel()`，后续步骤会收到这一轮返回的字符串。
 
 ```kotlin
-chain {
-    // 等待 10 ticks
-    wait(10)
-    // 同步执行代码
-    sync {
-        sender.sendMessage("Hello from Sync!")
-    }
-    wait(20)
-    // 异步执行代码
-    async {
-        sender.sendMessage("Hello from Async!")
-    }
-    wait(5)
-    // 允许求值
-    val value = async {
-        1 + 2 + 3
-    }
-    sync {
-        sender.sendMessage("Value: $value")
-    }
-    wait(100)
-    var index = 0
-    // 重复执行的同步代码，每 20 ticks 执行一次
-    val context = sync(period = 20L, delay = 0L) {
-        index += 1
-        sender.sendMessage("Sync: $index")
-        if (index == 10) {
-            sender.sendMessage("&cSync task cancelled.".colored())
-            cancel()
-            "END"
-        } else {
-            // 由于任务没有被 cancel，所以这里的返回值不会应用在 context 上
-            "_"
+import taboolib.common.platform.function.info
+import taboolib.expansion.DurationType
+import taboolib.expansion.chain
+import java.util.concurrent.CompletableFuture
+
+fun reportProgress(scores: List<Int>): CompletableFuture<String> {
+    val snapshot = scores.toList()
+    return chain {
+        wait(10L, DurationType.MINECRAFT_TICK)
+        sync { info("开始统计") }
+
+        wait(1_000L, DurationType.MILLIS)
+        val total = async { snapshot.sum() }
+        sync { info("总分为 $total") }
+
+        var index = 0
+        val result = sync(period = 20L, delay = 0L) {
+            index += 1
+            info("第 $index 次报告")
+            if (index == 10) {
+                cancel()
+                "已完成 10 次报告"
+            } else {
+                "仍在执行"
+            }
         }
-    }
-    sync {
-        sender.sendMessage("Sync: $context")
-        // "Sync: END"
+        sync { info(result) }
+        result
     }
 }
 ```
+
+## 调度规则
+
+- `wait(value, type)` 挂起当前协程。`MINECRAFT_TICK` 按每 tick 50 毫秒换算，服务端降速时与实际经过的 tick 数可能有差异。`MILLIS` 直接使用毫秒。
+- 单次 `sync { ... }` 和 `async { ... }` 都会等待代码块返回，再继续执行下一步。示例中 `total` 是求和结果。
+- 周期形式的 `sync` 和 `async` 将 `period`、`delay` 交给平台调度器。只有调用 `cancel()` 的那轮返回值才会传给后续步骤。若一直没有取消，任务链会一直等待。
+- 正常完成时，最后一个表达式的值会写入返回的 `CompletableFuture`。不要在服务端调度线程上调用 `get()` 或 `join()` 阻塞等待依赖该线程的任务。
+
+在 Folia 上，`sync` 使用全局区域线程。要操作实体或方块，请通过 `submitEntityOwned` 或 `submitLocationOwned` 将操作交给对应的归属线程。
+
+可对照[任务链实现](https://github.com/wcpe/taboolib/blob/main/module/basic/basic-submit-chain/src/main/kotlin/taboolib/expansion/Chain.kt)与[平台执行器](https://github.com/wcpe/taboolib/blob/main/common-platform-api/src/main/kotlin/taboolib/common/platform/function/Executor.kt)查看调度细节。

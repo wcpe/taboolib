@@ -1,0 +1,28 @@
+name: 功能建议
+description: 描述希望框架支持的使用场景和可验证的结果。
+title: "[建议] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索[已有建议](https://github.com/wcpe/taboolib/issues)，示例请使用虚构数据，勿附凭证或玩家信息。
+        涉及安全漏洞时请[私密报告](https://github.com/wcpe/taboolib/security/advisories/new)。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 在哪个平台或模块遇到了什么限制？目前如何处理？
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 期望的行为
+      description: 请给出一个调用或操作示例，以及可以据此验证的结果。
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: 兼容性和替代方案
+      description: 如果会影响已有插件、旧版 Bukkit 或 Folia，请说明可能的影响和考虑过的其他做法。

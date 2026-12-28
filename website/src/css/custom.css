@@ -1,0 +1,51 @@
+:root {
+  --ifm-color-primary: #1b58da;
+  --ifm-color-primary-dark: #184fc4;
+  --ifm-color-primary-darker: #174bb9;
+  --ifm-color-primary-darkest: #133e99;
+  --ifm-color-primary-light: #2866e5;
+  --ifm-color-primary-lighter: #3370ec;
+  --ifm-color-primary-lightest: #5486fa;
+  --ifm-heading-color: #0e2444;
+  --ifm-font-family-base: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ifm-navbar-shadow: none;
+  --ifm-footer-background-color: transparent;
+  --ifm-code-font-size: 90%;
+  --tl-secondary: #485d77;
+  --tl-border: #dae4f0;
+}
+
+html[data-theme='dark'] {
+  --ifm-color-primary: #84bcff;
+  --ifm-color-primary-dark: #60abff;
+  --ifm-color-primary-darker: #519eff;
+  --ifm-color-primary-darkest: #3f87ff;
+  --ifm-color-primary-light: #94c8ff;
+  --ifm-color-primary-lighter: #b0d9ff;
+  --ifm-color-primary-lightest: #d5eeff;
+  --ifm-heading-color: #edf4ff;
+  --ifm-background-color: #0c1422;
+  --ifm-background-surface-color: #111e31;
+  --tl-secondary: #b0c1d6;
+  --tl-border: #283c58;
+}
+
+.navbar { border-bottom: 1px solid var(--tl-border); }
+.navbar__title { font-size: 1.2rem; letter-spacing: -.035em; }
+.footer { border-top: 1px solid var(--tl-border); font-size: .92rem; }
+.footer__links { margin-bottom: 0; }
+.markdown { line-height: 1.9; overflow-wrap: anywhere; }
+.markdown table { font-size: .94rem; }
+.markdown h1:first-child { font-size: clamp(1.9rem, 4vw, 2.65rem); }
+.navbar__search-input::placeholder { color: var(--tl-secondary); opacity: 1; }
+
+@media (max-width: 380px) {
+  .navbar__title { font-size: 1rem; }
+  .navbar__brand { margin-right: 0; }
+  .navbar__search-input { width: 8rem; }
+}
+
+/* 搜索插件的左栏与命中标题相同，合并为一栏给正文留出空间。 */
+html .navbar .ds-dropdown-menu .ds-suggestion .algolia-docsearch-suggestion--subcategory-column,
+.navbar .ds-dropdown-menu .algolia-docsearch-suggestion--content::before { display: none; }
+.navbar .ds-dropdown-menu .algolia-docsearch-suggestion--content { width: 100%; }

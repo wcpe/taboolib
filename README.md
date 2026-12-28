@@ -1,60 +1,59 @@
-![](https://wiki.ptms.ink/images/6/69/Taboolib-png-blue-v2.png)
+# TabooLib
 
-## TabooLib Framework
+TabooLib 是面向 Minecraft Java 版服务端的跨平台插件开发框架。用 Kotlin 或 Java 编写插件，通过统一的命令、事件和调度接口支持 Bukkit、Folia、BungeeCord、Velocity 和 AfyBroker。
 
-[![](https://app.codacy.com/project/badge/Grade/3e9c747cd4aa484ab7cd74b7666c4c43)](https://www.codacy.com/gh/TabooLib/TabooLib/dashboard?utm_source=github.com&amp;utm_medium=referral&amp;utm_content=TabooLib/TabooLib&amp;utm_campaign=Badge_Grade)
-[![](https://www.codefactor.io/repository/github/taboolib/taboolib/badge)](https://www.codefactor.io/repository/github/taboolib/taboolib)
-![](https://img.shields.io/github/contributors/taboolib/taboolib)
-![](https://img.shields.io/github/languages/code-size/taboolib/taboolib)
+TabooLib is a cross-platform Kotlin and Java framework for Minecraft server plugins. It provides common APIs for commands, events and scheduling across Bukkit, Folia, BungeeCord, Velocity and AfyBroker.
 
-TabooLib 正式创建于 2018/02/06, 为 Minecraft（Java 版）提供一个跨平台的插件开发框架，旨在替代频繁的操作，以及解决一些令人头疼的问题。
+[文档站](https://taboolib.wcpe.top/) · [快速开始](docs/getting-started.md) · [部署 Provider](docs/provider.md) · [下载正式版](https://github.com/wcpe/taboolib/releases/latest) · [更新日志](CHANGELOG.md)
 
-+ 基于 `Kotlin` 独特的语法。
-+ 仅占 `30+ KB` 插件体积。
-+ 魔术般的工具。
+## 从哪里开始
 
-## 版本信息
+| 你的目标 | 建议步骤 |
+| --- | --- |
+| 开发第一个插件 | 跟随[入门示例](docs/getting-started.md)配置 Gradle、编写入口，在 Paper 上验证产物。 |
+| 为多个插件共享框架 | 按 [Provider 部署指南](docs/provider.md)核对版本，安装前置插件，检查插件加载顺序。 |
+| 发布无需前置的插件 | 在业务工程的 `env` 中设置 `sharedTabooLib = false` 和 `bundleModules = true`，再在空白测试服验证。 |
+| 维护框架 | 先了解[模块分层与启动过程](docs/ARCHITECTURE.md)，再按[贡献指南](CONTRIBUTING.md)选择测试。 |
 
-| 构建版本                                                                                                                                                               | 发行时间                                                                                                                                                              | 发行者                                                                                                                                                                   | 插件版本                                                                                                                                                                            |
-|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| ![](https://img.shields.io/badge/dynamic/json?label=Version&query=%24.tag_name&url=https%3A%2F%2Fapi.github.com%2Frepos%2FTabooLib%2FTabooLib%2Freleases%2Flatest) | ![](https://img.shields.io/badge/dynamic/json?label=Date&query=%24.created_at&url=https%3A%2F%2Fapi.github.com%2Frepos%2FTabooLib%2FTabooLib%2Freleases%2Flatest) | ![](https://img.shields.io/badge/dynamic/json?label=Author&query=%24.author.login&url=https%3A%2F%2Fapi.github.com%2Frepos%2FTabooLib%2FTabooLib%2Freleases%2Flatest) | ![](https://img.shields.io/badge/dynamic/json?label=Plugin&query=%24.tag_name&url=https%3A%2F%2Fapi.github.com%2Frepos%2FTabooLib%2Ftaboolib-gradle-plugin%2Freleases%2Flatest) |
-
-## 配套插件
-
-可下载由 [kirraObj](https://github.com/CziSKY) 主导开发的 [IntelliJ IDEA 插件](https://github.com/TabooLib/taboolib-development)，快速创建项目。
-
-![](.assets/idea-plugin.png)
-
-## 构件仓库
-
-**下一版**：框架 `top.wcpe.taboolib:common:6.4.1`，Gradle 插件 `top.wcpe.taboolib:taboolib-gradle-plugin:3.0.0`。两仓独立按 `vX.Y.Z` 标签发布，不再每次提交都发版。旧版 `io.izzel.taboolib`（如 `6.3.0-<短哈希>`）请继续配套旧插件使用，已发布版本见 [Releases](https://github.com/wcpe/taboolib/releases/latest)。
-
-发布后，在 `settings.gradle.kts` 的 `pluginManagement.repositories` 中添加 `maven("https://maven.wcpe.top/repository/maven-releases/")`。在已有 Kotlin/JVM 工程的 `build.gradle.kts` 中添加以下配置。框架版本须显式指定，DSL 导入和业务代码的 `taboolib.*` 包名不变：
+### 一个最小的业务入口
 
 ```kotlin
-import io.izzel.taboolib.gradle.*
+package dev.example.greeting
 
-plugins { id("top.wcpe.taboolib") version "3.0.0" }
+import taboolib.common.platform.Plugin
+import taboolib.common.platform.function.info
 
-taboolib {
-    env {
-        install(Basic, Bukkit)
-        repoTabooLib = "https://maven.wcpe.top/repository/maven-public/"
+object Greeting : Plugin() {
+    override fun onEnable() {
+        info("Greeting 已启用")
     }
-    version { taboolib = "6.4.1" }
 }
 ```
 
-**默认构建共享瘦包**（`sharedTabooLib = true`，Bukkit 产物强依赖 `TabooLib` 提供者）。`env` 中可用 `sharedTabooLib = false` 关闭共享、沿用运行期按需下载，或用 `bundleModules = true` 内嵌所选模块（默认重定位，无需前置）；仅声明 `bundleModules = true` 时自动按独立包处理，显式同时开启共享与自打包会报错。构建提供者时使用独立包模式，并在 `version` 中设置 `skipTabooLibRelocate = true`。在共享模式下加 `sharedTabooLibFallback = true` 会改为自托管，不等于内嵌全部模块；第三方依赖仍可能联网下载。共享服务端需手动安装 `TabooLib` 提供者插件：每次框架 GitHub Release 会附带同版本的 `TabooLibProvider-<version>.jar`，更新框架时替换 `plugins/` 中的提供者并重启服务器。详见[架构文档](docs/ARCHITECTURE.md)第 6.7 节。
+本仓库维护 [WCPE 版本](https://github.com/wcpe/taboolib)。[Gradle 插件 3.0.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.0.0) 的 ID 为 `top.wcpe.taboolib`，框架模块坐标形如 `top.wcpe.taboolib:common:6.4.3`。两者独立发布，业务代码继续使用 `taboolib.*` 包名。完整仓库配置、Kotlin 与协程版本见[示例工程](docs/getting-started.md)。
 
-## 相关链接
+默认的 Bukkit 共享瘦包依赖名为 `TabooLib` 的前置插件。使用示例版本时，请从 [v6.4.3 发布页](https://github.com/wcpe/taboolib/releases/tag/v6.4.3) 下载 `TabooLibProvider-6.4.3.jar`，与业务插件一同放入服务端的 `plugins/` 目录。
 
-+ [TabooLib 版本迁移文档 (6.1 -> 6.2)](https://docs.tabooproject.org/migration/migration-6-1-to-6-2)
-+ [TabooLib 主页](https://tabooproject.org)
-+ [TabooLib 文档](https://docs.tabooproject.org)
-+ [TabooLib 构件仓库](https://repo.tabooproject.org)
-+ [TabooLib 非官方文档 (枫溪文档)](https://taboolib.feishu.cn/wiki/Lzf8wFEsfiHclskCuGkctoUNn9b)
+## 模块指南
 
-## 使用统计
+- [引导与生命周期](common/README.md) · [任务链](module/basic/basic-submit-chain/README.md)
+- [玩家数据](module/database/database-player/README.md) · [玩家作用域与依赖注入](module/database/database-ioc/README.md)
+- [多方块结构](module/minecraft/minecraft-multiblocks/README.md) · [Incision](module/incision/README.md)
 
-![](https://bstats.org/signatures/bukkit/taboolib-6.svg)
+## 构建框架
+
+在仓库根目录使用 JDK 21 和自带的 Gradle Wrapper，按需逐条执行。
+
+```bash
+./gradlew :common:test
+./gradlew test
+./gradlew :provider:providerJar
+```
+
+Bukkit Provider 输出到 `provider/build/libs/`。跨模块验证、真实服务端测试和文档站预览分别见[贡献指南](CONTRIBUTING.md)、[架构文档](docs/ARCHITECTURE.md)和[站点维护说明](website/README.md)。
+
+## 参与项目
+
+请先阅读[行为准则](CODE_OF_CONDUCT.md)。遇到普通缺陷、功能需求或文档错误时，请使用[议题表单](https://github.com/wcpe/taboolib/issues/new/choose)。涉及安全问题时，请按[安全报告指南](SECURITY.md)使用[私密漏洞报告](https://github.com/wcpe/taboolib/security/advisories/new)。
+
+项目以 [MIT 许可证](https://github.com/wcpe/taboolib/blob/main/LICENSE)发布。感谢 [TabooLib 上游项目](https://github.com/TabooLib/TabooLib)和[所有贡献者](https://github.com/wcpe/taboolib/graphs/contributors)。

@@ -1,0 +1,64 @@
+diff --git a/src/theme/SearchBar/index.jsx b/src/theme/SearchBar/index.jsx
+index cf19eeb1..4794cfb3 100644
+--- a/src/theme/SearchBar/index.jsx
++++ b/src/theme/SearchBar/index.jsx
+@@ -102,4 +102,4 @@ const Search = props => {
+     loadAlgolia();
+-    placeholder = window.navigator.platform.startsWith("Mac") ?
+-      'Search ⌘+K' : 'Search Ctrl+K'
++    const shortcut = window.navigator.platform.startsWith("Mac") ? '⌘+K' : 'Ctrl+K'
++    placeholder = window.matchMedia('(max-width: 996px)').matches ? '搜索文档' : '搜索文档 ' + shortcut
+   }
+@@ -116,3 +116,3 @@ const Search = props => {
+       <span
+-        aria-label="expand searchbar"
++        aria-label="展开搜索框"
+         role="button"
+@@ -128,4 +128,4 @@ const Search = props => {
+         type="search"
+-        placeholder={indexReady ? placeholder : 'Loading...'}
+-        aria-label="Search"
++        placeholder={indexReady ? placeholder : '加载搜索索引…'}
++        aria-label="搜索文档"
+         className={clsx(
+diff --git a/src/theme/SearchBar/lunar-search.js b/src/theme/SearchBar/lunar-search.js
+index 24193095..284e72aa 100644
+--- a/src/theme/SearchBar/lunar-search.js
++++ b/src/theme/SearchBar/lunar-search.js
+@@ -20,3 +20,5 @@ class LunrSearchAdapter {
+         return this.lunrIndex.query(function (query) {
+-            const tokens = lunr.tokenizer(input);
++            const tokens = lunr.zh && typeof Intl.Segmenter === 'function'
++                ? lunr.zh.tokenizer(input)
++                : lunr.tokenizer(input);
+             query.term(tokens, {
+@@ -136,3 +138,3 @@ class LunrSearchAdapter {
+                             const position = metadata[i].title.position[0]
+-                            hits.push(this.getTitleHit(doc, position, input.length));
++                            hits.push(this.getTitleHit(doc, position, position[1]));
+                             this.titleHitsRes.push(result.ref);
+@@ -149,4 +151,8 @@ class LunrSearchAdapter {
+             });
+-            hits.length > this.maxHits && (hits.length = this.maxHits);
+-            resolve(hits);
++            // 同一章节的多个分词可能分别命中标题和正文。
++            const sections = new Map();
++            for (const hit of hits) {
++                if (!sections.has(hit.url)) sections.set(hit.url, hit);
++            }
++            resolve(Array.from(sections.values()).slice(0, this.maxHits));
+         });
+diff --git a/src/theme/SearchBar/templates.js b/src/theme/SearchBar/templates.js
+index e3939573..2d180095 100644
+--- a/src/theme/SearchBar/templates.js
++++ b/src/theme/SearchBar/templates.js
+@@ -12,3 +12,3 @@ const templates = {
+     "
+-    aria-label="Link to the result"
++    aria-label="打开搜索结果"
+     href="{{{url}}}"
+@@ -81,3 +81,3 @@ const templates = {
+                 <div class="${suggestionPrefix}--text">
+-                    No results found for query <b>"{{query}}"</b>
++                    未找到与「<b>{{query}}</b>」相关的内容
+                 </div>

@@ -100,7 +100,7 @@ jobs:
             --no-daemon --parallel --max-workers=4 --console=plain --stacktrace
 
       - name: 上传提供者快照
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: taboolib-provider-${{ steps.snapshot_version.outputs.version }}-${{ steps.snapshot_version.outputs.short_sha }}
           path: provider/build/libs/TabooLibProvider-${{ steps.snapshot_version.outputs.version }}.jar

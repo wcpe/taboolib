@@ -110,7 +110,7 @@ jobs:
         run: ./gradlew publish -Pversion="$VERSION" --no-daemon --parallel --max-workers=4 --console=plain --stacktrace
 
       - name: 上传提供者插件制品
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: taboolib-provider
           path: provider/build/libs/TabooLibProvider-${{ env.VERSION }}.jar
@@ -221,7 +221,7 @@ jobs:
           fi
 
       - name: 下载提供者插件制品
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: taboolib-provider
           path: release-assets

@@ -99,7 +99,7 @@ jobs:
       - name: 收集测试报告
         # 测试失败时仍要上传报告，便于定位具体用例
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-reports
           path: |

@@ -18,4 +18,6 @@ dependencies {
     // 单测：dispatchPacket 只依赖 OpenContainer/OpenResult（无 netty/Bukkit 类型）
     testImplementation(project(":common"))
     testImplementation(project(":common-util"))
+    testImplementation("org.ow2.asm:asm:9.8")
+    testImplementation("org.ow2.asm:asm-commons:9.8")
 }

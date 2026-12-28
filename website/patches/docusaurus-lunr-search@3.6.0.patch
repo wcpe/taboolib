@@ -1,0 +1,51 @@
+diff --git a/src/theme/SearchBar/index.jsx b/src/theme/SearchBar/index.jsx
+index cf19eeb1..b38dad06 100644
+--- a/src/theme/SearchBar/index.jsx
++++ b/src/theme/SearchBar/index.jsx
+@@ -103,3 +103,3 @@ const Search = props => {
+     placeholder = window.navigator.platform.startsWith("Mac") ?
+-      'Search ⌘+K' : 'Search Ctrl+K'
++      '搜索文档 ⌘+K' : '搜索文档 Ctrl+K'
+   }
+@@ -116,3 +116,3 @@ const Search = props => {
+       <span
+-        aria-label="expand searchbar"
++        aria-label="展开搜索框"
+         role="button"
+@@ -128,4 +128,4 @@ const Search = props => {
+         type="search"
+-        placeholder={indexReady ? placeholder : 'Loading...'}
+-        aria-label="Search"
++        placeholder={indexReady ? placeholder : '加载搜索索引…'}
++        aria-label="搜索文档"
+         className={clsx(
+diff --git a/src/theme/SearchBar/lunar-search.js b/src/theme/SearchBar/lunar-search.js
+index 24193095..c69c2374 100644
+--- a/src/theme/SearchBar/lunar-search.js
++++ b/src/theme/SearchBar/lunar-search.js
+@@ -20,3 +20,5 @@ class LunrSearchAdapter {
+         return this.lunrIndex.query(function (query) {
+-            const tokens = lunr.tokenizer(input);
++            const tokens = lunr.zh && typeof Intl.Segmenter === 'function'
++                ? lunr.zh.tokenizer(input)
++                : lunr.tokenizer(input);
+             query.term(tokens, {
+@@ -136,3 +138,3 @@ class LunrSearchAdapter {
+                             const position = metadata[i].title.position[0]
+-                            hits.push(this.getTitleHit(doc, position, input.length));
++                            hits.push(this.getTitleHit(doc, position, position[1]));
+                             this.titleHitsRes.push(result.ref);
+diff --git a/src/theme/SearchBar/templates.js b/src/theme/SearchBar/templates.js
+index e3939573..2d180095 100644
+--- a/src/theme/SearchBar/templates.js
++++ b/src/theme/SearchBar/templates.js
+@@ -12,3 +12,3 @@ const templates = {
+     "
+-    aria-label="Link to the result"
++    aria-label="打开搜索结果"
+     href="{{{url}}}"
+@@ -81,3 +81,3 @@ const templates = {
+                 <div class="${suggestionPrefix}--text">
+-                    No results found for query <b>"{{query}}"</b>
++                    未找到与「<b>{{query}}</b>」相关的内容
+                 </div>

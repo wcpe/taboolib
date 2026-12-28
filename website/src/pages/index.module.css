@@ -1,0 +1,121 @@
+.home {
+  --wash: #e6f3ff;
+  background: radial-gradient(ellipse at 75% 28%, var(--wash), transparent 56%);
+  flex: 1;
+  padding: clamp(2rem, 6vh, 5rem) 6vw 4rem;
+}
+
+[data-theme='dark'] .home {
+  --wash: #162b50;
+}
+
+.intro, .guides {
+  margin: auto;
+  max-width: 1120px;
+  display: grid;
+  align-items: center;
+}
+
+.intro {
+  grid-template-columns: 1.1fr 1fr;
+  gap: 1.5rem;
+  margin-bottom: clamp(2.5rem, 5vh, 4.5rem);
+}
+
+.intro h1 {
+  font-size: clamp(3.6rem, 7vw, 6.25rem);
+  letter-spacing: -.055em;
+  line-height: 1.06;
+  margin-bottom: .8rem;
+}
+
+.subtitle {
+  font-size: clamp(1.25rem, 2.15vw, 1.85rem);
+  font-weight: 650;
+  letter-spacing: -.02em;
+  margin-bottom: 1rem;
+}
+
+.detail, .card p {
+  color: var(--tl-secondary);
+  line-height: 1.85;
+  margin: 0;
+}
+
+.detail {
+  max-width: 32rem;
+  font-size: 1.08rem;
+}
+
+.actions {
+  display: flex;
+  gap: .85rem;
+  margin-top: 1.85rem;
+  flex-wrap: wrap;
+}
+
+.actions a {
+  padding: .9rem 1.4rem;
+  border-radius: .7rem;
+  font-size: 1rem;
+}
+
+.actions span { margin-left: .6rem; }
+
+.download, .card {
+  background: var(--ifm-background-surface-color);
+  border: 1px solid var(--tl-border);
+  color: var(--ifm-heading-color);
+}
+
+.layers {
+  width: 100%;
+  height: auto;
+}
+
+.guides {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.25rem;
+  align-items: stretch;
+}
+
+.card {
+  padding: 1.65rem;
+  border-radius: 1rem;
+  box-shadow: 0 7px 24px #0a306008;
+  transition: border-color .2s, box-shadow .2s;
+}
+
+.card:hover, .download:hover {
+  text-decoration: none;
+  border-color: var(--ifm-color-primary);
+  box-shadow: 0 7px 24px #0a306014;
+}
+
+.card svg {
+  width: 1.7rem;
+  color: var(--ifm-color-primary);
+}
+
+.card h2 {
+  font-size: 1.18rem;
+  margin: 1rem 0 .5rem;
+}
+
+.card h2::after {
+  content: '→';
+  float: right;
+  color: var(--ifm-color-primary);
+}
+
+@media (max-width: 820px) {
+  .intro, .guides { grid-template-columns: 1fr; }
+  .intro { text-align: center; gap: .6rem; margin-bottom: 1rem; }
+  .detail { margin: auto; font-size: 1rem; }
+  .actions { justify-content: center; }
+  .actions a { padding: .8rem 1rem; }
+  .layers { max-width: 18rem; margin: auto; }
+  .card { padding: 1.25rem; }
+  .card svg { float: left; margin-right: .75rem; width: 1.35rem; }
+  .card h2 { margin-top: 0; font-size: 1.05rem; }
+}

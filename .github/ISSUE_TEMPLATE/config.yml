@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 私密报告安全漏洞
+    url: https://github.com/wcpe/taboolib/security/advisories/new
+    about: 涉及越权或敏感数据泄露时，请在此私下反馈，避免公开披露。
+  - name: 查阅 TabooLib 文档
+    url: https://taboolib.wcpe.top/
+    about: 查询框架接入、模块使用与开发说明。

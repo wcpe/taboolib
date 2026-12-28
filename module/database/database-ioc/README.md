@@ -1,280 +1,194 @@
-# TabooIOC
-#### Input and Output Container
+# 玩家作用域与依赖注入
 
-帮助你管理数据类的工具
+`database-ioc` 用 `@Component` 注册由容器管理的对象（Bean），用 `@Resource` 注入依赖。在 Bukkit 上，可以为每位玩家创建独立的服务和数据对象，由容器负责加载、定期保存和退出清理。只需要读写简单键值时，也可以使用[玩家键值数据库](../database-player/README.md)。
 
-### 术语解释
+## 选择作用域
 
-Database: 负责数据实际存储 默认工具是IOCDatabaseYaml
+| 作用域 | 创建时机 | 获取方式 | 清理时机 |
+| --- | --- | --- | --- |
+| `BeanScope.SINGLETON`（默认） | 容器初始化时创建一次 | `BeanContainer.getBean(类型::class.java)` | 插件停用时 |
+| `BeanScope.PROTOTYPE` | 每次调用 `getBean` 时创建 | `BeanContainer.getBean(类型::class.java)` | 容器不保留实例，调用方管理资源 |
+| `BeanScope.PLAYER` | 玩家加入或容器接管已在线玩家时 | `player.ioc<类型>()` 或 `PlayerScope.getBean(uuid, 类型::class.java)` | 玩家退出或插件停用时 |
 
-IOCDataMap: 实际存储数据对象的位置 位于IOCReader.dataMap
+[ComponentVisitor](https://github.com/wcpe/taboolib/blob/main/module/database/database-ioc/src/main/kotlin/taboolib/expansion/ioc/visitor/ComponentVisitor.kt) 在 `ENABLE` 阶段扫描插件中的组件。`ACTIVE` 阶段若发现组件，容器先初始化持久化层，再创建单例、注入依赖并调用初始化回调，最后加载已在线玩家。插件无需再手动扫描和注册这些类。
 
-Linker: 用于连接IOCDataMap的工具
+## 注册和获取组件
 
-Index：数据类的唯一键 确定了数据的唯一性
-
-Serialization: 序列化反序列化的工具
-
-
-### 运行流程
-
-![img.png](img.png)
-
-### Linker设计思路
-
-![img_1.png](img_1.png)
-
-### 初始化IOC管理器
+使用有公开无参构造器的普通类。以下示例把每名玩家的区域数量上限放在单例里，玩家服务通过字段注入复用同一份规则。
 
 ```kotlin
-@Awake(LifeCycle.INIT)
-fun init() {
-    // 注册你的插件的包 这里是要扫描的包
-    // 也可以用runningClassesWithoutLibrary
-    // 看需求选用
-    IOCReader.readRegister(runningClasses)
-    // 你可以选择使用你的Database
-    IOCReader.readRegister(runningClasses, 自定义的Database())
+import taboolib.expansion.ioc.annotation.Component
+import taboolib.expansion.ioc.annotation.Resource
+import taboolib.expansion.ioc.bean.BeanContainer
+import taboolib.expansion.ioc.bean.BeanScope
+
+@Component
+class RegionRules {
+    val limit = 3
+}
+
+@Component(scope = BeanScope.PLAYER)
+class RegionService {
+    @Resource
+    lateinit var rules: RegionRules
+
+    fun canCreate(currentCount: Int): Boolean = currentCount < rules.limit
+}
+
+fun currentLimit(): Int? {
+    return BeanContainer.getBean(RegionRules::class.java)?.limit
 }
 ```
 
-如果你想针对某个变量进行单独的Database设计你也可以这样做
+[BeanContainer](https://github.com/wcpe/taboolib/blob/main/module/database/database-ioc/src/main/kotlin/taboolib/expansion/ioc/bean/BeanContainer.kt) 按声明的具体类型匹配字段。玩家服务还可以注入同一玩家的其他组件。不要把玩家组件注入单例，也不要把 `PROTOTYPE` 当作注入目标。依赖未解析时，字段不会赋值。
+
+构造函数执行时还没有注入字段。需要在注入后执行的逻辑可放在 `@PostConstruct` 方法中，销毁前的清理逻辑可放在 `@PreDestroy` 方法中。每个类对每种注解只声明一个无参方法。
+
+## 配置数据库
+
+持久化层通过 `database-ptc-object` 的 [db()](https://github.com/wcpe/taboolib/blob/main/module/database/database-ptc-object/src/main/kotlin/taboolib/expansion/PersistentContainer.kt) 选择数据库。没有加载 `config.yml` 或 `database.enable` 为 `false` 时，使用插件数据目录中的 SQLite 文件 `data.db`。
+
+若要使用 MySQL，将下列配置放入插件的 `src/main/resources/config.yml`，并在部署环境填写连接参数。使用 PostgreSQL 时把 `type` 改为 `postgresql` 并调整端口等参数。
+
+```yaml
+database:
+  enable: true
+  type: mysql
+  host: localhost
+  port: 3306
+  user: plugin_user
+  password: ""
+  database: minecraft
+  table-prefix: "region_"
+```
+
+如果插件尚未加载该文件，可通过配置模块的 `@Config` 在 `INIT` 阶段加载。已经加载过的插件可以复用已有配置。
 
 ```kotlin
-@SubscribeEvent
-fun onBeanReadEvent(event: FieldReadEvent) {
-    if (event.field.name == "PlayerData") {
-        event.iocDatabase = IOCDatabaseSQL()
-    }
+import taboolib.module.configuration.Config
+import taboolib.module.configuration.Configuration
+
+object RegionConfig {
+    @Config("config.yml")
+    lateinit var config: Configuration
 }
 ```
 
-### 如何使用？
+## 创建玩家数据
 
-可以使用以下三种方法声明你的数据Linker工具
-
-三种方法都是连接IOC容器的数据
-
-可以多次声明 同类型的Linker 同增减同修改
-
-接下来你就可以放心的进行你的操作了 对象IO的事情就交给IOC进行管理吧
-
-注: 这三个方法都是线程安全的底层实现是 ConcurrentHashMap
-
-所以即使是List也没法get(index:Int) 但是提供了替代方法
-```kotlin
-
-var dataManager = linkedIOCMap<IOCData>()
-var dataManager = linkedIOCList<IOCData>()
-var dataManager = linkedIOCSingleton<IOCData>()
-
-```
-
-### 创建数据类
-
-注意: 你的数据类里要按照序列化选择器规则进行书写
-
-例如：IOCDatabaseYaml用的是 Gson的序列化规范
-
-你的特殊类就要自定义处理
-
-#### 注意
-按照规范请必须声明你的index索引 保证数据唯一性
-
-下面的示例代码中 id就是数据ID 且为string类型（支持基础类型）
-
-推荐使用String作为数据ID
+下面为每位玩家记录一个当前选中的区域。继承 `PlayerData` 即可获得带 `@Id` 的 `uuid` 字段，框架会为新实例填入玩家 UUID。`regionId` 是玩家当前选择的区域标识，同一玩家切换区域时会更新同一条记录。
 
 ```kotlin
+import taboolib.expansion.ioc.annotation.Component
+import taboolib.expansion.ioc.bean.BeanScope
+import taboolib.expansion.ioc.scope.PlayerData
 
-@Component(index = "id")
-data class RegionData(
-    var id: String? = null,
-    var one: Location? = null,
-    var two: Location? = null,
-    var join: List<String>? = null,
-    var leave: List<String>? = null,
+@Component(scope = BeanScope.PLAYER)
+class RegionData : PlayerData() {
+    var regionId: String = ""
     var weight: Int = 0
-)
-
-```
-#### 单例模式
-
-单例模式的ID将由IOC容器进行分配
-```kotlin
-@Component(singleton = true)
-data class RegionData(
-    var id: String? = null,
-    var one: Location? = null,
-    var two: Location? = null,
-    var join: List<String>? = null,
-    var leave: List<String>? = null,
-    var weight: Int = 0,
-)
-```
-
-#### 注释
-```kotlin
-@Retention(AnnotationRetention.RUNTIME)
-annotation class Component(
-    // 序列化工具选择器
-    val function: String = "Gson",
-    // 数据索引ID
-    val index: String = "null",
-    // 单例模式
-    val singleton: Boolean = false,
-)
-```
-
-### 自定义序列化反序列化
-
-如果要修改序列化与反序列化的方式
-
-```kotlin
-
-// 里面指定一下你要用的方式
-@Component("Kotlinx",index = "id")
-data class RegionData(
-    var id: String? = null,
-    // ...
-)
-
-```
-
-同时提供了Event的方式进行修改
-
-注释的优先级要大于Event
-
-好处是这样你的这个Function不用注册（不过也没啥好处=-=）
-
-```kotlin
-class SerializationGetFunctionEvent(
-    val data: Any,
-    val targetFlag: String,
-    var function: SerializeFunction,
-) : ProxyEvent()
-```
-
-然后你要注册你的序列化反序列化方法
-
-```kotlin
-interface SerializeFunction {
-
-    val name: String // Kotlinx 上文写的
-
-    fun serialize(data: Any): String
-    fun deserialize(data: Any, target: Class<*>, type: Type): Any?
-
 }
 ```
 
-然后注册即可
-
-一定要在*CONST*的时候注册
+玩家数据加载后可以直接读取或在回调内修改。下面两种调用访问同一位玩家的同一份数据。获取失败时，第一种形式返回 `null`，第二种形式跳过回调。
 
 ```kotlin
-@Awake(LifeCycle.CONST)
-fun init() {
-    val data = SerializationFunctionGson()
-    SerializationManager.function[data.name] = data
+import org.bukkit.entity.Player
+import taboolib.expansion.ioc.scope.ioc
+
+fun selectedRegion(player: Player): String? {
+    return player.ioc<RegionData>()?.regionId
 }
-```
 
-### 注册一个自定义Database
-
-```kotlin
-interface IOCDatabase {
-
-    fun init(clazz: Class<*>, source: String): IOCDatabase
-    fun getDataAll(): Map<String, Any?>
-
-    fun getData(key: String): Any?
-
-    fun saveData(key: String, data: Any): Boolean
-
-    fun saveDatabase()
-
-    fun resetDatabase()
-
-}
-```
-
-然后在你启动IOC容器的时候选择
-
-```kotlin
-IOCReader.readRegister(runningClasses, 自定义的Database())
-```
-
-当然也提供了另一种通过Event来选择的方式
-
-```kotlin
-class FieldReadEvent(
-    val clazz: Class<*>,
-    val field: Field,
-    var iocDatabase: IOCDatabase
-) : ProxyEvent()
-```
-
-说明：TypeReader负责的功能很多
-
-这是因为我希望如果有个别需求要自定义TypeReader来满足个性化需求
-
-要满足个性化需求又不改库就只能把这样的功能写紧凑
-
-这样虽然不符合单一职责的原则但是方便了其他开发者进行拓展
-
-### 玩家数据
-
-IOC工具提供了一个默认的依赖于多Yaml的Database
-
-专门用来处理玩家上线加载数据，玩家下线保存数据的工具
-
-    `IOCDatabaseYamlBindPlayer`
-
-具体用法如下
-
-1. 声明你的数据类的Database
-```kotlin
-@SubscribeEvent
-fun dataLoad(event: DataReadEvent) {
-    if (event.data.name == IOCData::class.java.name) {
-        event.iocDatabase = IOCDatabaseYamlBindPlayer()
+fun selectRegion(player: Player, id: String) {
+    player.ioc<RegionData> {
+        regionId = id
     }
 }
 ```
 
-2. 设定一个Linker
+直接修改字段只改变内存中的对象。容器会在定期保存或玩家退出时尝试写入数据库。
+
+## 用管理器封装业务操作
+
+需要主动写入、查询或处理玩家生命周期时，继承 [PlayerOperator](https://github.com/wcpe/taboolib/blob/main/module/database/database-ioc/src/main/kotlin/taboolib/expansion/ioc/scope/PlayerOperator.kt)，并把具体数据类写在泛型参数中。管理器和上面的 `player.ioc<RegionData>()` 会复用同一份数据。
+
 ```kotlin
-var iocData = linkedIOCMap<IOCData>()
+import taboolib.expansion.ioc.annotation.Component
+import taboolib.expansion.ioc.bean.BeanScope
+import taboolib.expansion.ioc.scope.PlayerOperator
+
+@Component(scope = BeanScope.PLAYER)
+class RegionManager : PlayerOperator<RegionData>() {
+
+    fun selectAndSave(id: String, weight: Int) {
+        data.regionId = id
+        data.weight = weight
+        update()
+    }
+
+    fun updateExistingWeight(weight: Int) {
+        data.weight = weight
+        update(RegionData::weight)
+    }
+}
 ```
 
-3. 设定加载与保存的时机
+- `update()` 调用 `insertOrUpdate`，可用于首次保存。指定属性的版本按主键执行更新，只适用于已有记录，也可传入多个属性。
+- `findById`、`list`、`top` 等查询可以访问其他记录。需要在单独的服务中查询时，可以注入 `@Resource lateinit var mapper: DataMapper<RegionData>`，其中 `DataMapper` 位于 `taboolib.expansion`。
+- 主动调用更新和查询会在调用线程访问数据库。常规修改可以留给自动保存，避免在游戏线程频繁执行阻塞操作。
+
+也可以同时取得管理器和数据。下面的回调仅在两者都已加载时执行。
+
 ```kotlin
-    @SubscribeEvent
-    fun onPlayerJoin(event: AsyncPlayerPreLoginEvent) {
-        val database = iocData.DATABASE as? IOCDatabaseYamlBindPlayer ?: return
-        database.onJoinLoadData(event.uniqueId)
-    }
+import org.bukkit.entity.Player
+import taboolib.expansion.ioc.scope.ioc
 
-    @SubscribeEvent
-    fun onPlayerQuit(event: PlayerQuitEvent) {
-        val database = iocData.DATABASE as? IOCDatabaseYamlBindPlayer ?: return
-        database.onLeaveSaveData(event.player.uniqueId)
+fun raiseWeight(player: Player) {
+    player.ioc<RegionManager, RegionData> { manager, data ->
+        if (data.regionId.isNotEmpty()) {
+            manager.data.weight += 1
+        }
     }
-
-    @SubscribeEvent
-    fun onPlayerQuit(event: PlayerKickEvent) {
-        val database = iocData.DATABASE as? IOCDatabaseYamlBindPlayer ?: return
-        database.onLeaveSaveData(event.player.uniqueId)
-    }
+}
 ```
-完成了 可以开始你的IOC使用了
 
+## 自定义字段的序列化
 
+若要给区域增加一个坐标字段，可以在插件的扫描范围内声明实现 `CustomType` 的对象。以下示例将两个整数存入同一列。将 `var origin = RegionPoint(0, 0)` 添加到 `RegionData` 即可使用这个类型。
 
+```kotlin
+import taboolib.expansion.CustomType
 
+data class RegionPoint(val x: Int, val z: Int)
 
+object RegionPointType : CustomType {
+    override val type: Class<*> = RegionPoint::class.java
 
+    override fun serialize(value: Any): String {
+        val point = value as RegionPoint
+        return "${point.x},${point.z}"
+    }
 
+    override fun deserialize(value: Any): RegionPoint {
+        val parts = value.toString().split(',', limit = 2)
+        require(parts.size == 2) { "区域坐标必须包含两个整数" }
+        return RegionPoint(parts[0].toInt(), parts[1].toInt())
+    }
+}
+```
 
+[CustomTypeFactory](https://github.com/wcpe/taboolib/blob/main/module/database/database-ptc-object/src/main/kotlin/taboolib/expansion/CustomTypeFactory.kt) 在 `INIT` 阶段注册转换器。使用自定义集合类型时，还可以通过 `elementType` 指定元素类型。
 
+## 玩家数据何时保存
+
+[PlayerScope](https://github.com/wcpe/taboolib/blob/main/module/database/database-ioc/src/main/kotlin/taboolib/expansion/ioc/scope/PlayerScope.kt) 监听玩家加入与退出事件。通常无需另写监听器来重复加载或保存。
+
+| 时机 | 对当前玩家执行的操作 |
+| --- | --- |
+| 加入或补载 | 先按 UUID 查询数据，未找到时构造新对象。再绑定管理器、创建服务并注入依赖。管理器先执行 `onLoad()`，再执行自己的 `@PostConstruct` |
+| 每 6000 tick | 异步调用管理器的 `onSave()`，随后保存数据。请勿在该回调里直接访问玩家实体或世界 |
+| 退出 | 管理器依次执行 `onSave()` 和 `onQuit()`，再执行自己的 `@PreDestroy`。容器保存数据并移除玩家缓存 |
+| 插件停用 | 处理剩余在线玩家，调用单例的 `@PreDestroy`，关闭持久化容器并清理注册信息 |
+
+若数据没有写入，先检查持久化层是否初始化成功。`player.ioc` 能取到内存对象并不代表数据库已就绪。可以用 `manager.getMapper()` 检查当前数据类的映射器是否可用。

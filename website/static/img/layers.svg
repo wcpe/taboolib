@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 580 430" fill="none">
+  <defs>
+    <linearGradient id="top" x2="1" y2="1">
+      <stop stop-color="#76ccff"/><stop offset=".58" stop-color="#4285ff"/><stop offset="1" stop-color="#2853ee"/>
+    </linearGradient>
+    <linearGradient id="left" x2="1" y2="1">
+      <stop stop-color="#3e83ff"/><stop offset="1" stop-color="#114bdd"/>
+    </linearGradient>
+    <linearGradient id="right" x2=".8" y2="1">
+      <stop stop-color="#1738c3"/><stop offset="1" stop-color="#0a267b"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".1" y1=".5" x2="1" y2="1">
+      <stop stop-color="#c1faff"/><stop offset=".52" stop-color="#8cc9ff"/><stop offset="1" stop-color="#5482fa"/>
+    </linearGradient>
+    <g id="block">
+      <path d="M0-23 42 0 0 23-42 0Z" fill="url(#top)"/>
+      <path d="M-42 0 0 23v46l-42-23Z" fill="url(#left)"/>
+      <path d="M42 0 0 23v46l42-23Z" fill="url(#right)"/>
+      <path d="M-42 0 0 23 42 0M0 23v46" stroke="#c9efff" opacity=".55"/>
+    </g>
+    <g id="module">
+      <path d="M0-23 42 0 0 23-42 0Z" fill="#77f6e4"/>
+      <path d="M-42 0 0 23v46l-42-23Z" fill="#19cabb"/>
+      <path d="M42 0 0 23v46l42-23Z" fill="#00979c"/>
+      <path d="M-42 0 0 23 42 0M0 23v46" stroke="#c4fffb"/>
+    </g>
+    <g id="plate">
+      <path d="M0-92 168 0 0 92-168 0Z" fill="url(#glass)" fill-opacity=".38" stroke="#69abfa"/>
+      <path d="M-168 0 0 92 168 0v10L0 102-168 10Z" fill="url(#glass)" stroke="#69abfa"/>
+      <path d="M-126-23 42 69m-126-115L84 46M-42-69l168 92M-126 23 42-69M-84 46 84-46M-42 69l168-92" stroke="#68adf6" opacity=".48"/>
+    </g>
+    <path id="spark" d="M0-8V8M-8 0H8" stroke="#5195fd" stroke-width="2.5" stroke-linecap="round"/>
+  </defs>
+  <g stroke="#649af3" opacity=".7" stroke-dasharray="5 5" stroke-width="1.4">
+    <path d="m24 218 265-145 265 145-265 145Z"/>
+    <path d="M24 264 289 119 554 264 289 409Z"/>
+    <path d="M121 163v115m336-115v115M289 55v96m0 163v95"/>
+  </g>
+  <use xlink:href="#plate" x="289" y="267"/>
+  <use xlink:href="#plate" x="289" y="229"/>
+  <path d="m205 229 84 46 84-46-84-46Z" fill="#1840cc" opacity=".22"/>
+  <use xlink:href="#block" transform="translate(289 103) scale(2)"/>
+  <path d="M226 111v20l53 29v59l10 5.5 10-5.5v-59l53-29v-20l-63 34.5Z" fill="white"/>
+  <path d="m289 79 31 17-31 17-31-17Z" fill="#83fff0"/>
+  <path d="m92 210 29 16 29-16-29-16ZM428 206l29 16 29-16-29-16Z" fill="#2155c6" opacity=".16"/>
+  <use xlink:href="#module" transform="translate(121 123) scale(.85)"/>
+  <use xlink:href="#block" transform="translate(457 151) scale(.7)"/>
+  <use xlink:href="#block" transform="translate(184 301) scale(.5)"/>
+  <use xlink:href="#module" transform="translate(402 284) scale(.63)"/>
+  <use xlink:href="#spark" x="124" y="278"/>
+  <use xlink:href="#spark" x="402" y="77"/>
+  <use xlink:href="#spark" x="487" y="242"/>
+  <use xlink:href="#spark" x="191" y="63"/>
+</svg>

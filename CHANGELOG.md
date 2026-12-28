@@ -1,0 +1,46 @@
+# 变更记录
+
+从 6.4.0 起，按 [GitHub 正式发布](https://github.com/wcpe/taboolib/releases)记录影响业务插件和服务器部署的变化。日期以正式发布的 UTC 日期为准。构建插件单独发布，版本组合见[入门指南](docs/getting-started.md)。
+
+## 尚未发布
+
+[PR #36](https://github.com/wcpe/taboolib/pull/36) 已合入主分支。以下变化尚未包含在 6.4.3 的发行包里。
+
+- **移除 Hytale 平台工程及事件接口会影响兼容性。** 使用 `Platform.HYTALE`、`registerHytaleListener`、`HytaleEventHandler`、`HytaleEcsContext`、`HytaleEventType` 或 `@SubscribeEvent` 的 `eventType`、`eventKey` 参数的项目，需要先移除或隔离相关代码，再重新编译。
+- 框架内部使用的普通 JAR 改到各模块的 `build/plain-libs/`，重定位后的发布构件继续输出到 `build/libs/`。直接取框架构建目录中文件的脚本需确认使用了正确的产物。
+- 测试工作流合并单测、全仓编译、Provider 构建和原生校验。移除构建结束时的产物清理，缩小专用仓库的解析范围，并支持手动预热当前分支的 Gradle 缓存。
+
+[查看 6.4.3 以来的提交](https://github.com/wcpe/taboolib/compare/v6.4.3...main)
+
+## 6.4.3 · 2026-12-27
+
+- Bukkit Provider 现在附带 `kether.yml` 与 `datasource.yml`。共享插件释放资源时优先查找自己的资源，再尝试框架提供的默认资源。
+- 修复共享模式下 NMS 类转译无法读取消费者实现类的问题，补充线程和插件上下文类加载器查找路径。
+- [本次发布](https://github.com/wcpe/taboolib/releases/tag/v6.4.3)附带 Bukkit 版 Provider。Velocity 部署方式见 [Provider 指南](docs/provider.md)。
+
+[修复详情 #35](https://github.com/wcpe/taboolib/pull/35) · [完整差异](https://github.com/wcpe/taboolib/compare/v6.4.2...v6.4.3)
+
+## 6.4.2 · 2026-12-27
+
+- 新增 Velocity 版 Provider，使用独立的平台描述文件，包含核心模块、Velocity 平台实现和 Incision。本次发布同时提供 Bukkit 与 Velocity 两份 JAR。
+- Incision 使用跨类加载器共享的 Gate，支持并发接入，并在最后一个使用者退出时清理共享引用。移除对 Bukkit 和 Bukkit NMS 的构建期耦合。
+- 框架快照改为手动发布，必须显式填写完整的 `X.Y.Z-SNAPSHOT` 版本。工作流不再根据正式标签推算下一版本。
+
+[发布附件](https://github.com/wcpe/taboolib/releases/tag/v6.4.2) · [快照调整 #33](https://github.com/wcpe/taboolib/pull/33) · [Velocity 与 Incision #34](https://github.com/wcpe/taboolib/pull/34) · [完整差异](https://github.com/wcpe/taboolib/compare/v6.4.1...v6.4.2)
+
+## 6.4.1 · 2026-12-26
+
+- Bukkit 版 Provider 加入 Maven 发布流程。自动化部署可单独解析 `top.wcpe.taboolib:provider:6.4.1`。
+- 共享框架取消消费者版本字符串校验，保留缺失模块补全。升级时仍应核对 API、Kotlin 和协程版本，避免在实际调用时才暴露缺类或缺方法的问题。
+- 增加 Provider 构件与 Incision 原生库校验，调整单测中对日志、全局输出、等待时序和系统属性的处理。
+
+[发布附件](https://github.com/wcpe/taboolib/releases/tag/v6.4.1) · [发布与测试 #32](https://github.com/wcpe/taboolib/pull/32) · [完整差异](https://github.com/wcpe/taboolib/compare/v6.4.0...v6.4.1)
+
+## 6.4.0 · 2026-12-23
+
+- 框架切换到 `top.wcpe.taboolib` 分组。配套的 [Gradle 插件 3.0.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.0.0) 使用同名插件 ID，业务代码仍从 `taboolib.*` 导入。
+- 正式发布开始附带 Bukkit 版 Provider。业务插件可生成共享瘦包，也可通过 `bundleModules` 内嵌框架模块。该版本的共享模式默认严格核对版本。
+- 默认启用无插件状态的依赖库共享，减少 Reflex 等库的重复加载。无法共享时保留单插件加载路径。
+- 修复模块加载不完整时复用残缺注入缓存、导致入站数据包被误拦截的问题。无人处理的数据包可以继续传递。
+
+[发布附件](https://github.com/wcpe/taboolib/releases/tag/v6.4.0) · [数据包修复 #30](https://github.com/wcpe/taboolib/pull/30) · [共享运行时 #31](https://github.com/wcpe/taboolib/pull/31) · [完整差异](https://github.com/wcpe/taboolib/compare/6.3.0-wcpe.14...v6.4.0)

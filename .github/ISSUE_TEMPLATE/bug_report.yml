@@ -1,0 +1,43 @@
+name: 缺陷报告
+description: 报告可以复现的构建、加载或运行时问题。
+title: "[缺陷] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这是公开表单。疑似漏洞请[私密报告](https://github.com/wcpe/taboolib/security/advisories/new)。
+        请移除令牌、密码、仓库凭证、服务器地址和玩家个人信息。
+  - type: input
+    id: version
+    attributes:
+      label: TabooLib 版本
+      description: 填写实际使用的框架版本或提交哈希，使用共享模式时同时注明 Provider 版本。
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 填写平台、服务端版本及 Java 版本。构建问题请提供 Gradle 和 TabooLib Gradle 插件版本。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 最小复现步骤
+      description: 从必要的模块或配置开始，按顺序描述触发操作。偶发问题请注明出现频率。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期和实际结果
+      description: 说明本应发生什么、实际发生了什么，以及是否有已知正常的版本。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 脱敏后的错误片段
+      description: 可附首个异常和相关的 Caused by 片段，无需上传完整日志、配置或服务端文件。
+      render: text

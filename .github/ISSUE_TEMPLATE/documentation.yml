@@ -1,0 +1,29 @@
+name: 文档问题
+description: 反馈错误示例、失效链接、遗漏步骤或难懂的说明。
+title: "[文档] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        链接请去掉访问令牌和私有参数，示例或截图中请遮盖凭证和个人信息。
+        涉及安全漏洞时请[私密报告](https://github.com/wcpe/taboolib/security/advisories/new)。
+  - type: input
+    id: location
+    attributes:
+      label: 页面链接或仓库文件路径
+      description: 请注明对应章节。缺少整篇文档时，可填写建议放置的位置。
+      placeholder: docs/ARCHITECTURE.md 中的模块分层
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 遇到的问题
+      description: 哪一步出错或难以理解？如果示例无法运行，请注明框架、插件和平台版本。
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: 建议修改
+      description: 可提供建议措辞、预期页面或已验证的最小示例。

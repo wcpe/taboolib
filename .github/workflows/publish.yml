@@ -41,12 +41,13 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          # 仓库编译依赖 1.21.x NMS（v61）与 Hytale 平台（hytale-server v65=Java 21），
-          # 构建 JDK 必须为 21 才能读取全部依赖字节码；产物仍按 jvmTarget/sourceCompatibility=1.8 输出 Java 8，兼容旧服务端
+          # 构建使用 JDK 21，框架产物仍以 Java 8 为目标。
           java-version: '21'
 
       - name: 复用 Gradle 依赖和构建缓存
-        uses: ./.github/actions/gradle-cache
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
 
       - name: 授予 gradlew 执行权限
         run: chmod +x ./gradlew

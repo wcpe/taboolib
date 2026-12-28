@@ -4,7 +4,6 @@ import taboolib.common.TabooLibContext
 import taboolib.common.event.InternalEventBus
 import taboolib.common.platform.PlatformFactory
 import taboolib.common.platform.event.EventPriority
-import taboolib.common.platform.event.HytaleEventHandler
 import taboolib.common.platform.event.PostOrder
 import taboolib.common.platform.event.ProxyListener
 import taboolib.common.platform.service.PlatformListener
@@ -119,21 +118,6 @@ fun <T> registerVelocityListener(
 }
 
 /**
- * 注册一个 Hytale 监听器
- *
- * 上下文传播语义同 [registerBukkitListener]；因处理器是密封类层级，
- * 按原类型重建一份内部回调已包装上下文的新实例，类型与优先级等属性保持不变。
- *
- * @param event 事件
- * @param handler 事件处理器
- * @return 监听器
- */
-fun <T> registerHytaleListener(event: Class<T>, handler: HytaleEventHandler<T>): ProxyListener {
-    listenEvents += event
-    return PlatformFactory.getService<PlatformListener>().registerListener(event, handler.withContext())
-}
-
-/**
  * 注销一个监听器
  */
 fun unregisterListener(proxyListener: ProxyListener) {
@@ -155,9 +139,6 @@ private val listenEvents: CopyOnWriteArraySet<Class<*>>
 
 /**
  * 带接收者的事件回调包装：捕获注册时的插件上下文，事件触发时经绑定恢复。
- *
- * 不用 withContext 命名：文件内私有扩展会遮蔽 ContextualTasks.kt 的公共重载，
- * 干扰 HytaleEventHandler 重建处的函数类型解析。
  */
 private fun <T> (Closeable.(T) -> Unit).captureContext(): Closeable.(T) -> Unit {
     val captured = TabooLibContext.current()
@@ -167,27 +148,6 @@ private fun <T> (Closeable.(T) -> Unit).captureContext(): Closeable.(T) -> Unit 
             this@captureContext.invoke(this, event)
         } finally {
             TabooLibContext.unbind(prev)
-        }
-    }
-}
-
-/**
- * Hytale 事件处理器的上下文包装：按原类型重建一份内部回调已捕获当前插件上下文的实例。
- * 重建只搬运优先级、key 等公开构造参数，不改变订阅语义。
- */
-@Suppress("UNCHECKED_CAST")
-private fun <T> HytaleEventHandler<T>.withContext(): HytaleEventHandler<T> {
-    return when (this) {
-        is HytaleEventHandler.Normal -> HytaleEventHandler.Normal(priority, key, func.withContext())
-        is HytaleEventHandler.Global -> HytaleEventHandler.Global(priority, func.withContext())
-        is HytaleEventHandler.Unhandled -> HytaleEventHandler.Unhandled(priority, func.withContext())
-        is HytaleEventHandler.Async -> HytaleEventHandler.Async(priority, key, func.withContext())
-        is HytaleEventHandler.AsyncGlobal -> HytaleEventHandler.AsyncGlobal(priority, func.withContext())
-        is HytaleEventHandler.AsyncUnhandled -> HytaleEventHandler.AsyncUnhandled(priority, func.withContext())
-        is HytaleEventHandler.EcsEntity<*, *> -> {
-            // ECS 上下文类型在平台侧传入，此处按 Any 搬运原函数引用即可（仅转发，不做类型操作）
-            val ecs = this as HytaleEventHandler.EcsEntity<T, Any>
-            HytaleEventHandler.EcsEntity<T, Any>(ecs.func.withContext())
         }
     }
 }

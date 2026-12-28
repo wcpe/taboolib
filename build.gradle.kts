@@ -1,5 +1,4 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
@@ -77,7 +76,6 @@ subprojects {
             content {
                 includeGroup("ink.ptms.core")
                 includeModule("ink.ptms", "nms-all")
-                includeModule("com.hypixel", "hytale-server")
                 includeModule("io.paper", "folia-api")
                 includeModule("net.md_5.bungee", "BungeeCord")
                 includeModule("public", "PlaceholderAPI")
@@ -172,41 +170,6 @@ subprojects {
     extensions.configure<org.gradle.api.plugins.JavaPluginExtension> {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
-    }
-}
-
-// 只提前解析 Hytale 和 NMS 主模块，避免多个大包队列长期占用编译线程。
-configure(listOf(project(":platform:platform-hytale"), project(":module:bukkit-nms"))) {
-    fun isServerJar(group: String?, name: String) =
-        group == "ink.ptms.core" || (group == "com.hypixel" && name == "hytale-server")
-
-    val prefetch = tasks.register("ciPrefetchServerJars") {
-        group = "build setup"
-        description = "预取当前项目编译所需的服务端构件"
-        val serverJars = configurations.getByName("compileClasspath").incoming.artifactView {
-            componentFilter { id ->
-                id is ModuleComponentIdentifier && isServerJar(id.group, id.module)
-            }
-        }.files
-        doLast {
-            logger.info("已预取 {} 个服务端构件", serverJars.files.size)
-        }
-    }
-    // 只为清单内与编译坐标完全一致的构件准备候选，仍由 Gradle 核对远端摘要。
-    if (providers.gradleProperty("ciServerRanges").orNull == "true" && !gradle.startParameter.isOffline) {
-        val prepare = tasks.register<Exec>("prepareServerJars") {
-            commandLine(
-                "python3", rootProject.file(".github/scripts/server_jars.py"), "prepare",
-                gradle.gradleUserHomeDir, providers.systemProperty("maven.repo.local").get()
-            )
-            configurations.getByName("compileOnly").dependencies.withType<ExternalModuleDependency>().forEach { dep ->
-                if (!isServerJar(dep.group, dep.name)) return@forEach
-                val coordinate = "${dep.group}:${dep.name}:${dep.version}"
-                if (dep.artifacts.isEmpty()) args(coordinate)
-                else dep.artifacts.forEach { args("$coordinate:${it.classifier}") }
-            }
-        }
-        prefetch.configure { dependsOn(prepare) }
     }
 }
 

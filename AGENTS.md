@@ -97,7 +97,7 @@ PR 运行 `ciUnitTest`，并编译全部主源码、组装 Bukkit Provider、验
 
 测试应直接断言内存中的返回值、状态或调用结果。禁止读源码、Markdown、YAML 或构建脚本做包含判断或正则扫描，禁止挂全局日志处理器匹配日志，禁止替换 `System.out` 或 `System.err` 捕获控制台输出。
 
-文档站改动用以下命令验证。浏览器测试默认使用 Chrome，使用本地 Chromium 时可设置 `CHROMIUM_PATH`，详见[站点维护说明](website/README.md)。Docs Sync 在 PR 中只做检查，仅从 `main` 部署至[文档站](https://taboolib.wcpe.top/)。
+文档站改动用以下命令验证。浏览器测试默认使用 Chrome，使用本地 Chromium 时可设置 `CHROMIUM_PATH`，详见[站点维护说明](website/README.md)。Docs Sync 在 PR 中检查并保存站点产物。只有 `main` 能部署到[文档站](https://taboolib.wcpe.top/)。手动发布指定 PR 的产物会覆盖正式站，需先确认发布意图。
 
 ```bash
 pnpm --dir website install --frozen-lockfile

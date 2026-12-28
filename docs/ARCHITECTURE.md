@@ -466,7 +466,7 @@ pnpm --dir website build
 pnpm --dir website test
 ```
 
-[Docs Sync](https://github.com/wcpe/taboolib/blob/main/.github/workflows/docs-sync.yml) 在面向 `main` 的 PR 中检查类型、构建文档并用浏览器验证中文搜索。Markdown、站点或该工作流的变更推送到 `main` 后，才上传并部署 Pages 产物。Markdown 文档之间可使用相对链接。链接源码、构建配置或工作流时使用 GitHub 完整地址，避免文档站将文件路径当成页面路由。
+[Docs Sync](https://github.com/wcpe/taboolib/blob/main/.github/workflows/docs-sync.yml) 在面向 `main` 的 PR 中检查类型、构建文档并用浏览器验证中文搜索。PR 验证通过后保存静态产物。Markdown、站点或该工作流的变更推送到 `main` 后自动部署。维护者也可在 `main` 上[手动发布 PR 产物或恢复主分支](../website/README.md)。Markdown 文档之间可使用相对链接。链接源码、构建配置或工作流时使用 GitHub 完整地址，避免文档站将文件路径当成页面路由。
 
 ---
 

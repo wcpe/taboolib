@@ -42,7 +42,7 @@ pnpm --dir website build
 pnpm --dir website test
 ```
 
-文档工作流在 PR 中构建并验证站点，合入 `main` 后才部署到[文档站](https://taboolib.wcpe.top/)。
+文档工作流在 PR 中验证站点并保存可下载的预览包。合入 `main` 后自动部署到[文档站](https://taboolib.wcpe.top/)。维护者也可以从 `main` 手动发布已验证的 PR 版本，这会覆盖正式站。
 
 ## 提交与评审
 

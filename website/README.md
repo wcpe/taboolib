@@ -33,9 +33,33 @@ pnpm serve
 
 ## Docs Sync 如何发布
 
-[Docs Sync](https://github.com/wcpe/taboolib/actions/workflows/docs-sync.yml) 在发往 `main` 的 PR 中用只读权限检查类型、构建页面、校验站内链接并用浏览器验证搜索。PR 不上传 Pages 产物，没有部署权限。
+[Docs Sync](https://github.com/wcpe/taboolib/actions/workflows/docs-sync.yml) 在发往 `main` 的 PR 上构建站点。类型检查、章节链接和中文搜索测试通过后，运行记录会保留名为 `docs-pr-编号` 的静态站点压缩包。日常推送到 PR 不会改动正式站。下载并解压后，可在包含 `index.html` 的目录运行 `python3 -m http.server 8000 --bind 127.0.0.1`，再访问 `http://127.0.0.1:8000/`。
 
-文档、网站或工作流改动推送到 `main` 后，构建任务才会上传 `website/build/`。独立的部署任务使用 `github-pages` 环境发布。部署失败时请检查该次运行的构建与部署记录。
+文档、网站或工作流改动推送到 `main` 后，工作流自动构建并发布。所有发布均通过 `main` 上的 `github-pages` 环境执行。
+
+### 手动将 PR 版发布到正式域名
+
+**这会替换所有访客看到的正式站，包括页面脚本。** 发布前请确认 PR 作者、提交和构建产物可信。草稿 PR 也可以发布，操作不会合并 PR。
+
+1. 先确认 PR 仍以 `main` 为目标，最新提交的 Docs Sync 已通过。
+2. 进入 [Docs Sync](https://github.com/wcpe/taboolib/actions/workflows/docs-sync.yml)，点击“运行工作流”，分支保持 `main`。在 `pr_number` 输入纯数字编号并运行。
+3. 在运行摘要核对提交和来源构建，等部署任务成功后访问正式站。后续推送到 PR 只更新构建产物，需要再次手动发布才能更新线上版本。
+
+如需恢复当前 `main`，在同一入口选择 `main` 并留空编号重新运行。关闭 PR 不会自动回滚。下一次主分支文档部署也会替换当前站点。
+
+也可使用 GitHub CLI。把示例中的 `123` 换成实际 PR 编号。
+
+```bash
+gh workflow run docs-sync.yml -R wcpe/taboolib --ref main -f pr_number=123
+```
+
+恢复主分支版本时执行以下命令。
+
+```bash
+gh workflow run docs-sync.yml -R wcpe/taboolib --ref main
+```
+
+工作流只取指定 PR 最新提交对应的成功构建。若产物缺失或过期，请在该 PR 的 Docs Sync 记录中重新运行构建，再手动发布。部署任务不会执行 PR 的构建脚本。
 
 GitHub Pages 的来源应为 GitHub Actions，自定义域名为 `taboolib.wcpe.top`，DNS 的 `taboolib` CNAME 指向 `wcpe.github.io`。如需换域名，同步修改 Pages 设置、DNS、站点配置和静态目录的 CNAME，并在证书签发后核对 HTTPS。详见 [GitHub 自定义域名说明](https://docs.github.com/zh/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site)。
 

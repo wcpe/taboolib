@@ -25,8 +25,20 @@ class BukkitOpenContainer : PlatformOpenContainer {
 
     val pluginContainer = ConcurrentHashMap<String, OpenContainer>()
 
+    // 瘦插件的入口类由构建插件生成，旧版只认识形如 *.platform.BukkitPlugin 的容器。
+    // 以类身份确认提供者，避免独立打包的插件误用同名插件的回调入口。
+    override val localContainerName: String
+        get() = if (Folia.isFolia) {
+            (Bukkit.getPluginManager().getPlugin("TabooLib") as? BukkitPlugin)?.name ?: pluginId
+        } else pluginId
+
     override fun getOpenContainers(): List<OpenContainer> {
-        return Bukkit.getPluginManager().plugins.filter { it.javaClass.name.endsWith("platform.BukkitPlugin") && it.name != pluginId }.mapNotNull {
+        val candidates = if (Folia.isFolia) {
+            Bukkit.getPluginManager().plugins.filter { it is BukkitPlugin }
+        } else {
+            Bukkit.getPluginManager().plugins.filter { it.javaClass.name.endsWith("platform.BukkitPlugin") }
+        }
+        return candidates.filter { it.name != pluginId }.mapNotNull {
             pluginContainer.computeIfAbsent(it.name) { _ -> BukkitContainer(it) }
         }.filter {
             it.isValid
@@ -38,7 +50,7 @@ class BukkitOpenContainer : PlatformOpenContainer {
             return pluginContainer[name]
         }
         val plugin = Bukkit.getPluginManager().getPlugin(name)
-        if (plugin != null && plugin.javaClass.name.endsWith("platform.BukkitPlugin")) {
+        if (plugin != null && (if (Folia.isFolia) plugin is BukkitPlugin else plugin.javaClass.name.endsWith("platform.BukkitPlugin"))) {
             val container = BukkitContainer(plugin)
             pluginContainer[name] = container
             return container

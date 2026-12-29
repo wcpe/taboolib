@@ -306,6 +306,7 @@ skip-kotlin-relocate=false
 - 进入 `parallelStream` 前先将所需状态捕获到局部变量，禁止依赖工作线程上的上下文推断。
 - 即便保留框架包名，模块引用的 `taboolib.library.reflex` 仍需指向协商后的 `taboolib.library.reflex.v…` 命名空间。
 - 模块扫描结果 `extraLoaded*` 保持共享，使后续消费者能看到已加载模块的服务。插件自己的 `executorService`、`commandService` 等需要按当前上下文经 `PlatformFactory.getService` 解析，禁止跨插件缓存服务实例。
+- Folia 共享消费者的 Kether 注册按 `(上下文, 命名空间, 名称)` 或 `(上下文, 绑定类, 属性 ID)` 记账。关闭时只移除自己的定义，若定义被后续消费者覆盖则恢复仍有效的前一项，不清空其他消费者的注册。普通 Bukkit 保持原有跨容器路径。
 
 #### 部署形态与依赖声明
 

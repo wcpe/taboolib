@@ -37,6 +37,14 @@ buildscript {
     }
 }
 
+dependencies {
+    // 旧容器从主类包名推导回调地址，兼容入口仅放入 Bukkit 提供者。
+    compileOnly(project(":common"))
+    compileOnly(project(":platform:platform-bukkit"))
+    compileOnly("ink.ptms.core:v12104:12104:universal")
+    testImplementation(project(":common"))
+}
+
 // 共享模式提供者插件：合并本仓库构建的框架模块（保持 taboolib.* 原包名），
 // 按 TabooLib 共享规则把 Kotlin / 协程引用重定位到版本号命名空间，
 // 供各 release 作为可手动安装/更新的 TabooLibProvider-<version>.jar 发布。
@@ -192,7 +200,7 @@ fun registerProviderMetadataTask(
                 |# 由 TabooLib 构建插件生成
                 |
                 |name: TabooLib
-                |main: taboolib.platform.BukkitPlugin
+                |main: top.wcpe.shared.taboolib.platform.BukkitPlugin
                 |version: $versionText
                 |authors:
                 |  - 'WCPE'
@@ -416,6 +424,7 @@ val providerJar = tasks.register<ProviderJarTask>("providerJar") {
     pluginName.set("TabooLib")
     pluginVersion.set(project.version.toString())
     dependsOn(generateProviderMetadata)
+    sourceJars.from(tasks.named<Jar>("jar").flatMap { it.archiveFile })
     sourceJars.from(providerJars(providerModulePaths))
 }
 

@@ -14,6 +14,13 @@ dependencies {
     compileOnly(project(":module:bukkit-nms:bukkit-nms-stable"))
     compileOnly(project(":module:basic:basic-configuration"))
     compileOnly(project(":module:script:script-javascript"))
+    // 直接执行注册、覆盖和按上下文卸载，无需启动服务器。
+    testImplementation(project(":common"))
+    testImplementation(project(":common-util"))
+    testImplementation(project(":common-platform-api"))
+    testImplementation(project(":common-env"))
+    testImplementation(project(":module:basic:basic-configuration"))
+    testImplementation("com.mojang:datafixerupper:4.0.26")
     // 扩展
     compileOnly("public:PlaceholderAPI:2.10.9")
     // 解析

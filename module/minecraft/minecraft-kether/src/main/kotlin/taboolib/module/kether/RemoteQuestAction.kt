@@ -4,7 +4,7 @@ import org.tabooproject.reflex.ClassMethod
 import org.tabooproject.reflex.ReflexClass
 import org.tabooproject.reflex.Unknown
 import taboolib.common.OpenContainer
-import taboolib.common.platform.function.pluginId
+import taboolib.common.platform.function.openContainerService
 import taboolib.common.util.supplierLazy
 import taboolib.library.kether.QuestAction
 import taboolib.library.kether.QuestContext
@@ -21,7 +21,7 @@ import java.util.concurrent.CompletableFuture
 class RemoteQuestAction<T>(val remote: OpenContainer, val source: Any) : QuestAction<T>() {
 
     override fun process(frame: QuestContext.Frame): CompletableFuture<T> {
-        val remoteFrame = remote.call(StandardChannel.REMOTE_CREATE_FLAME, arrayOf(pluginId, frame))
+        val remoteFrame = remote.call(StandardChannel.REMOTE_CREATE_FLAME, arrayOf(openContainerService.localContainerName, frame))
         return processMethod[source].invoke(source, remoteFrame.value) as CompletableFuture<T>
     }
 

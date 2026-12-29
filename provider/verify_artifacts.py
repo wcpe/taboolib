@@ -44,7 +44,11 @@ def verify(path: Path, version: str, platform: str) -> None:
     if velocity:
         required.add("velocity-plugin.json")
     else:
-        required.update({"plugin.yml", "kether.yml", "datasource.yml", "mapping.json"})
+        required.update({
+            "plugin.yml", "kether.yml", "datasource.yml", "mapping.json",
+            "top/wcpe/shared/taboolib/platform/BukkitPlugin.class",
+            "top/wcpe/shared/taboolib/common/OpenAPI.class",
+        })
 
     with ZipFile(path) as jar:
         entries = set(jar.namelist())

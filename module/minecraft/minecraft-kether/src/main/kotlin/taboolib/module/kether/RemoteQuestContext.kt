@@ -6,7 +6,7 @@ import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import org.tabooproject.reflex.ReflexClass
 import org.tabooproject.reflex.Unknown
 import taboolib.common.OpenContainer
-import taboolib.common.platform.function.pluginId
+import taboolib.common.platform.function.openContainerService
 import taboolib.common.util.WrappedContext
 import taboolib.common.util.orNull
 import taboolib.common.util.supplierLazy
@@ -95,7 +95,7 @@ class RemoteQuestContext(val remote: OpenContainer, val source: Any) : ScriptCon
         }
 
         override fun setNext(action: ParsedAction<*>) {
-            val remoteAction = remote.call(StandardChannel.REMOTE_CREATE_PARSED_ACTION, arrayOf(pluginId, action.action, action.properties)).value!!
+            val remoteAction = remote.call(StandardChannel.REMOTE_CREATE_PARSED_ACTION, arrayOf(openContainerService.localContainerName, action.action, action.properties)).value!!
             setNextActionMethod[WrappedContext(source, remoteAction)].invoke(source, remoteAction)
         }
 
@@ -108,7 +108,7 @@ class RemoteQuestContext(val remote: OpenContainer, val source: Any) : ScriptCon
         }
 
         override fun newFrame(action: ParsedAction<*>): QuestContext.Frame {
-            val remoteAction = remote.call(StandardChannel.REMOTE_CREATE_PARSED_ACTION, arrayOf(pluginId, action.action, action.properties)).value!!
+            val remoteAction = remote.call(StandardChannel.REMOTE_CREATE_PARSED_ACTION, arrayOf(openContainerService.localContainerName, action.action, action.properties)).value!!
             return RemoteFrame(remote, newFrameActionMethod[WrappedContext(source, remoteAction)].invoke(source, remoteAction)!!)
         }
 
@@ -144,7 +144,7 @@ class RemoteQuestContext(val remote: OpenContainer, val source: Any) : ScriptCon
         }
 
         override fun <T> set(name: String, owner: ParsedAction<T>, future: CompletableFuture<T>) {
-            val remoteAction = remote.call(StandardChannel.REMOTE_CREATE_PARSED_ACTION, arrayOf(pluginId, owner.action, owner.properties)).value
+            val remoteAction = remote.call(StandardChannel.REMOTE_CREATE_PARSED_ACTION, arrayOf(openContainerService.localContainerName, owner.action, owner.properties)).value
             setFutureMethod[source].invoke(source, name, remoteAction, future)
         }
 
@@ -165,7 +165,7 @@ class RemoteQuestContext(val remote: OpenContainer, val source: Any) : ScriptCon
         }
 
         override fun initialize(frame: QuestContext.Frame) {
-            initializeMethod[source].invoke(source, remote.call(StandardChannel.REMOTE_CREATE_FLAME, arrayOf(pluginId, frame)).value)
+            initializeMethod[source].invoke(source, remote.call(StandardChannel.REMOTE_CREATE_FLAME, arrayOf(openContainerService.localContainerName, frame)).value)
         }
 
         override fun close() {

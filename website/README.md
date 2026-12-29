@@ -80,7 +80,7 @@ GitHub Pages 的来源应为 GitHub Actions，自定义域名为 `taboolib.wcpe.
 
 首页和导航栏的「创建插件」指向 [生成器](/starter/)。页面按需加载随站点构建的 `@wcpe/taboolib-starter`，在浏览器中校验字段、预览并下载 ZIP。插件名、作者和包名只用于当前页面，不提交给服务端。
 
-模板、依赖版本和参数校验由 [TabooLib Starter](https://github.com/wcpe/taboolib-starter) 维护。Starter 的正式版发布后，[Starter Sync](https://github.com/wcpe/taboolib/actions/workflows/starter-sync.yml) 每 15 分钟检查一次最新正式版，也可从 `main` 手动运行。定时任务可能延迟。配置了可选的跨仓通知后，Starter 在发布成功时还会主动触发一次检查。
+模板、依赖版本和参数校验由 [TabooLib Starter](https://github.com/wcpe/taboolib-starter) 维护。[Starter Sync](https://github.com/wcpe/taboolib/actions/workflows/starter-sync.yml) 每天凌晨 04:37（北京时间，UTC 20:37）检查最新正式版，也可从 `main` 手动运行。定时任务可能延迟。配置了可选的跨仓通知后，Starter 在发布成功时还会主动触发一次检查。
 
 1. 仅接受比当前依赖更新的 `vX.Y.Z` 正式版，校验发布附件 SHA-256、包名、版本和入口。
 2. 更新 `website/vendor/` 中的版本包、`package.json` 与 `pnpm-lock.yaml`，按版本创建草稿 PR。同一版本已有 PR（含已关闭的 PR）时跳过。只推送了分支时，内容完全相同才补建 PR。

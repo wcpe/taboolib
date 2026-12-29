@@ -2,7 +2,8 @@ name: Starter Sync
 
 on:
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    # 北京时间每天 04:37，避开整点。GitHub Actions 按 UTC 调度。
+    - cron: '37 20 * * *'
   workflow_dispatch:
 
 permissions:

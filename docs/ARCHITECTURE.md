@@ -311,6 +311,8 @@ skip-kotlin-relocate=false
 
 消费者 Gradle 插件默认开启 `sharedTabooLib`。仅声明 `bundleModules = true` 时，按独立包处理。两个开关显式同时开启会报错。`sharedTabooLibFallback` 需要共享模式生效。
 
+Velocity 共享消费者通过入口注解或注入的数据目录名认领上下文。读取插件标识、JAR 和配置时使用当前上下文。释放资源时先从消费者的类加载器读取，缺少时再查提供者，读取成功后才创建目标文件。
+
 Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先加载。默认名称为 `TabooLib`，自定义名称时要同步调整 `sharedTabooLibProviderName`。下表中的依赖声明仅指 Bukkit。
 
 | 形态 | 配置 | Bukkit 对提供者的依赖 | 语义 |
@@ -321,7 +323,7 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 | 回退变体 | `env { sharedTabooLibFallback = true }`（保持共享开启） | `softdepend: [TabooLib]` | 保留引导代码并自托管，仍可能下载模块 |
 | 传统按需下载 | `env { sharedTabooLib = false }` | 无 | 关闭共享，沿用运行期按需下载模块的旧模式 |
 
-[GitHub Release](https://github.com/wcpe/taboolib/releases) 提供 Bukkit 版 `TabooLibProvider-<version>.jar`。管理员将它放入服务端 `plugins/` 后重启。提供者本身需要手动安装，消费者的模块补全机制无法代替它。
+[GitHub Release](https://github.com/wcpe/taboolib/releases) 按平台提供 `TabooLibProvider-<version>.jar` 和 `TabooLibProvider-Velocity-<version>.jar`，旧版本附件见[部署指南](provider.md)。管理员将它放入服务端 `plugins/` 后重启。提供者本身需要手动安装，消费者的模块补全机制无法代替它。
 
 #### 共享框架入口与模块补全
 
@@ -405,7 +407,7 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 | 产物 | 平台与内容 | 分发方式 |
 |---|---|---|
 | `TabooLibProvider-<version>.jar` | Bukkit 和 Folia。包含核心、平台、部分 Bukkit、NMS 与 Minecraft 工具模块，附带 `kether.yml`、`datasource.yml` 默认资源 | GitHub Release 附件和 Maven 坐标 `top.wcpe.taboolib:provider:<version>` |
-| `TabooLibProvider-Velocity-<version>.jar` | Velocity。包含核心、Velocity 平台入口与实现、Incision | 由 Gradle 任务本地组装，当前发布工作流只分发 Bukkit 变体 |
+| `TabooLibProvider-Velocity-<version>.jar` | Velocity。包含核心、Velocity 平台入口与实现、Basic、I18n 和 Incision | GitHub Release 附件和 Maven 坐标 `top.wcpe.taboolib:provider:<version>:velocity` |
 
 ### 7.3 版本与发布流程
 
@@ -446,11 +448,11 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 [测试工作流](https://github.com/wcpe/taboolib/blob/main/.github/workflows/test.yml)在面向 `main` 的 PR 上执行以下 Gradle 步骤。
 
 ```bash
-./gradlew ciUnitTest classes :provider:providerJar :module:incision:verifyNative \
+./gradlew ciUnitTest classes :provider:providerJar :provider:providerVelocityJar :module:incision:verifyNative \
   --no-daemon --parallel --max-workers=6 --profile --info --console=plain --stacktrace
 ```
 
-- `classes` 保留全仓主源码编译检查。`verifyNative` 在独立 JVM 中验证 Incision 原生构件。工作流另行检查 Bukkit Provider 的入口、配置、清单及默认资源。
+- `classes` 保留全仓主源码编译检查。`verifyNative` 在独立 JVM 中验证 Incision 原生构件。工作流运行 `python3 provider/verify_artifacts.py`，核对两端的入口、配置、内嵌模块和 Bukkit 默认资源。
 - 推送至 `main` 和手动运行测试时，工作流把 `ciUnitTest` 换成 `test`。各模块单测报告位于 `build/reports/tests/test/`，根工程的耗时报告位于 `build/reports/profile/`。CI 将报告打包为 `test-reports`。
 - NMS 依赖由 Gradle 按需解析。GitHub Actions 使用 `gradle/actions/setup-gradle` 复用依赖与构建缓存。主分支和同仓库 PR 默认可写，外部 PR 与发布工作流只读。
 - 手动运行测试时勾选 `prime_cache` 会跳过缓存恢复并在成功后预热当前分支。取消勾选后重跑同一提交，可对照冷、热缓存的下载与任务耗时。

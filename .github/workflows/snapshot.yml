@@ -63,32 +63,13 @@ jobs:
         env:
           SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
         run: |
-          ./gradlew test :provider:providerJar -Pversion="$SNAPSHOT_VERSION" \
+          ./gradlew test :provider:providerJar :provider:providerVelocityJar -Pversion="$SNAPSHOT_VERSION" \
             --no-daemon --parallel --max-workers=4 --console=plain --stacktrace
 
-      - name: 校验提供者快照
-        shell: python
+      - name: 校验 Bukkit 和 Velocity 提供者快照
         env:
           SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
-        run: |
-          import os
-          import zipfile
-
-          version = os.environ['SNAPSHOT_VERSION']
-          path = f'provider/build/libs/TabooLibProvider-{version}.jar'
-          with zipfile.ZipFile(path) as jar:
-              names = set(jar.namelist())
-              for required in (
-                  'plugin.yml',
-                  'META-INF/taboolib/env.properties',
-                  'META-INF/taboolib/version.properties',
-                  'taboolib/platform/BukkitPlugin.class',
-              ):
-                  if required not in names:
-                      raise SystemExit(f'提供者快照缺少条目：{required}')
-              if f'taboolib={version}' not in jar.read('META-INF/taboolib/version.properties').decode('utf-8'):
-                  raise SystemExit('提供者快照版本信息不正确')
-          print(f'提供者快照校验通过：{path}')
+        run: python3 provider/verify_artifacts.py "$SNAPSHOT_VERSION"
 
       - name: 发布快照
         env:
@@ -103,5 +84,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: taboolib-provider-${{ steps.snapshot_version.outputs.version }}-${{ steps.snapshot_version.outputs.short_sha }}
-          path: provider/build/libs/TabooLibProvider-${{ steps.snapshot_version.outputs.version }}.jar
+          path: |
+            provider/build/libs/TabooLibProvider-${{ steps.snapshot_version.outputs.version }}.jar
+            provider/build/libs/TabooLibProvider-Velocity-${{ steps.snapshot_version.outputs.version }}.jar
           if-no-files-found: error

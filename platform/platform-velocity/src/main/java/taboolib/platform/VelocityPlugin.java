@@ -95,7 +95,7 @@ public class VelocityPlugin {
         this.logger = logger;
         this.server = server;
         this.configDirectory = configDirectory;
-        // 插件名取类上 @Plugin 注解的 id（Velocity 的唯一标识，已确认 RUNTIME 保留）。
+        // 自定义入口可以只提供描述符。Velocity 注入的数据目录名就是插件标识。
         // sourceFile 用插件 jar 的位置推导：先尝试类加载器 URL，再回落 ProtectionDomain。
         com.velocitypowered.api.plugin.Plugin annotation = getClass().getAnnotation(com.velocitypowered.api.plugin.Plugin.class);
         File sourceFile = null;
@@ -117,7 +117,7 @@ public class VelocityPlugin {
         }
         String pluginName = annotation != null && !annotation.id().isEmpty()
                 ? annotation.id()
-                : (sourceFile != null ? sourceFile.getName().replaceFirst("\\.[^.]+$", "") : getClass().getSimpleName());
+                : configDirectory.getFileName().toString();
         // 共享框架支撑：瘦消费者（框架类来自提供者）先做版本兼容校验（strict 失配直接拒载），
         // 再按自己 jar 的模块声明补齐缺失模块；自我托管的插件此调用为空操作。
         taboolib.common.SharedFrameworkCheck.runSharedFrameworkSupport(VelocityPlugin.class, getClass(), sourceFile);

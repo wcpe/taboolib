@@ -74,9 +74,12 @@ val providerModulePaths = coreModulePaths + listOf(
     ":platform:platform-bukkit-impl"
 )
 
-// Velocity 提供者变体：核心模块 + Velocity 平台实现 + incision（织入模块）。
-// 模块清单须覆盖 Velocity 消费者会声明的模块，否则消费者构造期会走模块补全重复加载。
+// 代理插件常用的 Basic、I18n 与平台实现一起提供，避免构造消费者时额外下载和加载这些模块。
 val providerVelocityModulePaths = coreModulePaths + listOf(
+    ":module:basic:basic-configuration",
+    ":module:basic:basic-submit-chain",
+    ":module:minecraft:minecraft-chat",
+    ":module:minecraft:minecraft-i18n",
     ":platform:platform-velocity",
     ":platform:platform-velocity-impl",
     ":module:incision"
@@ -105,11 +108,9 @@ val bundledModuleNames = listOf(
     "platform-bukkit-impl"
 )
 
-val velocityBundledModuleNames = listOf(
-    "incision",
-    "platform-velocity",
-    "platform-velocity-impl"
-)
+val velocityBundledModuleNames = (providerVelocityModulePaths - coreModulePaths.toSet())
+    .map { it.substringAfterLast(':') }
+    .sorted()
 
 fun providerInitFiles(modulePaths: List<String>) = modulePaths.map { path ->
     project(path).file("src/main/resources/META-INF/taboolib/extra.properties")
@@ -419,7 +420,7 @@ val providerJar = tasks.register<ProviderJarTask>("providerJar") {
 }
 
 // Velocity 版共享提供者插件：与 Bukkit 变体同源，但描述符为 velocity-plugin.json，
-// 打包核心模块 + Velocity 平台实现 + incision。
+// 模块范围和运行期登记由 providerVelocityModulePaths 统一决定。
 val providerVelocityJar = tasks.register<ProviderJarTask>("providerVelocityJar") {
     group = "build"
     description = "合并框架模块并生成 Velocity 版共享提供者插件 TabooLibProvider-Velocity-<version>.jar"
@@ -469,6 +470,9 @@ publishing {
             artifactId = "provider"
             version = providerPublicationVersion
             artifact(providerJar)
+            artifact(providerVelocityJar) {
+                classifier = "velocity"
+            }
             pom {
                 name.set("TabooLibProvider")
                 description.set("TabooLib 共享运行时提供者插件")

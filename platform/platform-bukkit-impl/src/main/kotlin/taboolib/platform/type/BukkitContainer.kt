@@ -18,14 +18,17 @@ import taboolib.common.io.taboolibId
  */
 class BukkitContainer(val plugin: Plugin) : OpenContainer {
 
+    // 共享 Provider 的入口由自身类加载器提供原包名 OpenAPI，旧独立包继续按包名回调。
+    private val sharedFramework = Folia.isFolia && plugin is taboolib.platform.BukkitPlugin
+
     // 获取目标插件的 OpenAPI 类
     private val api = try {
-        val name = if (Folia.isFolia) {
+        val name = if (sharedFramework) {
             "taboolib.common.OpenAPI"
         } else {
             "${plugin::class.java.groupId}.${taboolibId}.common.OpenAPI"
         }
-        if (Folia.isFolia) Class.forName(name, false, plugin.javaClass.classLoader) else Class.forName(name)
+        if (Folia.isFolia && sharedFramework) Class.forName(name, false, plugin.javaClass.classLoader) else Class.forName(name)
     } catch (ex: ClassNotFoundException) {
         // 仅在调试模式下输出错误信息
         if (PrimitiveSettings.IS_DEBUG_MODE) {
@@ -50,7 +53,7 @@ class BukkitContainer(val plugin: Plugin) : OpenContainer {
         // 派发失败不得伪装成取消：NoSuchMethodException 是目标插件死体/版本错位的证据，
         // 吞成 OpenResult.failed() 会被派发方按「主动取消」论处吞掉入站包毒杀全服管线。
         // 异常照常抛出，由派发方隔离失败域（逐出容器）而非吞包。
-        val result = if (Folia.isFolia) {
+        val result = if (Folia.isFolia && sharedFramework) {
             dispatch?.invoke(null, name, args)
         } else {
             api?.invokeMethod<Any>("call", name, args, isStatic = true, remap = false)

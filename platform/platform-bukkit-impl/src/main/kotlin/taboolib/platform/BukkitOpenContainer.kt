@@ -34,7 +34,7 @@ class BukkitOpenContainer : PlatformOpenContainer {
 
     override fun getOpenContainers(): List<OpenContainer> {
         val candidates = if (Folia.isFolia) {
-            Bukkit.getPluginManager().plugins.filter { it is BukkitPlugin }
+            Bukkit.getPluginManager().plugins.filter { it is BukkitPlugin || it.javaClass.name.endsWith("platform.BukkitPlugin") }
         } else {
             Bukkit.getPluginManager().plugins.filter { it.javaClass.name.endsWith("platform.BukkitPlugin") }
         }
@@ -50,7 +50,7 @@ class BukkitOpenContainer : PlatformOpenContainer {
             return pluginContainer[name]
         }
         val plugin = Bukkit.getPluginManager().getPlugin(name)
-        if (plugin != null && (if (Folia.isFolia) plugin is BukkitPlugin else plugin.javaClass.name.endsWith("platform.BukkitPlugin"))) {
+        if (plugin != null && (if (Folia.isFolia) plugin is BukkitPlugin || plugin.javaClass.name.endsWith("platform.BukkitPlugin") else plugin.javaClass.name.endsWith("platform.BukkitPlugin"))) {
             val container = BukkitContainer(plugin)
             pluginContainer[name] = container
             return container

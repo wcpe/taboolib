@@ -1,7 +1,7 @@
 package taboolib.module.kether
 
 import taboolib.common.OpenContainer
-import taboolib.common.platform.function.pluginId
+import taboolib.common.platform.function.openContainerService
 import taboolib.library.kether.QuestAction
 import taboolib.library.kether.QuestActionParser
 import taboolib.library.kether.QuestReader
@@ -17,7 +17,7 @@ class RemoteActionParser(val remote: OpenContainer, val action: String, val name
 
     override fun <T> resolve(resolver: QuestReader): QuestAction<T> {
         // 远程读取动作
-        val result = remote.call(StandardChannel.REMOTE_RESOLVE, arrayOf(pluginId, resolver, action, namespace))
+        val result = remote.call(StandardChannel.REMOTE_RESOLVE, arrayOf(openContainerService.localContainerName, resolver, action, namespace))
         if (result.isFailed) {
             error("Unable to create remote action $namespace:$action")
         }

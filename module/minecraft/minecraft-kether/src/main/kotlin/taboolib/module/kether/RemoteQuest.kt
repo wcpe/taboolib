@@ -6,7 +6,7 @@ import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import org.tabooproject.reflex.ReflexClass
 import org.tabooproject.reflex.Unknown
 import taboolib.common.OpenContainer
-import taboolib.common.platform.function.pluginId
+import taboolib.common.platform.function.openContainerService
 import taboolib.common.util.supplierLazy
 import taboolib.library.kether.ParsedAction
 import taboolib.library.kether.Quest
@@ -41,7 +41,7 @@ class RemoteQuest(val remote: OpenContainer, val source: Any) : Quest {
 
     override fun blockOf(action: ParsedAction<*>): Optional<Quest.Block> {
         // 远程创建 ParsedAction
-        val remoteAction = remote.call(StandardChannel.REMOTE_CREATE_PARSED_ACTION, arrayOf(pluginId, action.action, action.properties))
+        val remoteAction = remote.call(StandardChannel.REMOTE_CREATE_PARSED_ACTION, arrayOf(openContainerService.localContainerName, action.action, action.properties))
         // 远程执行方法
         val blockOf = blockOfMethod[source].invoke(source, remoteAction.value) as Optional<Any>
         return if (blockOf.isPresent) {
@@ -65,7 +65,7 @@ class RemoteQuest(val remote: OpenContainer, val source: Any) : Quest {
 
         override fun indexOf(action: ParsedAction<*>): Int {
             // 远程创建 ParsedAction
-            val remoteAction = remote.call(StandardChannel.REMOTE_CREATE_PARSED_ACTION, arrayOf(pluginId, action.action, action.properties))
+            val remoteAction = remote.call(StandardChannel.REMOTE_CREATE_PARSED_ACTION, arrayOf(openContainerService.localContainerName, action.action, action.properties))
             // 远程执行方法
             return indexOfMethod[source].invoke(source, remoteAction.value) as Int
         }

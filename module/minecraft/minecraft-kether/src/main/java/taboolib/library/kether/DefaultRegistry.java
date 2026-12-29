@@ -23,6 +23,21 @@ public class DefaultRegistry implements QuestRegistry {
         processors.put(id, processor);
     }
 
+    /** 消费者卸载按注册时的原始键处理，不解析冒号或通配符。 */
+    public QuestActionParser getExactParser(String namespace, String id) {
+        return parsers.getOrDefault(namespace, Collections.emptyMap()).get(id);
+    }
+
+    public void removeExactParser(String namespace, String id) {
+        Map<String, QuestActionParser> map = parsers.get(namespace);
+        if (map != null) {
+            map.remove(id);
+            if (map.isEmpty()) {
+                parsers.remove(namespace);
+            }
+        }
+    }
+
     @Override
     public void unregisterAction(String id) {
         unregisterAction("kether", id);

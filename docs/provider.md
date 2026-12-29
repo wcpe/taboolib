@@ -23,6 +23,8 @@ TabooLib Provider 是装在服务器里的共享运行时。同一台服务器�
 
 [v6.4.3 发布页](https://github.com/wcpe/taboolib/releases/tag/v6.4.3) 只附带 Bukkit 版。上表中的 Velocity 附件来自 [v6.4.2](https://github.com/wcpe/taboolib/releases/tag/v6.4.2)，适用于明确兼容该版本的消费者。若业务插件要求 Velocity 版 6.4.3，可按下文从对应标签构建。
 
+当前构建按平台分别组装和校验两份 JAR。提供双端构件的版本可通过 Maven 坐标 `top.wcpe.taboolib:provider:<版本>`（Bukkit）和 `top.wcpe.taboolib:provider:<版本>:velocity`（Velocity）获取。
+
 代理和后端是不同的进程。给代理安装 Provider 后，需要它的每台后端仍要分别安装。两种平台的 JAR 不要混放。
 
 ## 安装与验收
@@ -90,6 +92,9 @@ cd taboolib-6.4.3
 
 | 现象 | 核对和处理 |
 | --- | --- |
+| Velocity 已显示启用，但读取配置时报错 | 检查插件自己的数据目录。旧版提供者可能留下零字节配置或把语言文件写到提供者目录。升级后先备份，移走空配置并重启，确认生成的文件属于各自的插件。 |
+| Velocity 报缺少 `taboolib.platform.VelocityPlugin` | 确认代理已加载 Velocity 版 Provider。使用自定义 `velocity-plugin.json` 时，共享消费者必须显式声明 `taboolib` 为必需依赖，且入口类由消费者自身提供。 |
+| Folia 报入口未继承 `JavaPlugin` | 检查 `plugin.yml` 的 `main` 是否指向本 JAR 内继承 `taboolib.platform.BukkitPlugin` 的引导类，避免与业务类重名。 |
 | Bukkit 报缺少依赖 `TabooLib` | 检查本进程的 `plugins/` 中是否有 Bukkit 版 Provider。若已安装，先处理 Provider 自身最早的启动错误。 |
 | 多个插件重复声明同名入口 | 检查有无重复 Provider，核对消费者的 `plugin.yml` 是否指向各自生成的启动类。 |
 | `NoClassDefFoundError` 指向 `kotlin…` 或协程类 | 对照双方版本文件，检查启动期下载是否成功，按 Provider 的 Kotlin 和协程版本重建消费者。 |

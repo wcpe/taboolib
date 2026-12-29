@@ -4,12 +4,12 @@ import com.velocitypowered.api.plugin.Plugin
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import taboolib.common.Inject
+import taboolib.common.TabooLibContext
 import taboolib.common.io.newFile
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.service.PlatformIO
-import taboolib.common.util.unsafeLazy
 import java.io.File
 
 /**
@@ -24,7 +24,8 @@ import java.io.File
 @PlatformSide(Platform.VELOCITY)
 class VelocityIO : PlatformIO {
 
-    val plugin by unsafeLazy { VelocityPlugin.getInstance() }
+    val plugin: VelocityPlugin
+        get() = VelocityPlugin.getInstance()
 
     private val logger: Logger
         get() = try {
@@ -34,10 +35,15 @@ class VelocityIO : PlatformIO {
         }
 
     override val pluginId: String
-        get() = VelocityPlugin::class.java.getAnnotation(Plugin::class.java).id
+        // 当前入口已用注解或 Velocity 注入的数据目录名认领上下文。
+        get() = TabooLibContext.current().name
 
     override val pluginVersion: String
-        get() = VelocityPlugin::class.java.getAnnotation(Plugin::class.java).version
+        get() {
+            val owner = plugin
+            return owner.javaClass.getAnnotation(Plugin::class.java)?.version
+                ?: owner.server.pluginManager.fromInstance(owner).flatMap { it.description.version }.orElse("")
+        }
 
     override val isPrimaryThread: Boolean
         get() = true
@@ -60,20 +66,19 @@ class VelocityIO : PlatformIO {
     }
 
     override fun releaseResourceFile(source: String, target: String, replace: Boolean): File {
-        val file = File(getDataFolder(), target)
-        if (file.exists() && !replace) {
-            return file
-        }
-        newFile(file).writeBytes(javaClass.classLoader.getResourceAsStream(source)?.readBytes() ?: error("resource not found: $source"))
-        return file
+        return releaseVelocityResource(
+            File(getDataFolder(), target), source, replace,
+            TabooLibContext.current().pluginClassLoader, javaClass.classLoader
+        )
     }
 
     override fun getJarFile(): File {
-        return VelocityPlugin.getPluginInstance()?.nativeJarFile() ?: File(VelocityPlugin::class.java.protectionDomain.codeSource.location.toURI().path)
+        val context = TabooLibContext.current()
+        return context.plugin?.nativeJarFile() ?: context.sourceFile ?: File(plugin.javaClass.protectionDomain.codeSource.location.toURI())
     }
 
     override fun getDataFolder(): File {
-        return VelocityPlugin.getPluginInstance()?.nativeDataFolder() ?: VelocityPlugin.getInstance().configDirectory.toFile()
+        return TabooLibContext.current().plugin?.nativeDataFolder() ?: plugin.configDirectory.toFile()
     }
 
     override fun getPlatformData(): Map<String, Any> {
@@ -86,4 +91,21 @@ class VelocityIO : PlatformIO {
             "velocityVersionVendor" to server.version.vendor,
         )
     }
+}
+
+/** 先读当前消费者，再回退到提供者。资源不存在时保留目标文件原状，避免创建空配置。 */
+internal fun releaseVelocityResource(
+    file: File,
+    source: String,
+    replace: Boolean,
+    consumer: ClassLoader?,
+    provider: ClassLoader
+): File {
+    if (file.exists() && !replace) return file
+    val stream = consumer?.getResourceAsStream(source)
+        ?: provider.getResourceAsStream(source)
+        ?: error("找不到插件资源：$source")
+    val bytes = stream.use { it.readBytes() }
+    newFile(file).writeBytes(bytes)
+    return file
 }

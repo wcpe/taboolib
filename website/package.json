@@ -16,6 +16,7 @@
     "@docusaurus/preset-classic": "3.10.2",
     "@mdx-js/react": "^3.1.1",
     "@node-rs/jieba": "^2.0.4",
+    "@wcpe/taboolib-starter": "file:vendor/wcpe-taboolib-starter-0.1.0.tgz",
     "clsx": "^2.1.1",
     "docusaurus-lunr-search": "3.6.0",
     "lunr": "^2.3.9",

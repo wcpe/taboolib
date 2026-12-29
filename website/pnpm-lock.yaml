@@ -25,6 +25,9 @@ importers:
       '@node-rs/jieba':
         specifier: ^2.0.4
         version: 2.0.4
+      '@wcpe/taboolib-starter':
+        specifier: file:vendor/wcpe-taboolib-starter-0.1.0.tgz
+        version: file:vendor/wcpe-taboolib-starter-0.1.0.tgz
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -1833,6 +1836,11 @@ packages:
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
 
+  '@wcpe/taboolib-starter@file:vendor/wcpe-taboolib-starter-0.1.0.tgz':
+    resolution: {integrity: sha512-Fm7XF/AYeXtkxT7zjuLS4Es8S2/hsod7C47gMOOxeGSaxjUBgMftnilHJDuEuWC+CLKqsMTHqoMgUTPl4Xqucg==, tarball: file:vendor/wcpe-taboolib-starter-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=22'}
+
   '@webassemblyjs/ast@1.14.1':
     resolution: {integrity: sha512-nuBEDgQfm1ccRp/8bCQrx1frohyufl4JlbMMZ4P1wpeOfDhF6FQkxZJ1b/e+PLwr6X1Nhw6OLme5usuBWYBvuQ==}
 
@@ -2815,6 +2823,9 @@ packages:
   feed@4.2.2:
     resolution: {integrity: sha512-u5/sxGfiMfZNtJ3OvQpXcvotFpYkL0n9u9mM2vkui2nGo8b4wvDkJ8gAkYqbA8QpGyFCv3RK0Z+Iv+9veCS9bQ==}
     engines: {node: '>=0.4.0'}
+
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   file-loader@6.2.0:
     resolution: {integrity: sha512-qo3glqyTa61Ytg4u73GultjHGjdRyig3tG6lPtyX/jOEJvHif9uB0/OCI2Kif6ctF3caQTW2G5gym21oAsI4pw==}
@@ -8315,6 +8326,10 @@ snapshots:
 
   '@ungap/structured-clone@1.4.0': {}
 
+  '@wcpe/taboolib-starter@file:vendor/wcpe-taboolib-starter-0.1.0.tgz':
+    dependencies:
+      fflate: 0.8.4
+
   '@webassemblyjs/ast@1.14.1':
     dependencies:
       '@webassemblyjs/helper-numbers': 1.13.2
@@ -9396,6 +9411,8 @@ snapshots:
   feed@4.2.2:
     dependencies:
       xml-js: 1.6.11
+
+  fflate@0.8.4: {}
 
   file-loader@6.2.0(webpack@5.111.1(postcss@8.5.29)):
     dependencies:

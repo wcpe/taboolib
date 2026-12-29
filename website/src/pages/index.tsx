@@ -41,7 +41,8 @@ export default function Home() {
               用 Kotlin 或 Java 编写插件。以统一的接口处理命令、事件与任务调度，适配 Bukkit、Folia、BungeeCord、Velocity 和 AfyBroker。
             </p>
             <div className={styles.actions}>
-              <Link className="button button--primary" to="/docs/getting-started/">快速开始 <span aria-hidden="true">→</span></Link>
+              <Link className="button button--primary" to="/starter/">创建插件 <span aria-hidden="true">→</span></Link>
+              <Link className={'button ' + styles.download} to="/docs/getting-started/">快速开始</Link>
               <Link className={'button ' + styles.download} href="https://github.com/wcpe/taboolib/releases/latest">下载 Provider</Link>
             </div>
           </div>

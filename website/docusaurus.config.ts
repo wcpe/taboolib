@@ -52,6 +52,7 @@ const config: Config = {
       logo: {alt: '', src: 'img/logo.svg'},
       items: [
         {to: '/docs/overview/', label: '文档', position: 'left'},
+        {to: '/starter/', label: '创建插件', position: 'left'},
         {to: '/docs/provider/', label: '共享部署', position: 'left'},
         {to: '/docs/changelog/', label: '更新日志', position: 'left'},
         {href: repo, label: 'GitHub', position: 'right'},

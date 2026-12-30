@@ -59,6 +59,9 @@ public class PrimitiveSettings {
 
     public static final boolean SKIP_KOTLIN_RELOCATE = VERSION_PROPERTIES.getProperty("skip-kotlin-relocate", getProperty("taboolib.skip-relocate.kotlin", "false")).equals("true");
 
+    // 只有共享运行库显式声明固定包名。旧引导、独立包和回退包继续按版本重定位。
+    private static final boolean SHARED_KOTLIN = "shared".equals(VERSION_PROPERTIES.getProperty("kotlin-relocation"));
+
     /**
      * 跳过 TabooLib 重定向
      */
@@ -248,18 +251,24 @@ public class PrimitiveSettings {
     }
 
     /**
-     * 获取重定向后的 Kotlin 版本
+     * 获取重定位后的 Kotlin 包名。共享包名与实际下载版本相互独立。
      */
     public static String getRelocatedKotlinVersion() {
+        if (SHARED_KOTLIN) {
+            return ID + ".kotlin";
+        }
         String kt = "!kotlin".substring(1);
         String kv = formatVersion(KOTLIN_VERSION);
         return kt + kv;
     }
 
     /**
-     * 获取重定向后的 Kotlin Coroutines 版本
+     * 获取重定位后的协程包名。
      */
     public static String getRelocatedKotlinCoroutinesVersion() {
+        if (SHARED_KOTLIN) {
+            return ID + ".kotlinx.coroutines";
+        }
         String kt = "!kotlin".substring(1);
         String kv = formatVersion(KOTLIN_VERSION);
         String kvc = formatVersion(KOTLIN_COROUTINES_VERSION);

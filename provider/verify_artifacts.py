@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
@@ -43,6 +44,11 @@ def fields(data: bytes, separator: str = "=") -> dict[str, str]:
 
 def require_entries(jar: ZipFile, name: str, required: set[str]) -> None:
     entries = jar.namelist()
+    # 提供者按版本配置加载一套运行库。主包和平台补充包都不能夹带其他运行库实现。
+    runtime = re.compile(r"(?:taboolib/)?kotlin\d*(?:/jvm/internal/Intrinsics|x/coroutines\d*/(?:CoroutineScope|SupervisorKt))\.class")
+    embedded = [entry for entry in entries if runtime.fullmatch(entry)]
+    if embedded:
+        raise SystemExit(f"{name} 不应内嵌 Kotlin 或协程实现：{embedded}")
     if len(set(entries)) != len(entries):
         raise SystemExit(f"{name} 包含重复条目")
     damaged = jar.testzip()
@@ -97,7 +103,7 @@ def verify(path: Path, version: str) -> None:
 
         properties = fields(jar.read("META-INF/taboolib/version.properties"))
         expected = {
-            "taboolib": version, "kotlin": "2.3.21", "kotlin-coroutines": "1.8.1",
+            "taboolib": version, "kotlin": "2.3.21", "kotlin-coroutines": "1.8.1", "kotlin-relocation": "shared",
             "skip-taboolib-relocate": "true", "skip-kotlin-download": "false", "skip-kotlin-relocate": "false",
         }
         if not expected.items() <= properties.items():

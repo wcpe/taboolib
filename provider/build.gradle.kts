@@ -170,6 +170,7 @@ val generateProviderMetadata = tasks.register("generateProviderMetadata") {
             |
             |kotlin=2.3.21
             |kotlin-coroutines=1.8.1
+            |kotlin-relocation=shared
             |taboolib=$versionText
             |skip-kotlin-download=false
             |skip-kotlin-relocate=false
@@ -187,7 +188,7 @@ val generateProviderMetadata = tasks.register("generateProviderMetadata") {
 
 /**
  * 提供者打包任务保留 taboolib.* 原包名，重定位 Kotlin、协程及框架内部的 ASM 引用。
- * 规则与 TabooLibGradle 插件的 shared 提供者保持一致（kotlin2321 / coroutines181）。
+ * 共享消费者与提供者共用固定私有包名，版本号只决定启动时解析的依赖。
  */
 abstract class ProviderJarTask : DefaultTask() {
     @get:InputFiles
@@ -241,11 +242,8 @@ abstract class ProviderJarTask : DefaultTask() {
             if (frameworkAsm && internalName.startsWith("org/objectweb/asm/")) {
                 return "org/objectweb/asm9/" + internalName.removePrefix("org/objectweb/asm/")
             }
-            if (internalName.startsWith("kotlin/")) {
-                return "kotlin2321/" + internalName.substring("kotlin/".length)
-            }
-            if (internalName.startsWith("kotlinx/coroutines/")) {
-                return "kotlin2321x/coroutines181/" + internalName.substring("kotlinx/coroutines/".length)
+            if (internalName.startsWith("kotlin/") || internalName.startsWith("kotlinx/coroutines/")) {
+                return "taboolib/$internalName"
             }
             return internalName
         }
@@ -255,25 +253,45 @@ abstract class ProviderJarTask : DefaultTask() {
                 if (frameworkAsm && value.startsWith("org.objectweb.asm.")) {
                     return "org.objectweb.asm9." + value.removePrefix("org.objectweb.asm.")
                 }
-                if (value.startsWith("kotlin.")) {
-                    return "kotlin2321." + value.substring("kotlin.".length)
-                }
-                if (value.startsWith("kotlinx.coroutines.")) {
-                    return "kotlin2321x.coroutines181." + value.substring("kotlinx.coroutines.".length)
+                if (value.startsWith("kotlin.") || value.startsWith("kotlinx.coroutines.")) {
+                    return "taboolib.$value"
                 }
             }
             return super.mapValue(value)
         }
     }
 
+    // d2 中记录 JVM 类型和方法描述符。d1 是序列化数据，不能做字符串替换。
+    private val kotlinDescriptor = Regex("L(kotlin(?:x/coroutines)?/[^;]+);")
+
+    private fun remapKotlinMetadata(delegate: AnnotationVisitor, mapping: ProviderRemapper): AnnotationVisitor {
+        return object : AnnotationVisitor(Opcodes.ASM9, delegate) {
+            override fun visitArray(name: String?): AnnotationVisitor? {
+                val array = super.visitArray(name)
+                if (name != "d2" || array == null) return array
+                return object : AnnotationVisitor(Opcodes.ASM9, array) {
+                    override fun visit(key: String?, value: Any?) {
+                        val mapped = if (value is String && "Lkotlin" in value) {
+                            kotlinDescriptor.replace(value) { "L${mapping.map(it.groupValues[1])};" }
+                        } else value
+                        super.visit(key, mapped)
+                    }
+                }
+            }
+        }
+    }
+
     private fun remapClass(bytes: ByteArray): ByteArray {
         val reader = ClassReader(bytes)
         val writer = ClassWriter(0)
-        val remapper = ClassRemapper(writer, ProviderRemapper(reader.className))
-        // 仅替换 Velocity 插件注解中的占位符，其余类原样透传（重定位交给 ClassRemapper）。
+        val mapping = ProviderRemapper(reader.className)
+        val remapper = ClassRemapper(writer, mapping)
         val annotationRewriter = object : ClassVisitor(Opcodes.ASM9, remapper) {
             override fun visitAnnotation(descriptor: String, visible: Boolean): AnnotationVisitor? {
                 val delegate = super.visitAnnotation(descriptor, visible)
+                if (delegate != null && descriptor == "Lkotlin/Metadata;") {
+                    return remapKotlinMetadata(delegate, mapping)
+                }
                 if (delegate != null && descriptor == "Lcom/velocitypowered/api/plugin/Plugin;") {
                     return object : AnnotationVisitor(Opcodes.ASM9, delegate) {
                         override fun visit(name: String?, value: Any?) {

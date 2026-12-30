@@ -11,10 +11,10 @@
 | `id("top.wcpe.taboolib")` | [3.0.2](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.0.2) | 构建时安装模块、生成插件描述、处理重定位 |
 | `version { taboolib = … }` | [6.4.7](https://github.com/wcpe/taboolib/releases/tag/v6.4.7) | 业务代码编译使用的框架模块版本，与示例服务器的 Provider 对齐 |
 | `kotlin("jvm")` | `2.3.21` | 业务插件编译器版本，参与生成 Kotlin 重定位包名 |
-| `version { coroutines = … }` | `1.8.1` | 与 Provider 的协程命名空间对齐，覆盖构建插件默认的 `1.7.3` |
+| `version { coroutines = … }` | `1.8.1` | 与 Provider 的协程命名空间对齐，使用构建插件 3.0.2 时需显式覆盖默认的 `1.7.3` |
 | 项目的 `version` | `1.0.0` | 你自己的插件版本，可独立升级 |
 
-框架源码工程的 Kotlin 编译设置和服务器上 Provider 的运行时版本用途不同。已有插件迁移时，请先看 [Provider 的版本核对方法](provider.md)。
+本例沿用 6.4.7 与构建插件 3.0.2 的版本化共享包名。升级到采用固定私有包名的 Provider 时，请按[迁移说明](provider.md)同步更新构建插件并重打旧共享包。框架源码工程的 Kotlin 编译设置和服务器上 Provider 的运行时版本用途不同。
 
 ## 配置构建
 

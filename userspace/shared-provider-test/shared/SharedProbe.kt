@@ -148,7 +148,7 @@ object SharedProbe : Plugin(), OpenListener {
         checkCase("framework") {
             check(SharedFrameworkCheck.isForeignFramework(BukkitPlugin::class.java, owner.owner!!.javaClass))
             check(owner.pluginClassLoader === javaClass.classLoader)
-            check(TabooLib.isKotlinEnvironment() && TabooLib.isKotlinCoroutinesEnvironment())
+            report.verifyRuntime()
             check(ClassVisitorHandler.getFailedCandidateCount() == 0)
             check(owner.serviceMap.size >= 7 && getJarFile().name.startsWith(ID))
         }

@@ -2,6 +2,11 @@
 
 从 6.4.0 起，按 [GitHub 正式发布](https://github.com/wcpe/taboolib/releases)记录影响业务插件和服务器部署的变化。日期以正式发布的 UTC 日期为准。构建插件单独发布，版本组合见[入门指南](docs/getting-started.md)。
 
+## 未发布
+
+- **共享包首次升级需要重新打包。** Provider 和共享消费者改用 `taboolib.kotlin` 与 `taboolib.kotlinx.coroutines`。请使用支持固定包名的构建插件重建旧共享包，与新版 Provider 一起更换。后续升级兼容的运行库可保留原消费者，详见[迁移说明](docs/provider.md)。
+- 修复独立插件与共享提供者的 Kotlin 版本相同、协程版本不同时，独立插件可能跳过协程加载的问题。共享提供者仍只加载一套运行库。使用旧版独立引导的插件需要更新框架并重新打包。
+
 ## 6.4.7 · 2026-12-30
 
 - Bukkit（含 Folia）、BungeeCord、Velocity 和 AfyBroker 共用一份 `TabooLibProvider-<版本>.jar`。Velocity 升级脚本改用无分类器的 Maven 坐标，BungeeCord 与 AfyBroker 共享消费者可用 Gradle 插件 3.0.2 自动生成入口子类。详见[部署指南](docs/provider.md)。

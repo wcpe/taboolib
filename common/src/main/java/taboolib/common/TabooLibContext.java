@@ -114,7 +114,7 @@ public final class TabooLibContext {
 
     /** 运行期资源归当前插件所有，不参与生命周期模板复制。 */
     private final Map<Class<?>, AutoCloseable> resources = new LinkedHashMap<>();
-    private boolean released;
+    private volatile boolean released;
 
     /** 同一插件内按类型惰性创建。构造时允许先取得依赖资源，释放时顺序相反。 */
     public synchronized <T extends AutoCloseable> T resource(Class<T> type, Supplier<T> factory) {
@@ -203,6 +203,17 @@ public final class TabooLibContext {
     @Nullable
     public Object getOwner() {
         return owner;
+    }
+
+    /** 共享入口可能使用文件名认领上下文。通过平台实例定位，避免误建同名的空上下文。 */
+    @Nullable
+    public static TabooLibContext findByOwner(@NotNull Object owner) {
+        for (TabooLibContext context : REGISTRY.values()) {
+            if (context.owner == owner && !context.released) {
+                return context;
+            }
+        }
+        return null;
     }
 
     public void setOwner(@Nullable Object owner) {

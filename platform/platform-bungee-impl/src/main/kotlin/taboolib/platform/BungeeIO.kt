@@ -1,7 +1,7 @@
 package taboolib.platform
 
 import taboolib.common.Inject
-import taboolib.common.io.newFile
+import taboolib.common.TabooLibContext
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
@@ -57,21 +57,12 @@ class BungeeIO : PlatformIO {
         message.filterNotNull().forEach { logger.warning(it.toString()) }
     }
 
-    override fun releaseResourceFile(source: String, target: String, replace: Boolean): File {
-        val file = File(getDataFolder(), target)
-        if (file.exists() && !replace) {
-            return file
-        }
-        newFile(file).writeBytes(javaClass.classLoader.getResourceAsStream(source)?.readBytes() ?: error("resource not found: $source"))
-        return file
-    }
-
     override fun getJarFile(): File {
-        return BungeePlugin.getPluginInstance()?.nativeJarFile() ?: BungeePlugin.getInstance().file
+        return TabooLibContext.current().plugin?.nativeJarFile() ?: BungeePlugin.getInstance().file
     }
 
     override fun getDataFolder(): File {
-        return BungeePlugin.getPluginInstance()?.nativeDataFolder() ?: BungeePlugin.getInstance().dataFolder
+        return TabooLibContext.current().plugin?.nativeDataFolder() ?: BungeePlugin.getInstance().dataFolder
     }
 
     override fun getPlatformData(): Map<String, Any> {

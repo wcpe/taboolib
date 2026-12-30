@@ -1,5 +1,6 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.util.Properties
 import java.util.jar.Attributes
 import java.util.jar.JarOutputStream
@@ -8,11 +9,9 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
-import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
-import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFiles
@@ -38,19 +37,14 @@ buildscript {
 }
 
 dependencies {
-    // 旧容器从主类包名推导回调地址，兼容入口仅放入 Bukkit 提供者。
+    // 旧容器从主类包名推导回调地址，保留 Bukkit 兼容入口。
     compileOnly(project(":common"))
     compileOnly(project(":platform:platform-bukkit"))
     compileOnly("ink.ptms.core:v12104:12104:universal")
     testImplementation(project(":common"))
 }
 
-// 共享模式提供者插件：合并本仓库构建的框架模块（保持 taboolib.* 原包名），
-// 按 TabooLib 共享规则把 Kotlin / 协程引用重定位到版本号命名空间，
-// 供各 release 作为可手动安装/更新的 TabooLibProvider-<version>.jar 发布。
-// 核心模块与业务工具模块的选择与 TabooLibProvider 保持一致；模块自带的初始化入口
-// 从各模块源码资源读取，生成 bundled.properties，避免手工维护初始化清单。
-// core 模块是两种平台提供者共用的引导集合。
+// 四种插件描述符共用一份引导和平台服务，独立应用使用自己的 App 入口。
 val coreModulePaths = listOf(
     ":common",
     ":common-env",
@@ -63,6 +57,19 @@ val coreModulePaths = listOf(
 val providerModulePaths = coreModulePaths + listOf(
     ":module:basic:basic-configuration",
     ":module:basic:basic-submit-chain",
+    ":module:minecraft:minecraft-chat",
+    ":module:minecraft:minecraft-i18n",
+    ":platform:platform-bukkit",
+    ":platform:platform-bukkit-impl",
+    ":platform:platform-bungee",
+    ":platform:platform-bungee-impl",
+    ":platform:platform-velocity",
+    ":platform:platform-velocity-impl",
+    ":platform:platform-afybroker"
+)
+
+// 保留原有平台的默认模块范围。只有宿主对应的补充包才会加入类路径、扫描和初始化。
+val bukkitModules = listOf(
     ":module:bukkit:bukkit-hook",
     ":module:bukkit:bukkit-ui",
     ":module:bukkit:bukkit-ui:bukkit-ui-12100",
@@ -74,85 +81,31 @@ val providerModulePaths = coreModulePaths + listOf(
     ":module:bukkit-nms:bukkit-nms-tag",
     ":module:bukkit-nms:bukkit-nms-tag:bukkit-nms-tag-modern",
     ":module:bukkit-nms:bukkit-nms-tag:bukkit-nms-tag-legacy",
-    ":module:minecraft:minecraft-chat",
     ":module:minecraft:minecraft-command-helper",
-    ":module:minecraft:minecraft-i18n",
-    ":module:minecraft:minecraft-kether",
-    ":platform:platform-bukkit",
-    ":platform:platform-bukkit-impl"
+    ":module:minecraft:minecraft-kether"
 )
+val velocityModules = listOf(":module:incision")
 
-// 代理插件常用的 Basic、I18n 与平台实现一起提供，避免构造消费者时额外下载和加载这些模块。
-val providerVelocityModulePaths = coreModulePaths + listOf(
-    ":module:basic:basic-configuration",
-    ":module:basic:basic-submit-chain",
-    ":module:minecraft:minecraft-chat",
-    ":module:minecraft:minecraft-i18n",
-    ":platform:platform-velocity",
-    ":platform:platform-velocity-impl",
-    ":module:incision"
-)
-
-// env.properties 的 bundled-modules 只登记非 core 模块（core 模块属于默认引导集合）。
-val bundledModuleNames = listOf(
-    "basic-configuration",
-    "basic-submit-chain",
-    "bukkit-hook",
-    "bukkit-nms",
-    "bukkit-nms-stable",
-    "bukkit-nms-tag",
-    "bukkit-nms-tag-legacy",
-    "bukkit-nms-tag-modern",
-    "bukkit-ui",
-    "bukkit-ui-12100",
-    "bukkit-ui-legacy",
-    "bukkit-util",
-    "bukkit-xseries",
-    "minecraft-chat",
-    "minecraft-command-helper",
-    "minecraft-i18n",
-    "minecraft-kether",
-    "platform-bukkit",
-    "platform-bukkit-impl"
-)
-
-val velocityBundledModuleNames = (providerVelocityModulePaths - coreModulePaths.toSet())
-    .map { it.substringAfterLast(':') }
-    .sorted()
-
-fun providerInitFiles(modulePaths: List<String>) = modulePaths.map { path ->
-    project(path).file("src/main/resources/META-INF/taboolib/extra.properties")
-}
+fun moduleNames(paths: List<String>) = paths.map { it.substringAfterLast(':') }.sorted().joinToString(",")
 
 val providerDefaultResources = mapOf(
     "kether.yml" to project(":module:minecraft:minecraft-kether").file("src/main/resources/kether.yml"),
     "datasource.yml" to project(":module:database").file("src/main/resources/datasource.yml")
 )
 
-/**
- * 注册一份提供者元数据生成任务。
- *
- * @param platform `bukkit` 生成 plugin.yml；`velocity` 生成 velocity-plugin.json（不含 plugin.yml，
- *                 Velocity 会拒绝带 plugin.yml 的插件 jar）
- */
-fun registerProviderMetadataTask(
-    taskName: String,
-    outputDirProvider: Provider<Directory>,
-    modulePaths: List<String>,
-    bundledNames: List<String>,
-    platform: String,
-): TaskProvider<Task> = tasks.register(taskName) {
-    val outputDir = outputDirProvider
+val providerMetadataDir = layout.buildDirectory.dir("generated/provider-resources")
+val generateProviderMetadata = tasks.register("generateProviderMetadata") {
+    val outputDir = providerMetadataDir
     val versionText = project.version.toString()
-    val initSources = providerInitFiles(modulePaths)
+    val bundledNames = moduleNames(providerModulePaths - coreModulePaths.toSet())
+    val bukkitNames = moduleNames(bukkitModules)
+    val velocityNames = moduleNames(velocityModules)
     outputs.dir(outputDir)
     inputs.property("version", versionText)
-    inputs.property("platform", platform)
-    inputs.property("bundled", bundledNames.joinToString(","))
-    inputs.files(initSources)
-    if (platform == "bukkit") {
-        inputs.files(providerDefaultResources.values)
-    }
+    inputs.property("bundled", bundledNames)
+    inputs.property("bukkit", bukkitNames)
+    inputs.property("velocity", velocityNames)
+    inputs.files(providerDefaultResources.values)
     doLast {
         val root = outputDir.get().asFile
         root.deleteRecursively()
@@ -162,51 +115,32 @@ fun registerProviderMetadataTask(
             target.writeText(text, Charsets.UTF_8)
         }
 
-        fun priority(className: String): Int = when {
-            className == "common.env.RuntimeEnv" -> 0
-            className.startsWith("common.inject.") || className.startsWith("common.io.") -> 1
-            className.startsWith("common.platform.") -> 2
-            className.startsWith("module.nms.") -> 3
-            else -> 10
-        }
-
-        val inits = linkedMapOf<String, String>()
-        initSources.filter { it.isFile }.forEach { file ->
-            val props = Properties()
-            file.inputStream().use { props.load(it) }
-            val method = props.getProperty("main-method")?.trim()
-            val classes = props.getProperty("main", "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            if (method != null && classes.isNotEmpty()) {
-                classes.forEach { inits.put(it, method) }
-            }
-        }
-        val bundledLines = inits.entries
-            .sortedWith(compareBy({ priority(it.key) }, { it.key }))
-            .joinToString("\n") { "${it.key}=${it.value}" }
-
-        if (platform == "velocity") {
-            writeText("velocity-plugin.json", """
-                |{
-                |  "id": "taboolib",
-                |  "name": "TabooLib",
-                |  "version": "$versionText",
-                |  "description": "TabooLib 共享运行时提供者插件（Velocity，taboolib.* 原包名，供其它插件复用）",
-                |  "authors": ["WCPE"],
-                |  "main": "taboolib.platform.VelocityPlugin"
-                |}
-                |""".trimMargin())
-        } else {
-            writeText("plugin.yml", """
-                |# 由 TabooLib 构建插件生成
-                |
+        writeText("velocity-plugin.json", """
+            |{
+            |  "id": "taboolib",
+            |  "name": "TabooLib",
+            |  "version": "$versionText",
+            |  "description": "TabooLib 共享运行时提供者插件",
+            |  "authors": ["WCPE"],
+            |  "main": "taboolib.platform.VelocityPlugin"
+            |}
+            |""".trimMargin())
+        writeText("plugin.yml", """
+            |name: TabooLib
+            |main: top.wcpe.shared.taboolib.platform.BukkitPlugin
+            |version: $versionText
+            |authors: [WCPE]
+            |api-version: 1.13
+            |description: TabooLib 共享运行时提供者插件
+            |folia-supported: true
+            |""".trimMargin())
+        for ((name, entry) in mapOf("bungee.yml" to "BungeePlugin", "broker.yml" to "AfyBrokerPlugin")) {
+            writeText(name, """
                 |name: TabooLib
-                |main: top.wcpe.shared.taboolib.platform.BukkitPlugin
+                |main: taboolib.platform.$entry
                 |version: $versionText
-                |authors:
-                |  - 'WCPE'
-                |api-version: 1.13
-                |description: TabooLib 共享运行时提供者插件（taboolib.* 原包名，供其它插件复用）
-                |folia-supported: true
+                |author: WCPE
+                |description: TabooLib 共享运行时提供者插件
                 |""".trimMargin())
         }
 
@@ -225,7 +159,9 @@ fun registerProviderMetadataTask(
             |disable-on-unsupported-version=true
             |disable-when-primitive-loader-error=false
             |module=
-            |bundled-modules=${bundledNames.joinToString(",")}
+            |bundled-modules=$bundledNames
+            |bundled-modules.BUKKIT=$bukkitNames
+            |bundled-modules.VELOCITY=$velocityNames
             |""".trimMargin())
 
         writeText("META-INF/taboolib/version.properties", """
@@ -244,34 +180,23 @@ fun registerProviderMetadataTask(
             |main-method=init
             |""".trimMargin())
 
-        writeText("META-INF/taboolib/bundled.properties", bundledLines + "\n")
-        if (platform == "bukkit") {
-            providerDefaultResources.forEach { (name, file) ->
-                if (file.isFile) {
-                    writeText(name, file.readText(Charsets.UTF_8))
-                }
-            }
-        }
+        providerDefaultResources.forEach { (name, file) -> writeText(name, file.readText(Charsets.UTF_8)) }
     }
 }
 
-val providerMetadataDir = layout.buildDirectory.dir("generated/provider-resources")
-val providerVelocityMetadataDir = layout.buildDirectory.dir("generated/provider-velocity-resources")
-
-val generateProviderMetadata = registerProviderMetadataTask(
-    "generateProviderMetadata", providerMetadataDir, providerModulePaths, bundledModuleNames, "bukkit"
-)
-val generateProviderVelocityMetadata = registerProviderMetadataTask(
-    "generateProviderVelocityMetadata", providerVelocityMetadataDir, providerVelocityModulePaths, velocityBundledModuleNames, "velocity"
-)
-
 /**
- * 提供者打包任务：只重定位 Kotlin / 协程引用，保留 taboolib.* 原包名。
+ * 提供者打包任务保留 taboolib.* 原包名，重定位 Kotlin、协程及框架内部的 ASM 引用。
  * 规则与 TabooLibGradle 插件的 shared 提供者保持一致（kotlin2321 / coroutines181）。
  */
 abstract class ProviderJarTask : DefaultTask() {
     @get:InputFiles
     abstract val sourceJars: ConfigurableFileCollection
+
+    @get:InputFiles
+    abstract val bukkitJars: ConfigurableFileCollection
+
+    @get:InputFiles
+    abstract val velocityJars: ConfigurableFileCollection
 
     @get:InputDirectory
     abstract val metadataDir: DirectoryProperty
@@ -303,10 +228,17 @@ abstract class ProviderJarTask : DefaultTask() {
         "kotlin/ReplaceWith"
     )
 
-    private inner class ProviderRemapper : Remapper() {
+    private inner class ProviderRemapper(className: String) : Remapper() {
+        // Reflex 和 Incision 使用引导器准备的 ASM 9，避免代理自带旧 ASM 覆盖类访问器。
+        private val frameworkAsm = className.startsWith("taboolib/library/reflex/") ||
+            className.startsWith("taboolib/module/incision/")
+
         override fun map(internalName: String): String {
             if (skipKotlinAnnotations.any { internalName.startsWith(it) }) {
                 return internalName
+            }
+            if (frameworkAsm && internalName.startsWith("org/objectweb/asm/")) {
+                return "org/objectweb/asm9/" + internalName.removePrefix("org/objectweb/asm/")
             }
             if (internalName.startsWith("kotlin/")) {
                 return "kotlin2321/" + internalName.substring("kotlin/".length)
@@ -319,6 +251,9 @@ abstract class ProviderJarTask : DefaultTask() {
 
         override fun mapValue(value: Any?): Any? {
             if (value is String) {
+                if (frameworkAsm && value.startsWith("org.objectweb.asm.")) {
+                    return "org.objectweb.asm9." + value.removePrefix("org.objectweb.asm.")
+                }
                 if (value.startsWith("kotlin.")) {
                     return "kotlin2321." + value.substring("kotlin.".length)
                 }
@@ -333,7 +268,7 @@ abstract class ProviderJarTask : DefaultTask() {
     private fun remapClass(bytes: ByteArray): ByteArray {
         val reader = ClassReader(bytes)
         val writer = ClassWriter(0)
-        val remapper = ClassRemapper(writer, ProviderRemapper())
+        val remapper = ClassRemapper(writer, ProviderRemapper(reader.className))
         // 仅替换 Velocity 插件注解中的占位符，其余类原样透传（重定位交给 ClassRemapper）。
         val annotationRewriter = object : ClassVisitor(Opcodes.ASM9, remapper) {
             override fun visitAnnotation(descriptor: String, visible: Boolean): AnnotationVisitor? {
@@ -361,6 +296,68 @@ abstract class ProviderJarTask : DefaultTask() {
         return writer.toByteArray()
     }
 
+    // 固定时间和遍历顺序，保证相同输入的补充包可复用运行时缓存。
+    private fun JarOutputStream.addEntry(name: String, bytes: ByteArray) {
+        putNextEntry(ZipEntry(name).apply { time = 0L })
+        write(bytes)
+        closeEntry()
+    }
+
+    // 直接读取将要合并的构件。主包与平台补充包分别收集初始化入口，不能用同名资源去重。
+    private fun JarOutputStream.merge(jars: ConfigurableFileCollection, written: MutableSet<String>): Map<String, String> {
+        val inits = sortedMapOf<String, String>(compareBy({ initPriority(it) }, { it }))
+        for (source in jars.files.sortedBy { it.name }) {
+            ZipFile(source).use { zip ->
+                for (entry in zip.entries()) {
+                    if (entry.isDirectory) continue
+                    val name = entry.name
+                    if (name == "META-INF/taboolib/extra.properties") {
+                        val props = Properties()
+                        zip.getInputStream(entry).use { props.load(it) }
+                        val method = props.getProperty("main-method", "").trim()
+                        val classes = props.getProperty("main", "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                        check(method.isNotEmpty() && classes.isNotEmpty()) { "$source 的模块初始化入口不完整" }
+                        for (cls in classes) {
+                            val previous = inits.put(cls, method)
+                            check(previous == null || previous == method) { "$source 的模块初始化方法冲突：$cls" }
+                        }
+                        continue
+                    }
+                    if (!written.add(name)) {
+                        check(!name.endsWith(".class")) { "提供者包含重复类 $name，来源 $source" }
+                        continue
+                    }
+                    val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                    addEntry(name, if (name.endsWith(".class")) remapClass(bytes) else bytes)
+                }
+            }
+        }
+        return inits
+    }
+
+    private fun initPriority(name: String) = when {
+        name == "common.env.RuntimeEnv" -> 0
+        name.startsWith("common.inject.") || name.startsWith("common.io.") -> 1
+        name.startsWith("common.platform.") -> 2
+        name == "common.ProviderModules" -> 3
+        else -> 4
+    }
+
+    private fun platformJar(jars: ConfigurableFileCollection): ByteArray {
+        val buffer = ByteArrayOutputStream()
+        JarOutputStream(buffer).use { out ->
+            val inits = out.merge(jars, mutableSetOf("META-INF/MANIFEST.MF"))
+            if (inits.isNotEmpty()) {
+                // 运行时 loadFile 按 extra.properties 的约定调用同一方法名下的全部入口。
+                val method = inits.values.distinct().singleOrNull()
+                    ?: error("同一平台补充包存在不同的初始化方法：$inits")
+                val text = "main=${inits.keys.joinToString(",")}\nmain-method=$method\n"
+                out.addEntry("META-INF/taboolib/extra.properties", text.toByteArray())
+            }
+        }
+        return buffer.toByteArray()
+    }
+
     @TaskAction
     fun buildJar() {
         val output = outputJar.get().asFile
@@ -368,44 +365,23 @@ abstract class ProviderJarTask : DefaultTask() {
         val manifest = Manifest().apply {
             mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
         }
-        JarOutputStream(BufferedOutputStream(output.outputStream()), manifest).use { out ->
+        JarOutputStream(BufferedOutputStream(output.outputStream())).use { out ->
             val written = mutableSetOf("META-INF/MANIFEST.MF")
-            fun addEntry(name: String, bytes: ByteArray?) {
-                if (name in written) return
-                if (name.endsWith("/")) {
-                    out.putNextEntry(ZipEntry(name))
-                    out.closeEntry()
-                    written.add(name)
-                    return
-                }
-                out.putNextEntry(ZipEntry(name))
-                if (bytes != null) out.write(bytes)
-                out.closeEntry()
+            out.addEntry("META-INF/MANIFEST.MF", ByteArrayOutputStream().apply { manifest.write(this) }.toByteArray())
+            val root = metadataDir.get().asFile
+            // Velocity 顺序读取 JAR，先写描述符，避免它遍历大型类文件和补充包。
+            val order = compareBy<File>({ it.name != "velocity-plugin.json" }, { it.relativeTo(root).invariantSeparatorsPath })
+            root.walkTopDown().filter { it.isFile }.sortedWith(order).forEach { file ->
+                val name = file.relativeTo(root).invariantSeparatorsPath
                 written.add(name)
+                out.addEntry(name, file.readBytes())
             }
-
-            val metadataRoot = metadataDir.get().asFile
-            metadataRoot.walkTopDown().forEach { file ->
-                if (file.isFile) {
-                    val relative = file.relativeTo(metadataRoot).invariantSeparatorsPath
-                    addEntry(relative, file.readBytes())
-                }
-            }
-
-            sourceJars.files.sortedBy { it.name }.forEach { source ->
-                ZipFile(source).use { zip ->
-                    zip.entries().asSequence().forEach { entry ->
-                        val name = entry.name
-                        if (entry.isDirectory) {
-                            addEntry(name, null)
-                        } else {
-                            val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                            val outputBytes = if (name.endsWith(".class")) remapClass(bytes) else bytes
-                            addEntry(name, outputBytes)
-                        }
-                    }
-                }
-            }
+            val inits = out.merge(sourceJars, written)
+            val bundled = inits.entries.joinToString("\n", postfix = "\n") { "${it.key}=${it.value}" }
+            out.addEntry("META-INF/taboolib/bundled.properties", bundled.toByteArray())
+            // 内部库不放在 META-INF/taboolib/，防止共享消费者把它们当作框架资源逐份读入内存。
+            out.addEntry("META-INF/libraries/taboolib/BUKKIT.jar", platformJar(bukkitJars))
+            out.addEntry("META-INF/libraries/taboolib/VELOCITY.jar", platformJar(velocityJars))
         }
     }
 }
@@ -426,25 +402,25 @@ val providerJar = tasks.register<ProviderJarTask>("providerJar") {
     dependsOn(generateProviderMetadata)
     sourceJars.from(tasks.named<Jar>("jar").flatMap { it.archiveFile })
     sourceJars.from(providerJars(providerModulePaths))
+    bukkitJars.from(providerJars(bukkitModules))
+    velocityJars.from(providerJars(velocityModules))
 }
 
-// Velocity 版共享提供者插件：与 Bukkit 变体同源，但描述符为 velocity-plugin.json，
-// 模块范围和运行期登记由 providerVelocityModulePaths 统一决定。
-val providerVelocityJar = tasks.register<ProviderJarTask>("providerVelocityJar") {
-    group = "build"
-    description = "合并框架模块并生成 Velocity 版共享提供者插件 TabooLibProvider-Velocity-<version>.jar"
-    outputJar.set(layout.buildDirectory.file("libs/TabooLibProvider-Velocity-${project.version}.jar"))
-    metadataDir.set(providerVelocityMetadataDir)
-    pluginId.set("taboolib")
-    pluginName.set("TabooLib")
-    pluginVersion.set(project.version.toString())
-    dependsOn(generateProviderVelocityMetadata)
-    sourceJars.from(providerJars(providerVelocityModulePaths))
+// 常规归档只含引导代码。安装目录只保留完整的通用提供者。
+tasks.named<ShadowJar>("shadowJar") {
+    enabled = false
 }
-
-tasks.named("build") {
+tasks.named<Jar>("sourcesJar") {
+    destinationDirectory.set(layout.buildDirectory.dir("plain-libs"))
+}
+tasks.named("assemble") {
     dependsOn(providerJar)
-    dependsOn(providerVelocityJar)
+}
+
+tasks.test {
+    val artifact = providerJar.flatMap { it.outputJar }
+    inputs.file(artifact)
+    systemProperty("taboolib.provider.jar", artifact.get().asFile.absolutePath)
 }
 
 // 提供者使用独立坐标发布，避免与普通框架模块的发布构件混淆。
@@ -479,9 +455,6 @@ publishing {
             artifactId = "provider"
             version = providerPublicationVersion
             artifact(providerJar)
-            artifact(providerVelocityJar) {
-                classifier = "velocity"
-            }
             pom {
                 name.set("TabooLibProvider")
                 description.set("TabooLib 共享运行时提供者插件")

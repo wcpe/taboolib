@@ -1,8 +1,10 @@
 package taboolib.platform
 
 import net.afyer.afybroker.server.Broker
+import net.afyer.afybroker.server.plugin.Plugin
 import taboolib.common.Inject
 import taboolib.common.OpenContainer
+import taboolib.common.SharedOpenContainer
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
@@ -13,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * TabooLib
- * taboolib.platform.BungeeAdapter
+ * taboolib.platform.AfyBrokerOpenContainer
  *
  * @author CziSKY
  * @since 2021/6/21 14:28
@@ -26,23 +28,21 @@ class AfyBrokerOpenContainer : PlatformOpenContainer {
     val pluginContainer = ConcurrentHashMap<String, OpenContainer>()
 
     override fun getOpenContainers(): List<OpenContainer> {
-        return Broker.getPluginManager().plugins.filter { it.javaClass.name.endsWith("platform.AfyBrokerPlugin") && it.description.name != pluginId }.mapNotNull {
-            pluginContainer.computeIfAbsent(it.description.name) { _ -> AfyBrokerContainer(it) }
-        }.filter {
-            it.isValid
-        }
+        return Broker.getPluginManager().plugins
+            .filter { it.description.name != pluginId }
+            .mapNotNull { container(it) }
+            .filter { it.isValid }
     }
 
     override fun getOpenContainer(name: String): OpenContainer? {
-        if (pluginContainer.containsKey(name)) {
-            return pluginContainer[name]
-        }
-        val plugin = Broker.getPluginManager().getPlugin(name)
-        if (plugin != null && plugin.javaClass.name.endsWith("platform.AfyBrokerPlugin")) {
-            val container = AfyBrokerContainer(plugin)
-            pluginContainer[name] = container
-            return container
-        }
-        return null
+        return Broker.getPluginManager().getPlugin(name)?.let { container(it) }
+    }
+
+    private fun container(plugin: Plugin): OpenContainer? {
+        val name = plugin.description.name
+        // 共享消费者的入口由构建插件生成，按父类身份识别。独立包仍通过原有容器回调。
+        if (plugin is AfyBrokerPlugin) return SharedOpenContainer(name, plugin)
+        if (!plugin.javaClass.name.endsWith("platform.AfyBrokerPlugin")) return null
+        return pluginContainer.computeIfAbsent(name) { AfyBrokerContainer(plugin) }
     }
 }

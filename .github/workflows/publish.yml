@@ -54,7 +54,7 @@ jobs:
 
       - name: 运行单元测试、生成发布 POM 和提供者插件
         run: |
-          ./gradlew test :common:generatePomFileForMavenPublication :provider:providerJar :provider:providerVelocityJar \
+          ./gradlew test :common:generatePomFileForMavenPublication :provider:providerJar \
             -Pversion="$VERSION" --no-daemon --parallel --max-workers=4 --console=plain --stacktrace
 
       - name: 校验 common 发布坐标
@@ -69,7 +69,7 @@ jobs:
           if actual != expected:
               raise SystemExit(f'common 发布坐标错误：{actual}，应为 {expected}')
 
-      - name: 校验 Bukkit 和 Velocity 提供者插件
+      - name: 校验通用提供者插件
         run: python3 provider/verify_artifacts.py "$VERSION"
 
       - name: 发布全部模块
@@ -84,9 +84,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: taboolib-provider
-          path: |
-            provider/build/libs/TabooLibProvider-${{ env.VERSION }}.jar
-            provider/build/libs/TabooLibProvider-Velocity-${{ env.VERSION }}.jar
+          path: provider/build/libs/TabooLibProvider-${{ env.VERSION }}.jar
           if-no-files-found: error
 
   # Maven 发布成功后，复用触发本次发布的标签生成 GitHub Release。
@@ -206,8 +204,6 @@ jobs:
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
           version="${tag#v}"
-          bukkit="release-assets/TabooLibProvider-${version}.jar"
-          velocity="release-assets/TabooLibProvider-Velocity-${version}.jar"
-          test -f "$bukkit"
-          test -f "$velocity"
-          gh release upload "$tag" "$bukkit" "$velocity" --clobber --repo "$GITHUB_REPOSITORY"
+          provider="release-assets/TabooLibProvider-${version}.jar"
+          test -f "$provider"
+          gh release upload "$tag" "$provider" --clobber --repo "$GITHUB_REPOSITORY"

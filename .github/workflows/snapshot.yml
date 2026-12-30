@@ -63,10 +63,10 @@ jobs:
         env:
           SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
         run: |
-          ./gradlew test :provider:providerJar :provider:providerVelocityJar -Pversion="$SNAPSHOT_VERSION" \
+          ./gradlew test :provider:providerJar -Pversion="$SNAPSHOT_VERSION" \
             --no-daemon --parallel --max-workers=4 --console=plain --stacktrace
 
-      - name: 校验 Bukkit 和 Velocity 提供者快照
+      - name: 校验通用提供者快照
         env:
           SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
         run: python3 provider/verify_artifacts.py "$SNAPSHOT_VERSION"
@@ -84,7 +84,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: taboolib-provider-${{ steps.snapshot_version.outputs.version }}-${{ steps.snapshot_version.outputs.short_sha }}
-          path: |
-            provider/build/libs/TabooLibProvider-${{ steps.snapshot_version.outputs.version }}.jar
-            provider/build/libs/TabooLibProvider-Velocity-${{ steps.snapshot_version.outputs.version }}.jar
+          path: provider/build/libs/TabooLibProvider-${{ steps.snapshot_version.outputs.version }}.jar
           if-no-files-found: error

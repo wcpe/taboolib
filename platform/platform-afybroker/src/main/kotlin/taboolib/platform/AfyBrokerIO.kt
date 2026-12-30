@@ -4,8 +4,8 @@ import org.apache.commons.lang3.time.DateFormatUtils
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import taboolib.common.Inject
+import taboolib.common.TabooLibContext
 import taboolib.common.env.RuntimeDependency
-import taboolib.common.io.newFile
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
@@ -62,24 +62,12 @@ class AfyBrokerIO : PlatformIO {
         message.filterNotNull().forEach { logger.warn(it.toString()) }
     }
 
-    override fun releaseResourceFile(source: String, target: String, replace: Boolean): File {
-        val file = File(getDataFolder(), target)
-        if (file.exists() && !replace) {
-            return file
-        }
-        newFile(file).writeBytes(
-            javaClass.classLoader.getResourceAsStream(source)?.readBytes()
-                ?: error("resource not found: $source")
-        )
-        return file
-    }
-
     override fun getJarFile(): File {
-        return AfyBrokerPlugin.getPluginInstance()?.nativeJarFile() ?: AfyBrokerPlugin.getInstance().file
+        return TabooLibContext.current().plugin?.nativeJarFile() ?: AfyBrokerPlugin.getInstance().file
     }
 
     override fun getDataFolder(): File {
-        return AfyBrokerPlugin.getPluginInstance()?.nativeDataFolder() ?: AfyBrokerPlugin.getInstance().dataFolder
+        return TabooLibContext.current().plugin?.nativeDataFolder() ?: AfyBrokerPlugin.getInstance().dataFolder
     }
 
     override fun getPlatformData(): Map<String, Any> {

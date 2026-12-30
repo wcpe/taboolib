@@ -13,4 +13,14 @@ dependencies {
     compileOnly("org.apache.maven.resolver:maven-resolver-transport-http:1.9.18")
     compileOnly("org.apache.maven:maven-resolver-provider:3.9.6")
     testImplementation("org.apache.maven.resolver:maven-resolver-api:1.9.18")
+    testImplementation(project(":common"))
+    testImplementation("org.ow2.asm:asm:9.8")
+    testRuntimeOnly("org.ow2.asm:asm-commons:9.8")
+    testRuntimeOnly("me.lucko:jar-relocator:1.7")
+}
+
+tasks.test {
+    // 将运行期缓存和 JVM 临时目录限制在本次测试的工作目录。
+    workingDir = temporaryDir
+    systemProperty("java.io.tmpdir", temporaryDir.absolutePath)
 }

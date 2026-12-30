@@ -60,9 +60,15 @@ kotlin=2.3.21
 kotlin-coroutines=1.8.1
 ```
 
-从 6.4.1 起，[共享框架入口](https://github.com/wcpe/taboolib/blob/v6.4.7/common/src/main/java/taboolib/common/SharedFrameworkCheck.java) 取消了版本字符串校验。旧消费者能够进入加载流程，实际兼容性仍取决于使用的类、方法和重定位包名。Kotlin 和协程版本会进入包名。例如上述版本对应 `kotlin2321` 和 `kotlin2321x.coroutines181`。
+6.4.7 与构建插件 3.0.2 使用版本化的共享包名，例如 `kotlin2321` 和 `kotlin2321x.coroutines181`。从 6.4.1 起，[共享框架入口](https://github.com/wcpe/taboolib/blob/v6.4.7/common/src/main/java/taboolib/common/SharedFrameworkCheck.java) 不再检查版本字符串。插件能够进入加载流程并不能证明运行库兼容。
 
-Provider 只按自身配置加载一套 Kotlin 和协程。共享消费者必须与之对齐。若旧共享包仍引用 `kotlin2321x.coroutines173`，请重建该消费者，勿把多版运行库追加到 Provider。
+### 迁移到固定包名
+
+新版 Provider 和共享瘦包的版本文件均带有 `kotlin-relocation=shared`，实际引用为 `taboolib.kotlin.*` 和 `taboolib.kotlinx.coroutines.*`。提供者只按自身配置加载一套运行库，消费者的 Kotlin 和协程版本用于标明编译基线。
+
+1. **首次迁移必须成套替换。** 备份当前 Provider 和消费者，用支持固定包名的 Gradle 插件重建所有使用版本化运行库的共享消费者。停服后一起替换并重启。若新旧包名混用，可能在首次执行代码时才因缺少 `kotlin2321.jvm.internal.Intrinsics` 等类失败。仅改描述文件无法改写字节码。
+2. **后续升级可以先只换 Provider。** 已采用固定包名的消费者在所用框架 API、Kotlin 和协程保持二进制兼容时可使用原 JAR。需验证实际使用的挂起函数、回调和跨插件接口。固定包名无法补回删除的方法，也不能保证向旧运行库降级。
+3. 若需回退到版本化规则，同时恢复原提供者和原消费者。勿追加多版运行库，勿用 `skipKotlinRelocate` 切换到原始 Kotlin 包名。
 
 独立包可以选择不同的协程版本。`bundleModules = true` 只负责内嵌框架模块。保留默认下载与重定位设置时，插件会分别检查标准库和协程，即使已能访问同版标准库，也会自行加载缺少的协程并重定位到自己的目标包名。旧独立包需要更新并重新打包自身的引导模块才能获得此修复。
 
@@ -110,7 +116,7 @@ python3 provider/verify_artifacts.py
 | Folia 报入口未继承 `JavaPlugin` | 检查 `plugin.yml` 的 `main` 是否指向本 JAR 内继承 `taboolib.platform.BukkitPlugin` 的引导类，避免与业务类重名。 |
 | Bukkit 报缺少依赖 `TabooLib` | 检查本进程的 `plugins/` 中是否有包含 `plugin.yml` 的 Provider。若已安装，先处理 Provider 自身最早的启动错误。 |
 | 多个插件重复声明同名入口 | 检查有无重复 Provider，核对消费者的 `plugin.yml` 是否指向各自生成的启动类。 |
-| `NoClassDefFoundError` 指向 `kotlin…` 或协程类 | 对照双方版本文件，检查启动期下载是否成功，按 Provider 的 Kotlin 和协程版本重建消费者。 |
+| `NoClassDefFoundError` 指向 Kotlin 或协程类 | 检查提供者和共享包是否都采用固定包名，确认启动期依赖已加载。首次迁移时重新打包旧共享消费者。 |
 | 缺少 `taboolib.*` 类或出现 `NoSuchMethodError` | 检查业务插件声明的模块、Provider 版本和实际下载结果。若消费者使用了新版 API，升级运行时或重编译消费者。 |
 | 提示共享模块补全失败 | 核对消费者的模块清单、仓库连通性、依赖目录写权限和隔离加载器设置。 |
 | 找不到 `kether.yml` 或 `datasource.yml` | 核对 JAR 根目录的资源，再检查消费者是否覆盖同名配置。保留已有业务数据。 |

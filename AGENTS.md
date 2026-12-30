@@ -72,7 +72,7 @@ Bukkit 先经 `IsolatedClassLoader.init()` 和 `PrimitiveLoader.init()` 完成�
 
 ### 6.2 Kotlin 与协程
 
-- 区分框架编译目标与插件运行环境。以产物内 `META-INF/taboolib/version.properties` 及实际类引用为准。当前 Provider 使用 Kotlin `2.3.21`、协程 `1.8.1`，对应 `kotlin2321` 和 `kotlin2321x.coroutines181`。共享消费者应对齐这两个版本。
+- 区分框架编译目标与插件运行环境。以产物内 `META-INF/taboolib/version.properties` 及实际类引用为准。当前 Provider 使用 Kotlin `2.3.21`、协程 `1.8.1`。共享运行库以 `kotlin-relocation=shared` 标识，包名固定为 `taboolib.kotlin` 和 `taboolib.kotlinx.coroutines`。独立包继续使用版本化包名，旧共享包首次迁移须重新打包。
 - `skip-kotlin-download` 只控制运行期下载。Provider 保持 `false`，允许按需加载。手工组装、跳过下载或修改重定位时要确认类和探测用的字符串指向同一命名空间。
 - 必须保留 `kotlin/Metadata` 等注解的原包名。**不要移除** `RuntimeEnv.warmupKotlinCoroutines()`，以免协程首次初始化落在缺少正确类加载上下文的线程上。
 

@@ -85,8 +85,8 @@ public class RuntimeEnv {
      * 装配、对首次初始化所在线程 / 类加载器上下文敏感」的类。
      *
      * <h3>背景：为什么需要它</h3>
-     * 非隔离模式（默认）下，TabooLib 把 kotlinx-coroutines 重定位成版本键控的共享包
-     * （{@link PrimitiveSettings#getRelocatedKotlinCoroutinesVersion()}，如 {@code kotlin2120x.coroutines1101}）
+     * 非隔离模式（默认）下，TabooLib 把 kotlinx-coroutines 重定位到提供者的固定包或独立插件的版本包
+     * （{@link PrimitiveSettings#getRelocatedKotlinCoroutinesVersion()}）
      * 加载进各插件的 PluginClassLoader；由于包名跨插件相同，Paper 的插件类加载器组会让它在多个 TabooLib 插件间
      * 共享 / 首加载者定义。而 {@code Dispatchers} / {@code CoroutineExceptionHandler} 的首次初始化走 ServiceLoader，
      * 一旦它**首次**被触发的线程是 Bukkit 的 {@code AsyncPlayerPreLogin}（"User Authenticator"）这类敌对线程

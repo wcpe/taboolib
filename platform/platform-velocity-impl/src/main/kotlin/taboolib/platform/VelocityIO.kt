@@ -5,7 +5,6 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import taboolib.common.Inject
 import taboolib.common.TabooLibContext
-import taboolib.common.io.newFile
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
@@ -65,13 +64,6 @@ class VelocityIO : PlatformIO {
         message.filterNotNull().forEach { logger.warn(it.toString()) }
     }
 
-    override fun releaseResourceFile(source: String, target: String, replace: Boolean): File {
-        return releaseVelocityResource(
-            File(getDataFolder(), target), source, replace,
-            TabooLibContext.current().pluginClassLoader, javaClass.classLoader
-        )
-    }
-
     override fun getJarFile(): File {
         val context = TabooLibContext.current()
         return context.plugin?.nativeJarFile() ?: context.sourceFile ?: File(plugin.javaClass.protectionDomain.codeSource.location.toURI())
@@ -91,21 +83,4 @@ class VelocityIO : PlatformIO {
             "velocityVersionVendor" to server.version.vendor,
         )
     }
-}
-
-/** 先读当前消费者，再回退到提供者。资源不存在时保留目标文件原状，避免创建空配置。 */
-internal fun releaseVelocityResource(
-    file: File,
-    source: String,
-    replace: Boolean,
-    consumer: ClassLoader?,
-    provider: ClassLoader
-): File {
-    if (file.exists() && !replace) return file
-    val stream = consumer?.getResourceAsStream(source)
-        ?: provider.getResourceAsStream(source)
-        ?: error("找不到插件资源：$source")
-    val bytes = stream.use { it.readBytes() }
-    newFile(file).writeBytes(bytes)
-    return file
 }

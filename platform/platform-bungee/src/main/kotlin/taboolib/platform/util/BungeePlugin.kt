@@ -2,4 +2,5 @@ package taboolib.platform.util
 
 import taboolib.platform.BungeePlugin
 
-val bungeePlugin = BungeePlugin.getInstance()
+val bungeePlugin: BungeePlugin
+    get() = BungeePlugin.getInstance()

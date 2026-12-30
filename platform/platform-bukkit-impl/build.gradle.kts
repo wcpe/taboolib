@@ -33,6 +33,9 @@ dependencies {
 
     // 实体退休契约测试只需调度器接口，不起服务端
     testImplementation(foliaApi)
+    testImplementation(project(":common"))
+    testImplementation(project(":common-util"))
+    testImplementation(project(":platform:platform-bukkit"))
     testImplementation(project(":common-platform-api"))
     // org.bukkit.entity.Entity 继承 adventure 类型（Audience/HoverEventSource/Sound.Emitter），
     // 测试引用 Entity 需 adventure 在编译 classpath；版本须与 folia-api 1.21.4 匹配（4.17.x），

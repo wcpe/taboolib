@@ -19,7 +19,7 @@ TabooLib 是 Minecraft Java 版跨平台插件开发框架。仓库包含 Bukkit
 - 主线分支为 `main`。构建版本依次取显式 `-Pversion`、当前提交的有效版本标签、基于 Git 历史的开发版本或 `0.0.0-dev`。正式发布使用 `vX.Y.Z` 标签，快照只允许手动填写完整的 `X.Y.Z-SNAPSHOT`，禁止自动推导下一版本。
 - 构建使用 JDK 21 和 Gradle Wrapper 9.9.3。框架的 Java / Kotlin 字节码目标为 Java 8，Kotlin 构建插件为 `1.9.24`，`languageVersion` 与 `apiVersion` 为 `1.8`，启用 `-Xjvm-default=all`。
 - Maven 分组为 `top.wcpe.taboolib`，运行时包名为 `taboolib.*`。模块清单见 [settings.gradle.kts](https://github.com/wcpe/taboolib/blob/main/settings.gradle.kts)，发布范围见 [根构建脚本](https://github.com/wcpe/taboolib/blob/main/build.gradle.kts)。`platform-bukkit-impl` 等后缀为 `-impl` 的模块也参与发布。
-- `provider/` 单独组装 Bukkit 和 Velocity 共享提供者。Maven 坐标 `top.wcpe.taboolib:provider:<version>` 默认提供 Bukkit 版，Velocity 版使用 `velocity` 分类器。GitHub Release 分别附带两份 JAR。
+- `provider/` 组装 Bukkit（含 Folia）、BungeeCord、Velocity 和 AfyBroker 共用的共享提供者。通用版使用 Maven 坐标 `top.wcpe.taboolib:provider:<version>`，GitHub Release 仅附带 `TabooLibProvider-<version>.jar`。
 
 ### 基础分层与启动
 
@@ -93,7 +93,7 @@ Bukkit 先经 `IsolatedClassLoader.init()` 和 `PrimitiveLoader.init()` 完成�
 ./gradlew build
 ```
 
-PR 运行 `ciUnitTest`，并编译全部主源码、组装 Bukkit 和 Velocity Provider、验证 Incision 原生构件。主线推送和手动测试使用 `test`。真实 Paper / Folia 端到端测试位于 `userspace/e2e-harness`，需要单独执行。完整命令见[架构文档](docs/ARCHITECTURE.md)第 8 节。
+PR 运行 `ciUnitTest`，并编译全部主源码、组装并校验通用 Provider、验证 Incision 原生构件。主线推送和手动测试使用 `test`。真实 Paper / Folia 端到端测试位于 `userspace/e2e-harness`，需要单独执行。完整命令见[架构文档](docs/ARCHITECTURE.md)第 8 节。
 
 测试应直接断言内存中的返回值、状态或调用结果。禁止读源码、Markdown、YAML 或构建脚本做包含判断或正则扫描，禁止挂全局日志处理器匹配日志，禁止替换 `System.out` 或 `System.err` 捕获控制台输出。
 

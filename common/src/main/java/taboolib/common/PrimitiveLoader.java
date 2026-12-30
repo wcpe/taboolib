@@ -4,6 +4,7 @@ import me.lucko.jarrelocator.JarRelocator;
 import me.lucko.jarrelocator.Relocation;
 import taboolib.common.classloader.IsolatedClassLoader;
 import taboolib.common.classloader.SharedLibrarySpace;
+import taboolib.common.platform.Platform;
 import taboolib.common.shares.ReflexVersionNegotiator;
 
 import java.io.BufferedReader;
@@ -15,8 +16,11 @@ import java.lang.reflect.Method;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
@@ -137,15 +141,26 @@ public class PrimitiveLoader {
         PrimitiveIO.debug("当前以调试模式运行。", PrimitiveIO.getRunningFileName());
         long time = TabooLib.execution(() -> {
             // 基础依赖是否隔离加载
-            boolean isIsolated = PrimitiveLoader.class.getClassLoader() instanceof IsolatedClassLoader;
-            // 在隔离空间加载基础依赖
-            // 用于引导 Env 启动
-            for (String[] i : deps()) {
-                load(REPO_CENTRAL, i[0], i[1], i[2], isIsolated, true, new ArrayList<>());
+            ClassLoader loader = PrimitiveLoader.class.getClassLoader();
+            boolean isIsolated = loader instanceof IsolatedClassLoader;
+            // 通用提供者在旧版 Velocity 上先隔离引导库，避免混用宿主自带的旧 ASM。
+            boolean legacyAsm = !isIsolated && RUNTIME_PROPERTIES.containsKey("bundled-modules.VELOCITY")
+                    && Platform.CURRENT == Platform.VELOCITY && LegacyAsmBootstrap.required(loader);
+            List<String[]> dependencies = deps();
+            for (String[] i : dependencies) {
+                boolean loaded = load(REPO_CENTRAL, i[0], i[1], i[2], isIsolated || legacyAsm, true, Collections.emptyList());
+                if (legacyAsm && !loaded) {
+                    throw new IllegalStateException("缺少旧版 Velocity 引导依赖：" + i[1]);
+                }
             }
-            // 重新加载基础依赖用于正式使用
-            for (String[] i : deps()) {
-                load(REPO_CENTRAL, i[0], i[1], i[2], IS_ISOLATED_MODE, true, rule());
+            if (legacyAsm) {
+                LegacyAsmBootstrap.install(dependencies);
+            }
+            // 重新加载基础依赖用于正式使用。旧版 Velocity 已在引导时装入重定位后的 ASM。
+            for (String[] i : dependencies) {
+                if (!legacyAsm || !i[0].equals("org.ow2.asm")) {
+                    load(REPO_CENTRAL, i[0], i[1], i[2], IS_ISOLATED_MODE, true, rule());
+                }
             }
             // 隔离 + 共享空间：共享加载器与隔离加载器是兄弟，reflex 在共享加载器里访问不到
             // 隔离加载器中的基础依赖（org.objectweb.asm9.* 等）。把基础依赖的重定位产物也注入共享加载器。
@@ -720,13 +735,26 @@ public class PrimitiveLoader {
         }
     }
 
+    // 补充包的登记随提供者类加载器释放，不能跨重载继承。
+    private static volatile Set<String> platformModules = Collections.emptySet();
+
+    /** 平台补充包已经随提供者完成重定位，加载并执行其初始化入口后才登记模块。 */
+    static void loadBundledPlatform(File jar, String modules) throws Throwable {
+        loadFile(jar, false, false, Collections.emptyList(), false);
+        Set<String> loaded = new HashSet<>();
+        for (String module : modules.split(",")) {
+            loaded.add(module.trim());
+        }
+        platformModules = loaded;
+    }
+
     static boolean isBundledModule(String module) {
         for (String bundled : PrimitiveSettings.BUNDLED_MODULES) {
             if (module.equals(bundled.trim())) {
                 return true;
             }
         }
-        return false;
+        return platformModules.contains(module);
     }
 
     /**

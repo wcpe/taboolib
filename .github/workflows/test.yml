@@ -63,10 +63,10 @@ jobs:
         env:
           TEST_TASK: ${{ github.event_name == 'pull_request' && 'ciUnitTest' || 'test' }}
         run: |
-          ./gradlew "$TEST_TASK" classes :provider:providerJar :provider:providerVelocityJar :module:incision:verifyNative \
+          ./gradlew "$TEST_TASK" classes :provider:providerJar :module:incision:verifyNative \
             --no-daemon --parallel --max-workers=6 --profile --info --console=plain --stacktrace
 
-      - name: 校验 Bukkit 和 Velocity 共享提供者
+      - name: 校验四个平台的共享提供者入口
         run: python3 provider/verify_artifacts.py
 
       - name: 收集测试报告

@@ -21,7 +21,7 @@ common-util/         工具库、内部事件总线、ProjectScanner（类扫描
 common-platform-api/ 平台抽象：ProxyPlayer/ProxyCommandSender、命令、事件、调度器、归属执行
 common-legacy-api/   向后兼容层（common5 等旧 API）
 common-reflex/       反射相关集成
-provider/            组装 Bukkit 和 Velocity 共享提供者
+provider/            组装四个平台共用的共享提供者
 platform/            平台入口及实现
   platform-bukkit / platform-bukkit-impl
   platform-bungee / platform-bungee-impl
@@ -84,7 +84,7 @@ main-method=init
 
 消费者使用 `env { bundleModules = true }` 时，构建插件将选定模块打入插件 jar。运行期可跳过这些模块的下载，Kotlin、ASM 等外部依赖仍可能需要联网解析。
 
-- `META-INF/taboolib/bundled.properties` 汇总模块的静态入口，每行形如 `common.env.RuntimeEnv=init`。Provider 先初始化环境，再处理注入和扫描、平台服务、NMS 及其他模块。
+- `META-INF/taboolib/bundled.properties` 汇总模块的静态入口，每行形如 `common.env.RuntimeEnv=init`。Provider 先初始化环境、注入、扫描和平台服务，随后由 `ProviderModules` 加载当前平台的补充模块。
 - `env.properties` 中的 `module=` 表示按需加载的模块，`bundled-modules=` 登记已内嵌的可选模块，供共享补全跳过。这两个字段与初始化清单用途不同。
 - `PrimitiveLoader.loadBundledModules()` 读取清单并调用入口，完成后仍会校验 Kotlin 环境。
 - [IsolatedClassLoader](https://github.com/wcpe/taboolib/blob/main/common/src/main/java/taboolib/common/classloader/IsolatedClassLoader.java) 检测到清单时使用空 URL 列表起步，通过父加载器复用插件 jar 中的类，避免再次定义同名框架类。
@@ -312,7 +312,11 @@ skip-kotlin-relocate=false
 
 消费者 Gradle 插件默认开启 `sharedTabooLib`。仅声明 `bundleModules = true` 时，按独立包处理。两个开关显式同时开启会报错。`sharedTabooLibFallback` 需要共享模式生效。
 
-Velocity 共享消费者通过入口注解或注入的数据目录名认领上下文。读取插件标识、JAR 和配置时使用当前上下文。释放资源时先从消费者的类加载器读取，缺少时再查提供者，读取成功后才创建目标文件。
+Velocity 共享消费者通过入口注解或注入的数据目录名认领上下文。BungeeCord 和 AfyBroker 的入口使用自身 JAR 认领上下文。这三个平台释放资源时先从消费者的类加载器读取，缺少时再查提供者，读取成功后才创建目标文件。
+
+BungeeCord、Velocity 和 AfyBroker 的共享消费者通过平台父类识别。获取插件实例时应在当前上下文中解析，避免把第一个使用者的实例缓存为全局属性。跨插件调用通过 `SharedOpenContainer` 按目标实例查找仍有效的上下文，在调用完成或抛出异常后恢复调用方。插件卸载后，旧容器不能指向同名的新实例。
+
+Folia 混装时，共享入口使用原包名 `OpenAPI`，独立入口使用重定位后的包名。两者都从目标插件的加载器解析接口，按声明的 `call(String, Object[])` 签名派发，确保停服时仍能传递 `String[]` 或 `Serializable[]`。普通 Bukkit 的容器发现和派发方式保持原样。
 
 Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先加载。默认名称为 `TabooLib`，自定义名称时要同步调整 `sharedTabooLibProviderName`。下表中的依赖声明仅指 Bukkit。
 
@@ -324,7 +328,7 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 | 回退变体 | `env { sharedTabooLibFallback = true }`（保持共享开启） | `softdepend: [TabooLib]` | 保留引导代码并自托管，仍可能下载模块 |
 | 传统按需下载 | `env { sharedTabooLib = false }` | 无 | 关闭共享，沿用运行期按需下载模块的旧模式 |
 
-[GitHub Release](https://github.com/wcpe/taboolib/releases) 按平台提供 `TabooLibProvider-<version>.jar` 和 `TabooLibProvider-Velocity-<version>.jar`，旧版本附件见[部署指南](provider.md)。管理员将它放入服务端 `plugins/` 后重启。提供者本身需要手动安装，消费者的模块补全机制无法代替它。
+通用版的四个平台共用 `TabooLibProvider-<version>.jar`，6.4.6 的分包附件和消费者迁移方法见[部署指南](provider.md)。管理员将它放入服务端 `plugins/` 后重启。提供者本身需要手动安装，消费者的模块补全机制无法代替它。
 
 #### 共享框架入口与模块补全
 
@@ -399,16 +403,21 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 ### 7.2 共享提供者产物
 
 ```bash
-./gradlew :provider:providerJar
-./gradlew :provider:providerVelocityJar
+./gradlew :provider:providerJar :provider:test
+python3 provider/verify_artifacts.py
 ```
 
-`:provider:build` 同时组装两个变体，文件位于 `provider/build/libs/`。具体模块清单由 [provider/build.gradle.kts](https://github.com/wcpe/taboolib/blob/main/provider/build.gradle.kts) 维护。
+[Provider 构建脚本](https://github.com/wcpe/taboolib/blob/main/provider/build.gradle.kts) 将 `TabooLibProvider-<version>.jar` 写入 `provider/build/libs/`。通用版只发布这一份附件，Maven 坐标为 `top.wcpe.taboolib:provider:<version>`。校验目录里存在多份历史产物时，给脚本传入版本号。
 
-| 产物 | 平台与内容 | 分发方式 |
-|---|---|---|
-| `TabooLibProvider-<version>.jar` | Bukkit 和 Folia。包含核心、平台、部分 Bukkit、NMS 与 Minecraft 工具模块，附带 `kether.yml`、`datasource.yml` 默认资源 | GitHub Release 附件和 Maven 坐标 `top.wcpe.taboolib:provider:<version>` |
-| `TabooLibProvider-Velocity-<version>.jar` | Velocity。包含核心、Velocity 平台入口与实现、Basic、I18n 和 Incision | GitHub Release 附件和 Maven 坐标 `top.wcpe.taboolib:provider:<version>:velocity` |
+| 位置 | 模块与加载时机 |
+|---|---|
+| 主包 | 四个平台入口与实现、核心模块、Basic、聊天、I18n，以及 `kether.yml` 和 `datasource.yml` 默认资源。平台服务依照 `@PlatformSide` 参加注入，AfyBroker 的入口和实现在同一模块 |
+| `META-INF/libraries/taboolib/BUKKIT.jar` | 在 Bukkit、Paper、Folia 上加载 Bukkit 工具、NMS、命令帮助和 Kether。NMS 通过补充包的 `extra.properties` 初始化 |
+| `META-INF/libraries/taboolib/VELOCITY.jar` | 在 Velocity 上加载 Incision，其他宿主不会因为安装通用包而自动启动 Incision |
+
+宿主读取自身的描述文件，框架按 `Platform.CURRENT` 选择补充包。公共环境和扫描器就绪后，`ProviderModules` 按内容摘要将补充包缓存到 `cache/taboolib/`，由提供者的加载器加载。补充包已完成构建期重定位，`PrimitiveLoader` 不再对它二次重定位。初始登记来自 `bundled-modules`，补充包初始化成功后才追加 `bundled-modules.<平台>` 列出的模块。BungeeCord 和 AfyBroker 使用主包即可。
+
+提供者中的 Reflex 和 Velocity 补充包中的 Incision 使用 `org.objectweb.asm9`，字节码引用和反射探测字符串保持一致。某些旧版 Velocity（例如 3.1.1）向插件暴露不含 `ASM9` 字段的旧版 ASM。通用提供者仅在该条件下通过隔离加载器执行首次重定位，避免引导依赖混用不同版本的 ASM。其他平台沿用原有引导路径。
 
 ### 7.3 版本与发布流程
 
@@ -449,11 +458,11 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 [测试工作流](https://github.com/wcpe/taboolib/blob/main/.github/workflows/test.yml)在面向 `main` 的 PR 上执行以下 Gradle 步骤。
 
 ```bash
-./gradlew ciUnitTest classes :provider:providerJar :provider:providerVelocityJar :module:incision:verifyNative \
+./gradlew ciUnitTest classes :provider:providerJar :module:incision:verifyNative \
   --no-daemon --parallel --max-workers=6 --profile --info --console=plain --stacktrace
 ```
 
-- `classes` 保留全仓主源码编译检查。`verifyNative` 在独立 JVM 中验证 Incision 原生构件。工作流运行 `python3 provider/verify_artifacts.py`，核对两端的入口、配置、内嵌模块和 Bukkit 默认资源。
+- `classes` 保留全仓主源码编译检查。`verifyNative` 在独立 JVM 中验证 Incision 原生构件。工作流运行 `python3 provider/verify_artifacts.py`，核对四个平台的入口、配置、内嵌模块和默认资源。
 - 推送至 `main` 和手动运行测试时，工作流把 `ciUnitTest` 换成 `test`。各模块单测报告位于 `build/reports/tests/test/`，根工程的耗时报告位于 `build/reports/profile/`。CI 将报告打包为 `test-reports`。
 - NMS 依赖由 Gradle 按需解析。GitHub Actions 使用 `gradle/actions/setup-gradle` 复用依赖与构建缓存。主分支和同仓库 PR 默认可写，外部 PR 与发布工作流只读。
 - 手动运行测试时勾选 `prime_cache` 会跳过缓存恢复并在成功后预热当前分支。取消勾选后重跑同一提交，可对照冷、热缓存的下载与任务耗时。

@@ -1,8 +1,10 @@
 package taboolib.platform
 
 import net.md_5.bungee.BungeeCord
+import net.md_5.bungee.api.plugin.Plugin
 import taboolib.common.Inject
 import taboolib.common.OpenContainer
+import taboolib.common.SharedOpenContainer
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
@@ -13,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * TabooLib
- * taboolib.platform.BungeeAdapter
+ * taboolib.platform.BungeeOpenContainer
  *
  * @author CziSKY
  * @since 2021/6/21 14:28
@@ -26,23 +28,21 @@ class BungeeOpenContainer : PlatformOpenContainer {
     val pluginContainer = ConcurrentHashMap<String, OpenContainer>()
 
     override fun getOpenContainers(): List<OpenContainer> {
-        return BungeeCord.getInstance().pluginManager.plugins.filter { it.javaClass.name.endsWith("platform.BungeePlugin") && it.description.name != pluginId }.mapNotNull {
-            pluginContainer.computeIfAbsent(it.description.name) { _ -> BungeeContainer(it) }
-        }.filter {
-            it.isValid
-        }
+        return BungeeCord.getInstance().pluginManager.plugins
+            .filter { it.description.name != pluginId }
+            .mapNotNull { container(it) }
+            .filter { it.isValid }
     }
 
     override fun getOpenContainer(name: String): OpenContainer? {
-        if (pluginContainer.containsKey(name)) {
-            return pluginContainer[name]
-        }
-        val plugin = BungeeCord.getInstance().pluginManager.getPlugin(name)
-        if (plugin != null && plugin.javaClass.name.endsWith("platform.BungeePlugin")) {
-            val container = BungeeContainer(plugin)
-            pluginContainer[name] = container
-            return container
-        }
-        return null
+        return BungeeCord.getInstance().pluginManager.getPlugin(name)?.let { container(it) }
+    }
+
+    private fun container(plugin: Plugin): OpenContainer? {
+        val name = plugin.description.name
+        // 共享消费者的入口由构建插件生成，按父类身份识别。独立包仍通过原有容器回调。
+        if (plugin is BungeePlugin) return SharedOpenContainer(name, plugin)
+        if (!plugin.javaClass.name.endsWith("platform.BungeePlugin")) return null
+        return pluginContainer.computeIfAbsent(name) { BungeeContainer(plugin) }
     }
 }

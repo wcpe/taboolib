@@ -8,6 +8,8 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.kyori.adventure.title.Title
 import taboolib.common.Inject
+import taboolib.common.platform.Platform
+import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.ProxyGameMode
 import taboolib.common.platform.ProxyPlayer
 import taboolib.common.platform.event.SubscribeEvent
@@ -28,6 +30,7 @@ import java.util.concurrent.CopyOnWriteArraySet
  * @since 2021/6/21 13:41
  */
 @Inject
+@PlatformSide(Platform.VELOCITY)
 class VelocityPlayer(val player: Player) : ProxyPlayer {
 
     override val origin: Any

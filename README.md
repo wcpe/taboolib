@@ -13,10 +13,10 @@ TabooLib is a cross-platform Kotlin and Java framework for Minecraft server plug
 
 ## 从哪里开始
 
-[WCPE 版框架](https://github.com/wcpe/taboolib)与 Gradle 插件独立发布。入门示例使用 [TabooLib 6.4.3](https://github.com/wcpe/taboolib/releases/tag/v6.4.3) 和 [Gradle 插件 3.0.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.0.0)。Kotlin `2.3.21` 和协程 `1.8.1` 与 Bukkit Provider 6.4.3 保持一致。
+[WCPE 版框架](https://github.com/wcpe/taboolib)与 Gradle 插件独立发布。入门示例使用 [TabooLib 6.4.7](https://github.com/wcpe/taboolib/releases/tag/v6.4.7) 和 [Gradle 插件 3.0.2](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.0.2)。Kotlin `2.3.21` 和协程 `1.8.1` 与 通用 Provider 6.4.7 保持一致。
 
 - **开发插件**　跟随[入门示例](docs/getting-started.md)配置 Gradle，在 Paper 上验证[业务入口](#一个最小的业务入口)，再按需查阅[模块指南](#模块指南)。
-- **部署插件**　示例默认生成 Bukkit 共享瘦包，依赖名为 `TabooLib` 的前置插件。下载 [TabooLibProvider-6.4.3.jar](https://github.com/wcpe/taboolib/releases/download/v6.4.3/TabooLibProvider-6.4.3.jar)，与业务插件一起放进服务端的 `plugins/`。其他平台和升级步骤见 [Provider 部署指南](docs/provider.md)。
+- **部署插件**　示例默认生成 Bukkit 共享瘦包，依赖名为 `TabooLib` 的前置插件。下载 [TabooLibProvider-6.4.7.jar](https://github.com/wcpe/taboolib/releases/download/v6.4.7/TabooLibProvider-6.4.7.jar)，与业务插件一起放进服务端的 `plugins/`。其他平台和升级步骤见 [Provider 部署指南](docs/provider.md)。
 - **发布独立包**　在业务工程的 `env` 中设置 `sharedTabooLib = false` 和 `bundleModules = true`，再在未安装 Provider 的测试服验证。
 - **维护框架**　先了解[模块分层与启动过程](docs/ARCHITECTURE.md)，再[构建框架](#构建框架)并按[贡献指南](CONTRIBUTING.md)选择测试。
 
@@ -35,7 +35,7 @@ object Greeting : Plugin() {
 }
 ```
 
-Gradle 插件 ID 为 `top.wcpe.taboolib`，框架模块坐标形如 `top.wcpe.taboolib:common:6.4.3`。业务代码继续使用 `taboolib.*` 包名。
+Gradle 插件 ID 为 `top.wcpe.taboolib`，框架模块坐标形如 `top.wcpe.taboolib:common:6.4.7`。业务代码继续使用 `taboolib.*` 包名。
 
 ## 模块指南
 
@@ -53,7 +53,7 @@ Gradle 插件 ID 为 `top.wcpe.taboolib`，框架模块坐标形如 `top.wcpe.ta
 ./gradlew :provider:providerJar
 ```
 
-Bukkit Provider 输出到 `provider/build/libs/`。跨模块验证、真实服务端测试和文档站预览分别见[贡献指南](CONTRIBUTING.md)、[架构文档](docs/ARCHITECTURE.md)和[站点维护说明](website/README.md)。
+当前源码将 Bukkit（含 Folia）、BungeeCord、Velocity 和 AfyBroker 共用的 `TabooLibProvider-<版本>.jar` 输出到 `provider/build/libs/`。从 6.4.7 起，每个版本仅需下载一份 Provider。跨模块验证、真实服务端测试和文档站预览分别见[贡献指南](CONTRIBUTING.md)、[架构文档](docs/ARCHITECTURE.md)和[站点维护说明](website/README.md)。
 
 ## 参与项目
 

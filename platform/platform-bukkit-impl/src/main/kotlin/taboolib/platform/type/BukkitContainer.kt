@@ -28,7 +28,8 @@ class BukkitContainer(val plugin: Plugin) : OpenContainer {
         } else {
             "${plugin::class.java.groupId}.${taboolibId}.common.OpenAPI"
         }
-        if (Folia.isFolia && sharedFramework) Class.forName(name, false, plugin.javaClass.classLoader) else Class.forName(name)
+        // Folia 混装时，两类入口都要从目标加载器解析，避免回调落到同名的其他插件。
+        if (Folia.isFolia) Class.forName(name, false, plugin.javaClass.classLoader) else Class.forName(name)
     } catch (ex: ClassNotFoundException) {
         // 仅在调试模式下输出错误信息
         if (PrimitiveSettings.IS_DEBUG_MODE) {
@@ -38,7 +39,7 @@ class BukkitContainer(val plugin: Plugin) : OpenContainer {
         null
     }
 
-    // 使用目标加载器和固定的 Object[] 签名，避免按运行时 String[] 错配移除操作。
+    // 按声明的 Object[] 签名查找。停服时目标包可能已关闭，不能依赖重新扫描字节码。
     private val dispatch by lazy { api?.getMethod("call", String::class.java, Array<Any>::class.java) }
 
     override fun isValid(): Boolean {
@@ -53,7 +54,7 @@ class BukkitContainer(val plugin: Plugin) : OpenContainer {
         // 派发失败不得伪装成取消：NoSuchMethodException 是目标插件死体/版本错位的证据，
         // 吞成 OpenResult.failed() 会被派发方按「主动取消」论处吞掉入站包毒杀全服管线。
         // 异常照常抛出，由派发方隔离失败域（逐出容器）而非吞包。
-        val result = if (Folia.isFolia && sharedFramework) {
+        val result = if (Folia.isFolia) {
             dispatch?.invoke(null, name, args)
         } else {
             api?.invokeMethod<Any>("call", name, args, isStatic = true, remap = false)

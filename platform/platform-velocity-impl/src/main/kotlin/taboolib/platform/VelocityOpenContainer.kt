@@ -1,7 +1,9 @@
 package taboolib.platform
 
+import com.velocitypowered.api.plugin.PluginContainer
 import taboolib.common.Inject
 import taboolib.common.OpenContainer
+import taboolib.common.SharedOpenContainer
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
@@ -13,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * TabooLib
- * taboolib.platform.VelocityIO
+ * taboolib.platform.VelocityOpenContainer
  *
  * @author sky
  * @since 2021/6/14 11:10 下午
@@ -27,24 +29,21 @@ class VelocityOpenContainer : PlatformOpenContainer {
 
     override fun getOpenContainers(): List<OpenContainer> {
         return VelocityPlugin.getInstance().server.pluginManager.plugins
-            .filter { it.instance.orElse(null)?.javaClass?.name?.endsWith("platform.VelocityPlugin") == true && it.description.name.orNull() != pluginId }
-            .mapNotNull {
-                pluginContainer.computeIfAbsent(it.description.id) { _ -> VelocityContainer(it) }
-            }.filter {
-                it.isValid
-            }
+            .filter { it.description.id != pluginId }
+            .mapNotNull { container(it) }
+            .filter { it.isValid }
     }
 
     override fun getOpenContainer(name: String): OpenContainer? {
-        if (pluginContainer.containsKey(name)) {
-            return pluginContainer[name]
-        }
-        val plugin = VelocityPlugin.getInstance().server.pluginManager.getPlugin(name).orNull()
-        if (plugin != null && plugin.javaClass.name.endsWith("platform.VelocityPlugin")) {
-            val container = VelocityContainer(plugin)
-            pluginContainer[name] = container
-            return container
-        }
-        return null
+        return VelocityPlugin.getInstance().server.pluginManager.getPlugin(name).orNull()?.let { container(it) }
+    }
+
+    private fun container(plugin: PluginContainer): OpenContainer? {
+        val name = plugin.description.id
+        val owner = plugin.instance.orNull() ?: return null
+        // 共享消费者的入口由构建插件生成，按父类身份识别。独立包仍通过原有容器回调。
+        if (owner is VelocityPlugin) return SharedOpenContainer(name, owner)
+        if (!owner.javaClass.name.endsWith("platform.VelocityPlugin")) return null
+        return pluginContainer.computeIfAbsent(name) { VelocityContainer(plugin) }
     }
 }

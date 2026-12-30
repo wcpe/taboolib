@@ -2,26 +2,41 @@
 
 从 6.4.0 起，按 [GitHub 正式发布](https://github.com/wcpe/taboolib/releases)记录影响业务插件和服务器部署的变化。日期以正式发布的 UTC 日期为准。构建插件单独发布，版本组合见[入门指南](docs/getting-started.md)。
 
-## 尚未发布
+## 6.4.7 · 2026-12-30
+
+- Bukkit（含 Folia）、BungeeCord、Velocity 和 AfyBroker 共用一份 `TabooLibProvider-<版本>.jar`。Velocity 升级脚本改用无分类器的 Maven 坐标，BungeeCord 与 AfyBroker 共享消费者可用 Gradle 插件 3.0.2 自动生成入口子类。详见[部署指南](docs/provider.md)。
+- 修复旧版 Velocity 自带的 ASM 与框架依赖冲突时提供者无法启动的问题。
+- BungeeCord、Velocity 和 AfyBroker 共享消费者按插件实例查找对方并切换回调上下文，读取配置时优先使用各自的资源。
+- 修复 Folia 混装共享和独立插件时，停服撤销 Kether 注册可能找不到独立插件回调的问题。
+
+[发布附件](https://github.com/wcpe/taboolib/releases/tag/v6.4.7) · [完整差异](https://github.com/wcpe/taboolib/compare/v6.4.6...v6.4.7)
+
+## 6.4.6 · 2026-12-29
+
+- 修复 Folia 上共享提供者与独立打包插件混装时的容器识别和 OpenAPI 回调。
+
+[发布附件](https://github.com/wcpe/taboolib/releases/tag/v6.4.6) · [完整差异](https://github.com/wcpe/taboolib/compare/v6.4.5...v6.4.6)
+
+## 6.4.5 · 2026-12-29
 
 - 修复 Folia 共享框架下 Kether 属性和动作注册的卸载残留。每个消费者只撤销自己的注册，并在覆盖场景恢复仍有效的定义。
-
 - 修复 Velocity 共享消费者从提供者查找自身配置并将语言文件写入提供者目录的问题。资源缺失时不再留下空配置。
 - 共享提供者的测试、快照和正式发布同时校验 Bukkit 与 Velocity 两份 JAR。Velocity 版内嵌 Basic、I18n 及其依赖，Maven 使用 `velocity` 分类器。
 
-- 为按需解析的 Minecraft 语言文件使用独立的共享键，避免混装旧插件时旧版读取第三列出现数组越界。
+[发布附件](https://github.com/wcpe/taboolib/releases/tag/v6.4.5) · [完整差异](https://github.com/wcpe/taboolib/compare/v6.4.4...v6.4.5)
 
+## 6.4.4 · 2026-12-28
+
+- 为按需解析的 Minecraft 语言文件使用独立的共享键，避免混装旧插件时旧版读取第三列出现数组越界。
 - 修复隔离模式下停服时 Reflex 兜底清理找不到类的问题。卸载插件时释放自身的 NMS 读取器、映射器和交换服务登记，避免共享空间保留旧插件加载器。
 - 修复自托管插件开启类加载隔离后，业务入口直接调用 `nmsProxy` 等运行期模块时可能出现的 `NoClassDefFoundError`。
 - Bukkit NMS 支持在 Java 17 及以上预绑定无参浮点方法、整数字段和引用字段非空判断。使用方式见[预绑定读取器](docs/ARCHITECTURE.md#44-bukkit-nms-预绑定读取器)。
-
-[PR #36](https://github.com/wcpe/taboolib/pull/36) 已合入主分支。以下变化尚未包含在 6.4.3 的发行包里。
 
 - **移除 Hytale 平台工程及事件接口会影响兼容性。** 使用 `Platform.HYTALE`、`registerHytaleListener`、`HytaleEventHandler`、`HytaleEcsContext`、`HytaleEventType` 或 `@SubscribeEvent` 的 `eventType`、`eventKey` 参数的项目，需要先移除或隔离相关代码，再重新编译。
 - 框架内部使用的普通 JAR 改到各模块的 `build/plain-libs/`，重定位后的发布构件继续输出到 `build/libs/`。直接取框架构建目录中文件的脚本需确认使用了正确的产物。
 - 测试工作流合并单测、全仓编译、Provider 构建和原生校验。移除构建结束时的产物清理，缩小专用仓库的解析范围，并支持手动预热当前分支的 Gradle 缓存。
 
-[查看 6.4.3 以来的提交](https://github.com/wcpe/taboolib/compare/v6.4.3...main)
+[框架与构建调整 #36](https://github.com/wcpe/taboolib/pull/36) · [完整差异](https://github.com/wcpe/taboolib/compare/v6.4.3...v6.4.4)
 
 ## 6.4.3 · 2026-12-27
 

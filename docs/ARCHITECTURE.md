@@ -210,7 +210,9 @@ private val pending = nmsFieldPresent<PlayerConnection, Vec3D>("awaitingPosition
 |---|---|
 | 构建期内嵌 | 插件打包时已提供匹配的类，可用 `skip-kotlin-download=true` 关闭下载。该开关本身不打包依赖 |
 | 复用可见依赖 | 非隔离模式先探测 Kotlin 和协程。已能解析所需类时，可复用插件自身或其他可见加载器里的类 |
-| 运行期按需加载 | Kotlin 版本不为 `null`、允许下载且需要加载时，解析标准库和 JDK 8 扩展。按需加载协程的分支也在此条件内 |
+| 运行期按需加载 | 标准库缺失时加载标准库和 JDK 8 扩展。协程缺失时单独加载协程，并保留其对标准库的重定位规则 |
+
+`skip-kotlin-download=true` 或旧配置 `kotlin=null` 会关闭两项下载。`kotlin-coroutines=null` 只关闭协程下载。
 
 隔离模式跳过环境探测。若同时启用叶子库共享，加载期间会临时将依赖目标切换到共享加载器。当前 Provider 允许按需加载，内嵌框架模块的服务端首次启动仍可能需要网络。
 
@@ -250,7 +252,7 @@ skip-kotlin-relocate=false
 
 1. 读取实际 jar 的版本配置。共享部署先检查提供者，再检查消费者字节码引用的 Kotlin 与协程包名。
 2. 检查 [TabooLib](https://github.com/wcpe/taboolib/blob/main/common/src/main/java/taboolib/common/TabooLib.java) 的探测目标。源码中 `isKotlinEnvironment()` 和 `isKotlinCoroutinesEnvironment()` 分别通过 `ClassAppender.getClassLoader()` 查找 `kotlin.Lazy` 和 `kotlinx.coroutines.CoroutineScope`。打包时这些字符串可以一同重定位，Provider 实际探测的是对应版本包中的类。
-3. 若标准库可见而协程缺失，检查协程由谁提供。当前实现只有在进入 Kotlin 加载分支时才会下载协程。跳过标准库下载的工程也要确保所需的协程类可见。
+3. 若标准库可见而协程缺失，检查打包模式和下载开关。共享包应对齐提供者，独立包可自行补齐目标版本。旧独立包需要重新构建才能使用分开探测和加载的逻辑。
 4. 保留 `RuntimeEnv.warmupKotlinCoroutines()`。启动阶段预热能避免 `Dispatchers` 或 `CoroutineExceptionHandler` 在登录异步线程首次初始化时使用不合适的类加载上下文。
 
 ### 6.5 手工拼装插件的失败案例

@@ -36,26 +36,16 @@ public class RuntimeEnv {
      */
     static void init() {
         PrimitiveIO.debug("RuntimeEnv 加载完成，用时 {0} 毫秒。", TabooLib.execution(() -> {
-            List<JarRelocation> rel = new ArrayList<>();
-            // skip-kotlin-download（内嵌场景）与版本为 null 都关闭下载；重定向命名空间不受下载开关影响
-            boolean loadKotlin = !KOTLIN_VERSION.equals("null") && !PrimitiveSettings.SKIP_KOTLIN_DOWNLOAD;
-            boolean loadKotlinCoroutines = !KOTLIN_COROUTINES_VERSION.equals("null");
-            // 若未跳过 Kotlin 重定向，则启用重定向
-            // 隔离模式同样需要：TabooLib Gradle 插件打包的插件在构建期已把 kotlin.* 引用重写为 kotlin{ver}.*，
-            // 下载的 Kotlin 若不重定位（保持 kotlin.* 包）就会与引用命名空间对不上，启动时找不到 Kotlin 环境。
-            // （skip-kotlin-relocate=true 的源码式构建不受影响，rel 为空即保持原包名）
-            if (!PrimitiveSettings.SKIP_KOTLIN_RELOCATE) {
-                rel.add(new JarRelocation(KOTLIN_ID + ".", PrimitiveSettings.getRelocatedKotlinVersion() + "."));
-                rel.add(new JarRelocation(KOTLIN_COROUTINES_ID + ".", PrimitiveSettings.getRelocatedKotlinCoroutinesVersion() + "."));
-            }
-            // 非隔离模式下的环境检查
-            // 在隔离模式下不会检查 Kotlin 环境，只要定义版本必定加载
-            if (!PrimitiveSettings.IS_ISOLATED_MODE) {
-                if (TabooLib.isKotlinEnvironment()) loadKotlin = false;
-                if (TabooLib.isKotlinCoroutinesEnvironment()) loadKotlinCoroutines = false;
-            }
-            // 加载 Kotlin 环境
-            if (loadKotlin) {
+            List<String> dependencies = KotlinRuntime.dependencies(
+                    KOTLIN_VERSION, KOTLIN_COROUTINES_VERSION, PrimitiveSettings.SKIP_KOTLIN_DOWNLOAD,
+                    PrimitiveSettings.IS_ISOLATED_MODE, TabooLib::isKotlinEnvironment, TabooLib::isKotlinCoroutinesEnvironment);
+            if (!dependencies.isEmpty()) {
+                // 即使只补协程，也要重定位其对标准库的引用。隔离模式与构建期使用相同的包名。
+                List<JarRelocation> rel = new ArrayList<>();
+                if (!PrimitiveSettings.SKIP_KOTLIN_RELOCATE) {
+                    rel.add(new JarRelocation(KOTLIN_ID + ".", PrimitiveSettings.getRelocatedKotlinVersion() + "."));
+                    rel.add(new JarRelocation(KOTLIN_COROUTINES_ID + ".", PrimitiveSettings.getRelocatedKotlinCoroutinesVersion() + "."));
+                }
                 // 隔离模式 + 启用共享空间时，把 kotlin/协程注入叶子共享加载器而非每插件沙箱，
                 // 由 IsolatedClassLoader 的共享兜底保证各插件可见。加载完成后恢复默认目标。
                 boolean useSharedLeaf = PrimitiveSettings.IS_ISOLATED_MODE && PrimitiveSettings.IS_SHARED_SPACE;
@@ -65,11 +55,8 @@ public class RuntimeEnv {
                 java.net.URLClassLoader sharedLeafLoader = useSharedLeaf ? taboolib.common.classloader.SharedLibrarySpace.join(parent) : null;
                 Object previousLeafTarget = useSharedLeaf ? ClassAppender.setLeafLibraryTarget(sharedLeafLoader) : null;
                 try {
-                    ENV_DEPENDENCY.loadDependency("org.jetbrains.kotlin:kotlin-stdlib:" + KOTLIN_VERSION, false, rel);
-                    ENV_DEPENDENCY.loadDependency("org.jetbrains.kotlin:kotlin-stdlib-jdk8:" + KOTLIN_VERSION, false, rel);
-                    // 加载 Kotlin Coroutines 环境
-                    if (loadKotlinCoroutines) {
-                        ENV_DEPENDENCY.loadDependency("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:" + KOTLIN_COROUTINES_VERSION, false, rel);
+                    for (String dependency : dependencies) {
+                        ENV_DEPENDENCY.loadDependency(dependency, false, rel);
                     }
                 } catch (Throwable e) {
                     throw new RuntimeException(e);

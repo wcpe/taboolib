@@ -62,6 +62,10 @@ kotlin-coroutines=1.8.1
 
 从 6.4.1 起，[共享框架入口](https://github.com/wcpe/taboolib/blob/v6.4.7/common/src/main/java/taboolib/common/SharedFrameworkCheck.java) 取消了版本字符串校验。旧消费者能够进入加载流程，实际兼容性仍取决于使用的类、方法和重定位包名。Kotlin 和协程版本会进入包名。例如上述版本对应 `kotlin2321` 和 `kotlin2321x.coroutines181`。
 
+Provider 只按自身配置加载一套 Kotlin 和协程。共享消费者必须与之对齐。若旧共享包仍引用 `kotlin2321x.coroutines173`，请重建该消费者，勿把多版运行库追加到 Provider。
+
+独立包可以选择不同的协程版本。`bundleModules = true` 只负责内嵌框架模块。保留默认下载与重定位设置时，插件会分别检查标准库和协程，即使已能访问同版标准库，也会自行加载缺少的协程并重定位到自己的目标包名。旧独立包需要更新并重新打包自身的引导模块才能获得此修复。
+
 升级前按[变更记录](../CHANGELOG.md)确认目标版本及平台。在测试服上替换旧 Provider，完整重启并验收每个消费者。出现缺类或缺方法时，先恢复上一组验证通过的 Provider 和业务插件，再按[接入示例](getting-started.md)统一版本并重新编译。运行中替换 JAR 或热重载无法可靠地替换已加载的共享类。
 
 ## 插件作者如何选择打包模式

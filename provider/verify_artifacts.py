@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
@@ -42,6 +43,11 @@ def fields(data: bytes, separator: str = "=") -> dict[str, str]:
 
 def require_entries(jar: ZipFile, name: str, required: set[str]) -> None:
     entries = jar.namelist()
+    # 提供者按版本配置加载一套运行库。主包和平台补充包都不能夹带其他运行库实现。
+    runtime = re.compile(r"kotlin\d*/jvm/internal/Intrinsics\.class|kotlin\d*x/coroutines\d*/(?:CoroutineScope|SupervisorKt)\.class")
+    embedded = [entry for entry in entries if runtime.fullmatch(entry)]
+    if embedded:
+        raise SystemExit(f"{name} 不应内嵌 Kotlin 或协程实现：{embedded}")
     if len(set(entries)) != len(entries):
         raise SystemExit(f"{name} 包含重复条目")
     damaged = jar.testzip()

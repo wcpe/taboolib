@@ -4,11 +4,10 @@ import com.mojang.authlib.GameProfile;
 import io.netty.channel.*;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
-import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -73,7 +72,7 @@ public class MeteorInjector implements Closeable {
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     private final Thread thread;
-    private final Listener serverLoadListener;
+    private final @Nullable Listener serverLoadListener;
     // Netty channels maintained by ServerConnection; used to attach interceptors as soon as they appear.
     private final List<ChannelFuture> channels;
     // Track injected player channels to cleanly remove the handler on shutdown.
@@ -131,16 +130,25 @@ public class MeteorInjector implements Closeable {
         thread.setDaemon(true);
         thread.start();
 
-        // ServerLoadEvent 后补扫一次，捕获插件启用阶段尚未注册的本地通道。
-        serverLoadListener = new Listener() {
-
-            @EventHandler(priority = EventPriority.MONITOR)
-            public void onServerLoad(ServerLoadEvent event) {
-                HandlerList.unregisterAll(this);
-                injectParentHandlers();
-            }
-        };
-        Bukkit.getPluginManager().registerEvents(serverLoadListener, plugin);
+        // ServerLoadEvent 只在 1.13+ 存在。旧版 Paper 回退到首个 tick，避免 Bukkit
+        // 在注册监听器时解析不存在的事件类，同时保留新版本的延迟补扫。
+        Class<? extends Event> serverLoadEventClass = MeteorInjectorEventSupport.findServerLoadEventClass(MeteorInjector.class.getClassLoader());
+        if (serverLoadEventClass != null) {
+            serverLoadListener = new Listener() {};
+            Bukkit.getPluginManager().registerEvent(
+                    serverLoadEventClass,
+                    serverLoadListener,
+                    EventPriority.MONITOR,
+                    (listener, event) -> {
+                        HandlerList.unregisterAll(listener);
+                        injectParentHandlers();
+                    },
+                    plugin
+            );
+        } else {
+            serverLoadListener = null;
+            Bukkit.getScheduler().runTask(plugin, this::injectParentHandlers);
+        }
     }
 
     /**
@@ -232,7 +240,9 @@ public class MeteorInjector implements Closeable {
         }
 
         thread.interrupt();
-        HandlerList.unregisterAll(serverLoadListener);
+        if (serverLoadListener != null) {
+            HandlerList.unregisterAll(serverLoadListener);
+        }
         synchronized (channels) {
             for (ChannelFuture channel : channels) {
                 ChannelPipeline pipeline = channel.channel().pipeline();

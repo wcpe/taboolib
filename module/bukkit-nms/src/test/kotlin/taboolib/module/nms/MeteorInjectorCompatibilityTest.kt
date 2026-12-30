@@ -1,5 +1,6 @@
 package taboolib.module.nms
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
@@ -17,5 +18,13 @@ class MeteorInjectorCompatibilityTest {
         }
 
         assertNull(MeteorInjectorEventSupport.findServerLoadEventClass(loader))
+    }
+
+    @Test
+    fun availableServerLoadEventIsResolved() {
+        val loader = MeteorInjectorEventSupport::class.java.classLoader
+        val expected = Class.forName("org.bukkit.event.server.ServerLoadEvent", false, loader)
+
+        assertEquals(expected, MeteorInjectorEventSupport.findServerLoadEventClass(loader))
     }
 }

@@ -58,7 +58,7 @@ object ProtocolHandler : OpenListener {
      * 当前插件是否已经注入数据包监听器
      */
     fun isInjected(): Boolean {
-        return instance != null || fallbackInstance != null
+        return instance?.isClosed == false || fallbackInstance?.isClosed == false
     }
 
     /**
@@ -73,7 +73,7 @@ object ProtocolHandler : OpenListener {
     fun updateContainer() {
         val owner = Exchanges()[PACKET_LISTENER] as? String
         containers = getOpenContainers().filter {
-            it.name != pluginId && (it.name == owner || Exchanges.contains(PACKET_LISTENER + "/plugin/" + it.name))
+            it !is SharedOpenContainer && it.name != pluginId && (it.name == owner || Exchanges.contains(PACKET_LISTENER + "/plugin/" + it.name))
         }
     }
 
@@ -136,7 +136,8 @@ object ProtocolHandler : OpenListener {
      */
     @Awake(LifeCycle.ENABLE)
     private fun onEnable() {
-        if (TabooLib.isStopped()) {
+        // 同一框架共用注入器和内部事件总线，消费者只注册业务监听。
+        if (TabooLib.isStopped() || TabooLibContext.current().isSharedConsumer) {
             return
         }
         // 所有 TabooLib 6.2 只注入一个数据包监听器
@@ -161,7 +162,7 @@ object ProtocolHandler : OpenListener {
      */
     @Awake(LifeCycle.DISABLE)
     private fun onDisable() {
-        if (TabooLib.isStopped() || !isBukkitServerRunning) {
+        if (TabooLib.isStopped() || TabooLibContext.current().isSharedConsumer || !isBukkitServerRunning) {
             return
         }
         fallbackInstance?.close()
@@ -185,6 +186,7 @@ object ProtocolHandler : OpenListener {
 
     @Awake(LifeCycle.ACTIVE)
     private fun onActive() {
+        if (TabooLibContext.current().isSharedConsumer) return
         if (instance != null || fallbackInstance != null) {
             updateContainer()
         }

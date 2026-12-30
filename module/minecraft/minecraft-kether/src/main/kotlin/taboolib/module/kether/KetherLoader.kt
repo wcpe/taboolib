@@ -7,9 +7,11 @@ import taboolib.common.LifeCycle
 import taboolib.common.TabooLibContext
 import taboolib.common.inject.ClassVisitor
 import taboolib.common.platform.Awake
-import taboolib.common.platform.function.getOpenContainers
 import taboolib.common.platform.function.openContainerService
 import taboolib.common.util.asList
+import taboolib.module.configuration.Config
+import taboolib.module.configuration.Configuration
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * TabooLibKotlin
@@ -22,18 +24,43 @@ import taboolib.common.util.asList
 @Inject
 class KetherLoader : ClassVisitor(0) {
 
+    // 访问器为每个插件单独创建，避免共享单例字段被最后一个消费者覆盖。
+    @Config("kether.yml")
+    internal var locale: Configuration? = null
+
     override fun visit(method: ClassMethod, owner: ReflexClass) {
-        if (method.isAnnotationPresent(KetherParser::class.java) && method.returnType == ScriptActionParser::class.java) {
-            if (TabooLibContext.isFrameworkClass(owner.name.orEmpty()) && sharedKetherContainer() != null) return
-            val instance = findInstance(owner)
+        val isParser = method.isAnnotationPresent(KetherParser::class.java) && method.returnType == ScriptActionParser::class.java
+        val isProperty = method.isAnnotationPresent(KetherProperty::class.java) && method.returnType == ScriptProperty::class.java
+        if (!isParser && !isProperty) return
+        val name = owner.name.orEmpty()
+        if (!TabooLibContext.isFrameworkClass(name)) {
+            registerDefinition(method, owner, isParser)
+            return
+        }
+        // 代理平台可能由消费者首次补齐 Kether。只跳过已经成功登记的框架定义，
+        // 首次发现时归引导上下文所有，避免该消费者卸载时一并撤销内置动作。
+        val key = "$name#${method.name}"
+        if (!frameworkDefinitions.add(key)) return
+        val previous = TabooLibContext.bind(TabooLibContext.framework())
+        try {
+            registerDefinition(method, owner, isParser)
+        } catch (error: Throwable) {
+            frameworkDefinitions.remove(key)
+            throw error
+        } finally {
+            TabooLibContext.unbind(previous)
+        }
+    }
+
+    private fun registerDefinition(method: ClassMethod, owner: ReflexClass, isParser: Boolean) {
+        val instance = findInstance(owner)
+        if (isParser) {
             val parser = (if (instance == null) method.invokeStatic() else method.invoke(instance)) as ScriptActionParser<*>
             val annotation = method.getAnnotation(KetherParser::class.java)
             val value = annotation.property<Any>("value")?.asList()?.toTypedArray() ?: arrayOf()
             val namespace = annotation.property("namespace", "kether")
             registerParser(parser, value, namespace, annotation.property("shared", false))
-        } else if (method.isAnnotationPresent(KetherProperty::class.java) && method.returnType == ScriptProperty::class.java) {
-            if (TabooLibContext.isFrameworkClass(owner.name.orEmpty()) && sharedKetherContainer() != null) return
-            val instance = findInstance(owner)
+        } else {
             val property = (if (instance == null) method.invokeStatic() else method.invoke(instance)) as ScriptProperty<*>
             val annotation = method.getAnnotation(KetherProperty::class.java)
             val bind = annotation.type("bind").instance ?: error("KetherProperty bind is null")
@@ -47,6 +74,8 @@ class KetherLoader : ClassVisitor(0) {
 
     @Inject
     companion object {
+
+        private val frameworkDefinitions = ConcurrentHashMap.newKeySet<String>()
 
         // 对外共享一个回调地址，撤销记录仍属于注册插件，不能因一个消费者关闭而全部撤销。
         @Suppress("UNCHECKED_CAST")
@@ -64,7 +93,7 @@ class KetherLoader : ClassVisitor(0) {
         @Awake(LifeCycle.DISABLE)
         private fun cancel() {
             SharedKetherRegistrations.current()?.let { it.close(); return }
-            getOpenContainers().forEach { remote ->
+            openContainerService.externalContainers().forEach { remote ->
                 sharedParser.forEach {
                     remote.call(StandardChannel.REMOTE_REMOVE_ACTION, arrayOf(it.first, it.second))
                 }
@@ -81,7 +110,7 @@ class KetherLoader : ClassVisitor(0) {
             consumer?.let { SharedKetherRegistrations.of(it).parser(names, namespace, parser, shared) }
             if (shared) {
                 sharedParser += names to namespace
-                getOpenContainers().forEach {
+                openContainerService.externalContainers().forEach {
                     it.call(StandardChannel.REMOTE_ADD_ACTION, arrayOf(openContainerService.localContainerName, names, namespace))
                 }
             }
@@ -95,8 +124,8 @@ class KetherLoader : ClassVisitor(0) {
             if (shared) {
                 val name = propertyAddress(bind)
                 sharedScriptProperty += name to property.id
-                getOpenContainers().forEach {
-                    it.call(StandardChannel.REMOTE_ADD_PROPERTY, arrayOf(openContainerService.localContainerName, name, property))
+                openContainerService.externalContainers().forEach {
+                    it.call(StandardChannel.REMOTE_ADD_PROPERTY, arrayOf(openContainerService.localContainerName, name, property.dispatcher))
                 }
             }
             if (consumer == null) Kether.addScriptProperty(bind, property)

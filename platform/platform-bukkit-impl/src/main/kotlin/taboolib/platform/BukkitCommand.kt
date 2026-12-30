@@ -16,6 +16,7 @@ import org.tabooproject.reflex.Reflex.Companion.getProperty
 import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import org.tabooproject.reflex.Reflex.Companion.setProperty
 import taboolib.common.Inject
+import taboolib.common.TabooLibContext
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
@@ -30,6 +31,7 @@ import taboolib.common.platform.function.submit
 import taboolib.common.platform.service.PlatformCommand
 import taboolib.common.util.unsafeLazy
 import java.lang.reflect.Constructor
+import java.util.IdentityHashMap
 
 /**
  * TabooLib
@@ -62,6 +64,13 @@ class BukkitCommand : PlatformCommand {
 
     val registeredCommands = ArrayList<CommandStructure>()
 
+    private val sharedCommands: SharedCommands?
+        get() {
+            val context = TabooLibContext.current()
+            if (!context.isSharedConsumer) return null
+            return context.resource(SharedCommands::class.java) { SharedCommands(knownCommands) }
+        }
+
     private var isSupportedUnknownCommand = false
 
     override fun registerCommand(
@@ -74,7 +83,7 @@ class BukkitCommand : PlatformCommand {
             val pluginCommand = constructor.newInstance(command.name, plugin)
             // 命令回调在服务端命令线程上触发，线程无上下文绑定；
             // 共享框架模式下必须随命令携带注册时的插件上下文（捕获在注册点发生）
-            val captured = taboolib.common.TabooLibContext.current()
+            val captured = TabooLibContext.current()
             pluginCommand.setExecutor { sender, _, label, args ->
                 val prev = taboolib.common.TabooLibContext.bind(captured)
                 try {
@@ -106,16 +115,21 @@ class BukkitCommand : PlatformCommand {
                 pluginCommand.setProperty("permissionMessage", Component.text(permissionMessage))
             }
             // 注册权限
+            val shared = sharedCommands
             fun registerPermission(permission: String, default: PermissionDefault) {
-                if (Bukkit.getPluginManager().getPermission(permission) == null) {
+                val existing = Bukkit.getPluginManager().getPermission(permission)
+                if (existing == null) {
                     try {
                         val p = Permission(permission, org.bukkit.permissions.PermissionDefault.values()[default.ordinal])
                         Bukkit.getPluginManager().addPermission(p)
+                        shared?.track(p, created = true)
                         Bukkit.getPluginManager().recalculatePermissionDefaults(p)
                         p.recalculatePermissibles()
                     } catch (t: Throwable) {
                         t.printStackTrace()
                     }
+                } else {
+                    shared?.track(existing, created = false)
                 }
             }
             registerPermission(permission, command.permissionDefault)
@@ -123,11 +137,16 @@ class BukkitCommand : PlatformCommand {
                 registerPermission(it.key, it.value)
             }
             // 注册命令
-            knownCommands.remove(command.name)
-            knownCommands["${plugin.name.lowercase()}:${pluginCommand.name}"] = pluginCommand
-            knownCommands[pluginCommand.name] = pluginCommand
-            pluginCommand.aliases.forEach {
-                knownCommands[it] = pluginCommand
+            val qualified = "${plugin.name.lowercase()}:${pluginCommand.name}"
+            if (shared != null) {
+                shared.put(qualified, pluginCommand)
+                shared.put(pluginCommand.name, pluginCommand)
+                pluginCommand.aliases.forEach { shared.put(it, pluginCommand) }
+            } else {
+                knownCommands.remove(command.name)
+                knownCommands[qualified] = pluginCommand
+                knownCommands[pluginCommand.name] = pluginCommand
+                pluginCommand.aliases.forEach { knownCommands[it] = pluginCommand }
             }
             pluginCommand.register(commandMap)
             // 1.8 patch
@@ -143,7 +162,13 @@ class BukkitCommand : PlatformCommand {
     }
 
     override fun unregisterCommand(command: String) {
-        knownCommands.remove(command)
+        val shared = sharedCommands
+        if (shared != null) {
+            shared.remove(command)
+            shared.remove("${plugin.name.lowercase()}:$command")
+        } else {
+            knownCommands.remove(command)
+        }
         sync()
     }
 
@@ -191,5 +216,57 @@ class BukkitCommand : PlatformCommand {
         var permissionProvider: (command: CommandStructure) -> String = { command ->
             "${BukkitPlugin.getInstance().name.lowercase()}.command.${command.name}.use"
         }
+    }
+}
+
+/** 共享消费者按注册顺序管理同名命令。平台已有的权限始终由原注册方管理。 */
+private class SharedCommands(private val known: MutableMap<String, Command>) : AutoCloseable {
+
+    companion object {
+        private val commands = mutableMapOf<String, LinkedHashMap<SharedCommands, PluginCommand>>()
+        private val references = IdentityHashMap<Permission, Int>()
+    }
+
+    private val names = mutableSetOf<String>()
+    private val permissions = mutableSetOf<Permission>()
+
+    fun put(name: String, command: PluginCommand) {
+        val entries = commands.getOrPut(name) { linkedMapOf() }
+        entries.remove(this)
+        entries[this] = command
+        names += name
+        known[name] = command
+    }
+
+    fun remove(name: String) {
+        val entries = commands[name] ?: return
+        val removed = entries.remove(this) ?: return
+        names.remove(name)
+        if (entries.isEmpty()) commands.remove(name)
+        // 只回退自己仍占用的键，避免覆盖后来接管该名称的其他插件。
+        if (known[name] === removed) {
+            val previous = entries.values.lastOrNull()
+            if (previous == null) known.remove(name) else known[name] = previous
+        }
+    }
+
+    fun track(permission: Permission, created: Boolean) {
+        if (!created && permission !in references) return
+        if (permissions.add(permission)) references[permission] = (references[permission] ?: 0) + 1
+    }
+
+    override fun close() {
+        names.toList().forEach(::remove)
+        val manager = Bukkit.getPluginManager()
+        for (permission in permissions) {
+            val remaining = (references[permission] ?: continue) - 1
+            if (remaining > 0) {
+                references[permission] = remaining
+            } else {
+                references.remove(permission)
+                if (manager.getPermission(permission.name) === permission) manager.removePermission(permission)
+            }
+        }
+        permissions.clear()
     }
 }

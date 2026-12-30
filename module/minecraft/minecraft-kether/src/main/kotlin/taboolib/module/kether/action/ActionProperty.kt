@@ -35,7 +35,7 @@ object ActionProperty {
 
     fun getScriptProperty(obj: Any, key: String): Any? {
         for (property in getScriptProperty(obj)) {
-            val result = (property as ScriptProperty<Any>).read(obj, key)
+            val result = (property.dispatcher as ScriptProperty<Any>).read(obj, key)
             if (result.isSuccessful) {
                 return result.value
             }
@@ -60,7 +60,7 @@ object ActionProperty {
                 frame.newFrame(value).run<Any?>().thenAccept close@{ value ->
                     val propertyList = getScriptProperty(instance)
                     for (property in propertyList) {
-                        val result = (property as ScriptProperty<Any>).write(instance, key, value)
+                        val result = (property.dispatcher as ScriptProperty<Any>).write(instance, key, value)
                         if (result.isSuccessful) {
                             future.complete(null)
                             return@close
@@ -95,7 +95,7 @@ object ActionProperty {
                 }
                 val propertyList = getScriptProperty(instance)
                 for (property in propertyList) {
-                    val result = (property as ScriptProperty<Any>).read(instance, key)
+                    val result = (property.dispatcher as ScriptProperty<Any>).read(instance, key)
                     if (result.isSuccessful) {
                         return@thenApply result.value
                     }

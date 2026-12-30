@@ -1,5 +1,6 @@
 package taboolib.common.event
 
+import taboolib.common.TabooLibContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentSkipListMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -49,7 +50,7 @@ interface InternalEventBus {
             val registeredListeners = ConcurrentHashMap<Class<*>, MutableMap<Int, MutableList<RegisteredListener>>>()
 
             override fun isListening(cls: Class<*>): Boolean {
-                return registeredListeners.containsKey(cls) && registeredListeners[cls]!!.any { it.value.isNotEmpty() }
+                return registeredListeners[cls]?.values?.any { it.isNotEmpty() } == true
             }
 
             override fun <T : InternalEvent> call(event: T) {
@@ -65,22 +66,55 @@ interface InternalEventBus {
 
             @Suppress("UNCHECKED_CAST")
             override fun <T : InternalEvent> listen(cls: Class<T>, priority: Int, ignoreCancelled: Boolean, listener: (event: T) -> Unit): InternalListener {
-                val registeredListener = RegisteredListener(cls, priority, ignoreCancelled, listener as (Any) -> Unit)
-                registeredListeners.getOrPut(cls) { ConcurrentSkipListMap() }.getOrPut(priority) { CopyOnWriteArrayList() }.add(registeredListener)
-                return registeredListener
+                val context = TabooLibContext.current()
+                // 登记与释放互斥，避免关闭时漏掉刚加入总线的监听。
+                synchronized(context) {
+                    val scope = if (context.isSharedConsumer) context.resource(ListenerScope::class.java, ::ListenerScope) else null
+                    val registered = RegisteredListener(cls, priority, ignoreCancelled, listener as (Any) -> Unit, context, scope)
+                    registeredListeners.compute(cls) { _, current ->
+                        val entries = current ?: ConcurrentSkipListMap()
+                        entries.getOrPut(priority) { CopyOnWriteArrayList() }.add(registered)
+                        entries
+                    }
+                    scope?.listeners?.add(registered)
+                    return registered
+                }
             }
 
             /** 已注册的监听器 */
-            inner class RegisteredListener(val cls: Class<*>, val priority: Int, val ignoreCancelled: Boolean, val listener: (event: Any) -> Unit) : InternalListener {
+            inner class RegisteredListener(
+                val cls: Class<*>, val priority: Int, val ignoreCancelled: Boolean, val listener: (event: Any) -> Unit,
+                val context: TabooLibContext, val scope: ListenerScope?
+            ) : InternalListener {
 
                 override fun cancel() {
-                    registeredListeners[cls]?.get(priority)?.remove(this)
+                    scope?.listeners?.remove(this)
+                    registeredListeners.computeIfPresent(cls) { _, entries ->
+                        val bucket = entries[priority]
+                        if (bucket != null && bucket.remove(this) && bucket.isEmpty()) entries.remove(priority)
+                        entries.takeUnless { it.isEmpty() }
+                    }
                 }
 
                 fun invoke(event: Any) {
-                    listener(event)
+                    if (scope == null) return listener(event)
+                    if (!scope.listeners.contains(this)) return
+                    val previous = TabooLibContext.bind(context)
+                    try {
+                        listener(event)
+                    } finally {
+                        TabooLibContext.unbind(previous)
+                    }
                 }
             }
         }
+    }
+}
+
+private class ListenerScope : AutoCloseable {
+    val listeners = ConcurrentHashMap.newKeySet<InternalListener>()
+
+    override fun close() {
+        listeners.forEach { it.cancel() }
     }
 }

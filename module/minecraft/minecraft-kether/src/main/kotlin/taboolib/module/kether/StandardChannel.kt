@@ -4,6 +4,7 @@ import org.tabooproject.reflex.Reflex.Companion.getProperty
 import taboolib.common.Inject
 import taboolib.common.OpenListener
 import taboolib.common.OpenResult
+import taboolib.common.TabooLibContext
 import taboolib.common.io.groupId
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
@@ -61,11 +62,19 @@ object StandardChannel : OpenListener {
             }
             REMOTE_ADD_ACTION -> {
                 val remote = getOpenContainer(data[0].toString()) ?: error("Unknown container ${data[0]} (${data.contentDeepToString()})")
-                data[1].asList().forEach { Kether.addAction(it, RemoteActionParser(remote, it, data[2].toString()), data[2].toString()) }
+                val names = data[1].asList()
+                val namespace = data[2].toString()
+                if (TabooLibContext.isSharedFramework()) {
+                    SharedKetherRegistrations.remoteActions(names, namespace, remote)
+                } else names.forEach { Kether.addAction(it, RemoteActionParser(remote, it, namespace), namespace) }
                 OpenResult.successful()
             }
             REMOTE_REMOVE_ACTION -> {
-                data[0].asList().forEach { Kether.removeAction(it, data[1].toString()) }
+                val names = data[0].asList()
+                val namespace = data[1].toString()
+                if (TabooLibContext.isSharedFramework()) {
+                    SharedKetherRegistrations.remoteActions(names, namespace, null)
+                } else names.forEach { Kether.removeAction(it, namespace) }
                 OpenResult.successful()
             }
             REMOTE_ADD_PROPERTY -> {
@@ -73,7 +82,11 @@ object StandardChannel : OpenListener {
                 var bind = data[1].toString()
                 bind = if (bind.startsWith("@")) "$groupId${bind.substring(1)}" else bind
                 try {
-                    Kether.addScriptProperty(Class.forName(bind), RemoteScriptProperty(remote, data[2], data[2].getProperty("id")!!))
+                    val type = Class.forName(bind)
+                    val property = RemoteScriptProperty(remote, data[2], data[2].getProperty("id")!!)
+                    if (TabooLibContext.isSharedFramework()) {
+                        SharedKetherRegistrations.remoteProperty(type, property.id, property)
+                    } else Kether.addScriptProperty(type, property)
                     OpenResult.successful()
                 } catch (ex: ClassNotFoundException) {
                     OpenResult.failed()
@@ -83,7 +96,11 @@ object StandardChannel : OpenListener {
                 var bind = data[0].toString()
                 bind = if (bind.startsWith("@")) "$groupId${bind.substring(1)}" else bind
                 try {
-                    Kether.removeScriptProperty(Class.forName(bind), data[1].toString())
+                    val type = Class.forName(bind)
+                    val id = data[1].toString()
+                    if (TabooLibContext.isSharedFramework()) {
+                        SharedKetherRegistrations.remoteProperty(type, id, null)
+                    } else Kether.removeScriptProperty(type, id)
                     OpenResult.successful()
                 } catch (ex: ClassNotFoundException) {
                     OpenResult.failed()

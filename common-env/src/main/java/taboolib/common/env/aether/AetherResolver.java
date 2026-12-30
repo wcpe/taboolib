@@ -16,6 +16,8 @@ import org.eclipse.aether.graph.DependencyNode;
 import org.eclipse.aether.impl.DefaultServiceLocator;
 import org.eclipse.aether.repository.LocalRepository;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.resolution.ArtifactRequest;
+import org.eclipse.aether.resolution.ArtifactResolutionException;
 import org.eclipse.aether.resolution.DependencyRequest;
 import org.eclipse.aether.resolution.DependencyResolutionException;
 import org.eclipse.aether.resolution.DependencyResult;
@@ -55,6 +57,12 @@ public class AetherResolver {
     private final RepositorySystem repository;
     private final DefaultRepositorySystemSession session;
     private final List<RemoteRepository> repositories;
+
+    AetherResolver(RepositorySystem repository, DefaultRepositorySystemSession session, List<RemoteRepository> repositories) {
+        this.repository = repository;
+        this.session = session;
+        this.repositories = repositories;
+    }
 
     public AetherResolver(String repo) {
         this.repository = createRepositorySystem();
@@ -113,18 +121,22 @@ public class AetherResolver {
     }
 
     public List<File> resolve(@NotNull String library, List<DependencyScope> scope, boolean isTransitive, boolean ignoreOptional) {
-        Dependency dependency = new Dependency(new DefaultArtifact(library), null);
-        DependencyResult result;
+        DefaultArtifact artifact = new DefaultArtifact(library);
         try {
-            DependencyRequest dependencyRequest = getDependencyRequest(dependency, scope, isTransitive, ignoreOptional);
-            result = this.repository.resolveDependencies(this.session, dependencyRequest);
-        } catch (DependencyResolutionException ex) {
-            throw new RuntimeException("Error resolving libraries", ex);
+            // 依赖过滤器在收集依赖图之后生效。单包请求直接解析构件，避免读取无关的父 POM。
+            if (!isTransitive) {
+                ArtifactRequest request = new ArtifactRequest(artifact, repositories, null);
+                return Collections.singletonList(repository.resolveArtifact(session, request).getArtifact().getFile());
+            }
+            DependencyRequest request = getDependencyRequest(new Dependency(artifact, null), scope, ignoreOptional);
+            DependencyResult result = repository.resolveDependencies(session, request);
+            return result.getArtifactResults().stream().map(it -> it.getArtifact().getFile()).collect(Collectors.toList());
+        } catch (ArtifactResolutionException | DependencyResolutionException ex) {
+            throw new RuntimeException("依赖解析失败：" + library, ex);
         }
-        return result.getArtifactResults().stream().map(it -> it.getArtifact().getFile()).collect(Collectors.toList());
     }
 
-    private @NotNull DependencyRequest getDependencyRequest(Dependency dependency, List<DependencyScope> scope, boolean isTransitive, boolean ignoreOptional) {
+    private @NotNull DependencyRequest getDependencyRequest(Dependency dependency, List<DependencyScope> scope, boolean ignoreOptional) {
         return new DependencyRequest(new CollectRequest(dependency, null, repositories), new DependencyFilter() {
             boolean self = true;
 
@@ -135,8 +147,6 @@ public class AetherResolver {
                     self = false;
                     return true;
                 }
-                // 子依赖传递
-                if (!isTransitive) return false;
                 // 忽略可选依赖
                 if (ignoreOptional && node.getDependency().isOptional()) return false;
                 // 依赖作用域过滤

@@ -13,14 +13,18 @@ import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import taboolib.common.Inject
 import taboolib.common.LifeCycle
+import taboolib.common.TabooLibContext
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Ghost
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.event.SubscribeEvent
+import taboolib.common.platform.function.schedulerService
 import taboolib.common.platform.function.submit
 import taboolib.common.platform.function.submitAsync
+import taboolib.common.platform.function.submitEntityOwned
 import taboolib.module.ui.type.impl.ChestImpl
+import taboolib.module.ui.virtual.InventoryHandler
 import taboolib.platform.util.isNotAir
 import taboolib.platform.util.setMeta
 
@@ -30,6 +34,28 @@ internal object ClickListener {
 
     @Awake(LifeCycle.DISABLE)
     fun onDisable() {
+        val owner = TabooLibContext.current()
+        if (owner.isSharedConsumer) {
+            // 停用中的插件不能再提交任务。由仍在运行的提供者逐个检查菜单的实际归属。
+            val previous = TabooLibContext.bind(TabooLibContext.framework())
+            try {
+                Bukkit.getOnlinePlayers().forEach { player ->
+                    submitEntityOwned(player) {
+                        val top = InventoryViewProxy.getTopInventory(player.openInventory)
+                        if ((MenuHolder.fromInventory(top) as? ChestImpl)?.pluginContext === owner) {
+                            player.closeInventory()
+                        }
+                        val remote = InventoryHandler.playerRemoteInventoryMap[player.name]
+                        if (remote != null && (MenuHolder.fromInventory(remote.inventory) as? ChestImpl)?.pluginContext === owner) {
+                            remote.close()
+                        }
+                    }
+                }
+            } finally {
+                TabooLibContext.unbind(previous)
+            }
+            return
+        }
         Bukkit.getOnlinePlayers().forEach {
             if (MenuHolder.fromInventory(InventoryViewProxy.getTopInventory(it.openInventory)) != null) {
                 it.closeInventory()
@@ -42,11 +68,16 @@ internal object ClickListener {
         val builder = MenuHolder.fromInventory(e.inventory) as? ChestImpl ?: return
         val player = e.player as Player
         // 构建回调
-        submit {
+        val build = {
             builder.withPluginContext {
                 builder.buildCallback(player, e.inventory)
                 builder.finalBuildCallback(player, e.inventory)
             }
+        }
+        if (schedulerService?.isRegionized() == true) {
+            submitEntityOwned(player, delay = 1) { build() }
+        } else {
+            submit { build() }
         }
         // 异步构建回调
         submitAsync {

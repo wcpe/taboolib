@@ -1,0 +1,53 @@
+package suite.@suffix@
+
+import taboolib.common.LifeCycle
+import taboolib.common.TabooLib
+import taboolib.common.TabooLibContext
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Properties
+import java.util.concurrent.ConcurrentHashMap
+
+/** 同一检查重复运行时保留失败，结果文件一次性替换，避免驱动读到尚未写完的记录。 */
+internal class ProbeReport(private val id: String, private val platform: () -> String) {
+
+    val owner = TabooLibContext.current()
+    val outcomes = ConcurrentHashMap<String, String>()
+    val phases = ArrayList<LifeCycle>()
+    val folder = File(requireNotNull(System.getProperty("shared.test.results")) { "测试插件仅供隔离验收驱动使用" })
+
+    fun watchShutdown() {
+        TabooLib.registerLifeCycleTask(LifeCycle.DISABLE, Int.MAX_VALUE) {
+            phases += TabooLib.getCurrentLifeCycle()
+            checkCase("shutdown") {
+                check(TabooLibContext.current() === owner && outcomes.containsKey("disable"))
+                check(phases == listOf(LifeCycle.LOAD, LifeCycle.ENABLE, LifeCycle.ACTIVE, LifeCycle.DISABLE))
+            }
+            save("disable")
+        }
+    }
+
+    fun checkCase(key: String, block: () -> Unit) {
+        try {
+            block()
+            outcomes.putIfAbsent(key, "PASS")
+        } catch (error: Throwable) {
+            outcomes[key] = "FAIL ${error.javaClass.name} ${error.message}"
+            error.printStackTrace()
+        }
+    }
+
+    fun save(stage: String) {
+        val data = Properties()
+        data.putAll(outcomes)
+        data.setProperty("status", if (outcomes.isNotEmpty() && outcomes.values.all { it == "PASS" }) "PASS" else "FAIL")
+        data.setProperty("message", "$id $stage")
+        data.setProperty("phases", phases.joinToString(","))
+        data.setProperty("finder", owner.classFinder.javaClass.name)
+        data.setProperty("platform", platform())
+        val tmp = Files.createTempFile(folder.toPath(), id, ".tmp")
+        Files.newOutputStream(tmp).use { data.store(it, null) }
+        Files.move(tmp, folder.resolve("$id-$stage.properties").toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+}

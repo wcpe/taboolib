@@ -33,7 +33,7 @@ fun Player.inputSign(lines: Array<String> = arrayOf(), callback: (lines: Array<S
         sendSignChange(location, lines.formatSign(3))
     }
     // 注册回调函数
-    NMSSignListener.callback[name] = {
+    NMSSignListener.register(name) {
         callback(it)
         // 回收牌子
         try {

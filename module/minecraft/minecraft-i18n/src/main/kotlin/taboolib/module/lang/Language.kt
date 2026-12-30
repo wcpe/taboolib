@@ -28,71 +28,83 @@ import java.util.*
 @Inject
 object Language : OpenListener {
 
-    /** 是否完成了首次加载 */
-    private var isFirstLoaded = false
+    /** 语言资源、格式和用户设置都随插件上下文存活，不在提供者上保留已卸载插件。 */
+    private class State {
+        var isFirstLoaded = false
+        var path = "lang"
+        var releasePath = "plugins/{0}/lang/{1}"
+        var default = "zh_CN"
+        var enableSimpleComponent = false
+        var enableFileWatcher = false
+        var files: HashMap<String, LanguageFile>? = null
+        val textTransfer = ArrayList<TextTransfer>()
+        val languageCode = HashSet<String>()
+        val languageCodeTransfer = hashMapOf(
+            "zh_hans_cn" to "zh_CN",
+            "zh_hant_cn" to "zh_TW",
+            "en_ca" to "en_US",
+            "en_au" to "en_US",
+            "en_gb" to "en_US",
+            "en_nz" to "en_US"
+        )
+
+        /** 语言文件类型 */
+        @Suppress("SpellCheckingInspection")
+        val languageType = hashMapOf(
+            "text" to TypeText::class.java,
+            "raw" to TypeJson::class.java,
+            "json" to TypeJson::class.java,
+            "title" to TypeTitle::class.java,
+            "sound" to TypeSound::class.java,
+            "command" to TypeCommand::class.java,
+            "actionbar" to TypeActionBar::class.java,
+            "action_bar" to TypeActionBar::class.java,
+            "simpletext" to TypeSimpleText::class.java,
+            "simple_text" to TypeSimpleText::class.java,
+        )
+    }
+
+    private val state: State
+        get() = TabooLibContext.current().extensions.computeIfAbsent("lang.state") { State() } as State
 
     /** 语言文件路径 */
-    var path = "lang"
+    var path: String
+        get() = state.path
+        set(value) { state.path = value }
 
-    /**
-     * 语言文件释放路径
-     */
-    var releasePath = "plugins/{0}/lang/{1}"
+    /** 语言文件释放路径 */
+    var releasePath: String
+        get() = state.releasePath
+        set(value) { state.releasePath = value }
 
     /** 默认语言文件 */
-    var default = "zh_CN"
+    var default: String
+        get() = state.default
+        set(value) { state.default = value }
 
-    /** 文本转换 */
-    val textTransfer = ArrayList<TextTransfer>()
+    val textTransfer get() = state.textTransfer
+    val languageCode get() = state.languageCode
+    val languageCodeTransfer get() = state.languageCodeTransfer
+    val languageType get() = state.languageType
 
-    /** 语言文件缓存：共享框架模式下按插件上下文隔离，各插件读取自己的 lang/ 资源。 */
-    private val languageFileByContext = HashMap<TabooLibContext, HashMap<String, LanguageFile>>()
-
-    /** 当前插件上下文的语言文件缓存；首次访问时按需加载，避免提供者初始化后覆盖为单一插件的语言表。 */
+    /** 未经历初始化阶段的调用仍可按需加载当前插件的语言文件。 */
     val languageFile: HashMap<String, LanguageFile>
         get() {
-            val ctx = TabooLibContext.current()
-            synchronized(this) {
-                return languageFileByContext[ctx] ?: loadFiles(ctx).also { languageFileByContext[ctx] = it }
+            val current = state
+            return synchronized(current) {
+                current.files ?: loadFiles(TabooLibContext.current()).also { current.files = it }
             }
         }
 
-    /** 语言文件代码 */
-    val languageCode = HashSet<String>()
-
-    /** 语言文件代码转换 */
-    val languageCodeTransfer = hashMapOf(
-        "zh_hans_cn" to "zh_CN",
-        "zh_hant_cn" to "zh_TW",
-        "en_ca" to "en_US",
-        "en_au" to "en_US",
-        "en_gb" to "en_US",
-        "en_nz" to "en_US"
-    )
-
-    /** 语言文件类型 */
-    @Suppress("SpellCheckingInspection")
-    val languageType = hashMapOf(
-        "text" to TypeText::class.java,
-        "raw" to TypeJson::class.java,
-        "json" to TypeJson::class.java,
-        "title" to TypeTitle::class.java,
-        "sound" to TypeSound::class.java,
-        "command" to TypeCommand::class.java,
-        "actionbar" to TypeActionBar::class.java,
-        "action_bar" to TypeActionBar::class.java,
-        "simpletext" to TypeSimpleText::class.java,
-        "simple_text" to TypeSimpleText::class.java,
-    )
-
     /** 是否在语言文件中启用 SimpleComponent 格式化 */
-    var enableSimpleComponent = false
+    var enableSimpleComponent: Boolean
+        get() = state.enableSimpleComponent
+        set(value) { state.enableSimpleComponent = value }
 
-    /**
-     * 是否启用文件监听
-     * 于 2024/11/20 起，不再默认启用
-     */
-    var enableFileWatcher = false
+    /** 是否启用文件监听，默认关闭。 */
+    var enableFileWatcher: Boolean
+        get() = state.enableFileWatcher
+        set(value) { state.enableFileWatcher = value }
 
     /**
      * 重设根目录
@@ -106,7 +118,7 @@ object Language : OpenListener {
     fun addLanguage(vararg code: String) {
         languageCode += code
         // 如果已经完成了首次加载，则立刻重载语言文件
-        if (isFirstLoaded) {
+        if (state.isFirstLoaded) {
             reload()
         }
     }
@@ -131,13 +143,14 @@ object Language : OpenListener {
     @Awake(LifeCycle.INIT)
     fun reload() {
         val ctx = TabooLibContext.current()
-        synchronized(this) {
-            if (!isFirstLoaded) {
+        val current = state
+        synchronized(current) {
+            if (!current.isFirstLoaded) {
                 // 加载颜色字符模块
                 if (ColorTransfer.isSupported && !textTransfer.contains(ColorTransfer)) {
                     textTransfer += ColorTransfer
                 }
-                isFirstLoaded = true
+                current.isFirstLoaded = true
             }
             // 语言代码从当前插件上下文的资源中收集：共享提供者下各插件 jar 的语言文件不同，
             // 不能用首个插件的资源列表代表全部插件。
@@ -147,7 +160,7 @@ object Language : OpenListener {
                 .filter { Configuration.getTypeFromExtensionOrNull(it.substringAfterLast('.')) != null }
                 .forEach { languageCode += it.substringAfterLast('/').substringBeforeLast('.') }
             // 加载当前插件上下文对应的语言文件
-            languageFileByContext[ctx] = loadFiles(ctx)
+            current.files = loadFiles(ctx)
         }
     }
 

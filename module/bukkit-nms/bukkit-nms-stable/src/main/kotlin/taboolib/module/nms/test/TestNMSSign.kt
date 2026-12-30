@@ -108,11 +108,8 @@ object TestNMSSign : Test() {
                         val constructor = implementation.javaClass.getMethod("getConstructorPacketOutSignEditor").invoke(implementation) as Constructor<*>
                         // 经实现类 ClassLoader 解析 NMS 类型，避免 IsolatedClassLoader 下 Class.forName 找不到；
                         // 1.20 - 1.20.4 的服务端仍是 Spigot 映射，类名为 BlockPosition
-                        val blockPosClass = runCatching {
-                            Class.forName("net.minecraft.core.BlockPos", false, implementation.javaClass.classLoader)
-                        }.getOrElse {
-                            Class.forName("net.minecraft.core.BlockPosition", false, implementation.javaClass.classLoader)
-                        }
+                        val name = if (MinecraftVersion.isMojangMapping) "net.minecraft.core.BlockPos" else "net.minecraft.core.BlockPosition"
+                        val blockPosClass = Class.forName(name, false, implementation.javaClass.classLoader)
                         check(constructor.parameterTypes.contentEquals(arrayOf(blockPosClass, java.lang.Boolean.TYPE)))
                     }
                     // 运行期方块坐标类的内部名：1.17 起为 net/minecraft/core/BlockPosition，更早是版本化包

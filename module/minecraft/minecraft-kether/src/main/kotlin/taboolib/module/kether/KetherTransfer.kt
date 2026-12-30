@@ -12,8 +12,8 @@ import taboolib.module.lang.TextTransfer
  */
 object KetherTransfer : TextTransfer {
 
-    val cacheMap = KetherShell.Cache()
-    val namespace = ArrayList<String>()
+    val cacheMap: KetherShell.Cache get() = ScriptRuntime.current().transferCache
+    val namespace: ArrayList<String> get() = ScriptRuntime.current().transferNamespace
 
     override fun translate(sender: ProxyCommandSender, source: String, vararg args: Any): String {
         if (source.contains("{{")) {

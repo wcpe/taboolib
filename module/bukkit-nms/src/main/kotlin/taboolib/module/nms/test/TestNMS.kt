@@ -78,15 +78,25 @@ object TestNMS : Test() {
         if (MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_17)) {
             val fieldName = if (MinecraftVersion.isUnobfuscated) "NIL_UUID" else "a"
             val epochMethodName = if (MinecraftVersion.isUnobfuscated) "getEpochMillis" else "a"
-            val uriMethodName = if (MinecraftVersion.isUnobfuscated) "parseAndValidateUntrustedUri" else "a"
             val systemUtilsName = if (MinecraftVersion.isUnobfuscated) "util.Util" else "SystemUtils"
             result += sandbox("NMS:Reflex(f)") { nmsClass(systemUtilsName).getProperty<Any>(fieldName, isStatic = true) }
             result += sandbox("NMS:Reflex(m)") { nmsClass(systemUtilsName).invokeMethod<Any>(epochMethodName, isStatic = true) }
             result += sandbox("NMS:Reflex(m)") {
-                nmsClass(systemUtilsName).invokeMethod<Any>(uriMethodName, "https://example.com", isStatic = true)
+                verifyStringOverload(nmsClass(systemUtilsName))
             }
         }
         return result
+    }
+}
+
+/** 旧版的单字符串重载只打印错误。改验同名的码点偏移方法，核对代理对占用的两个字符位置。 */
+internal fun verifyStringOverload(type: Class<*>) {
+    if (MinecraftVersion.isLower(MinecraftVersion.V1_21)) {
+        check(type.invokeMethod<Int>("a", "甲\uD83D\uDE00乙", 0, 2, isStatic = true) == 3)
+    } else {
+        val method = if (MinecraftVersion.isUnobfuscated) "parseAndValidateUntrustedUri" else "a"
+        val uri = type.invokeMethod<java.net.URI>(method, "https://example.com", isStatic = true)
+        check(uri == java.net.URI.create("https://example.com"))
     }
 }
 
@@ -105,7 +115,7 @@ class TestNMSTranslationImpl : TestNMSTranslation() {
             result += Test.sandbox("NMS:Translation:Reflex(f)") { net.minecraft.SystemUtils::class.java.getProperty<Any>("a", isStatic = true) }
             result += Test.sandbox("NMS:Translation:Reflex(m)") { net.minecraft.SystemUtils::class.java.invokeMethod<Any>("a", isStatic = true) }
             result += Test.sandbox("NMS:Translation:Reflex(m)") {
-                net.minecraft.SystemUtils::class.java.invokeMethod<Any>("a", "https://example.com", isStatic = true)
+                verifyStringOverload(net.minecraft.SystemUtils::class.java)
             }
         }
     }

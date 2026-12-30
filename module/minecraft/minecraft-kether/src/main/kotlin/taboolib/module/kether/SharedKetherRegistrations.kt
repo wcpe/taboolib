@@ -1,6 +1,7 @@
 package taboolib.module.kether
 
 import taboolib.common.OpenContainer
+import taboolib.common.SharedOpenContainer
 import taboolib.common.TabooLibContext
 import taboolib.common.io.taboolibPath
 import taboolib.common.platform.PlatformFactory
@@ -13,8 +14,11 @@ import taboolib.library.kether.QuestActionParser
 internal fun sharedKetherContainer(): PlatformOpenContainer? {
     val service = PlatformFactory.getServiceOrNull<PlatformOpenContainer>() ?: return null
     val owner = ioServiceOrNull?.pluginId ?: TabooLibContext.current().name
-    return service.takeIf { it.localContainerName != owner }
+    return service.takeIf { TabooLibContext.current().isSharedConsumer || it.localContainerName != owner }
 }
+
+/** 同一框架的动作和属性已写入同一张表，向自己转发会把本地实现替换为远程代理。 */
+internal fun PlatformOpenContainer.externalContainers() = getOpenContainers().filterNot { it is SharedOpenContainer }
 
 internal fun propertyAddress(bind: Class<*>): String {
     val name = bind.name
@@ -30,11 +34,21 @@ private class Registrations<K, V : Any>(
     val write: (K, V?) -> Unit
 ) {
     private class Entry<V>(val owner: SharedKetherRegistrations, val value: V, val published: Boolean)
-    private class Slot<V>(val original: V?) {
+    private class Slot<V>(var original: V?) {
         val owners = linkedMapOf<SharedKetherRegistrations, Entry<V>>()
     }
 
     private val slots = linkedMapOf<K, Slot<V>>()
+
+    /** 独立包只能更新远程定义。若当前有消费者覆盖，更新的应是卸载后要恢复的值。 */
+    fun remote(key: K, value: V?, isRemote: (V) -> Boolean): Boolean {
+        val slot = slots[key]
+        val previous = if (slot == null) read(key) else slot.original
+        if (previous != null && !isRemote(previous)) return false
+        if (previous === value) return false
+        if (slot == null) write(key, value) else slot.original = value
+        return true
+    }
 
     fun add(owner: SharedKetherRegistrations, key: K, value: V, published: Boolean) {
         val current = read(key)
@@ -101,20 +115,62 @@ internal class SharedKetherRegistrations private constructor(
         }
 
         fun current() = TabooLibContext.current().extensions[KEY] as? SharedKetherRegistrations
+
+        /** 旧版撤销消息不携带发布者，不能据此删除同名的本地定义或整个命名空间。 */
+        fun remoteActions(names: List<String>, namespace: String, remote: OpenContainer?) {
+            var changed = false
+            synchronized(Companion) {
+                val keys = if (remote == null && "*" in names) {
+                    Kether.scriptRegistry.getRegisteredActions(namespace).toList()
+                } else names
+                for (name in keys) {
+                    val parser = remote?.let { RemoteActionParser(it, name, namespace) }
+                    if (actions.remote(ActionKey(namespace, name), parser) { it is RemoteActionParser }) changed = true
+                }
+            }
+            if (changed) KetherShell.Cache.invalidateAll()
+        }
+
+        fun remoteProperty(bind: Class<*>, id: String, property: RemoteScriptProperty?) {
+            synchronized(Companion) {
+                properties.remote(PropertyKey(bind, id), property) { it is RemoteScriptProperty }
+            }
+        }
     }
 
+    @Volatile
     private var closed = false
 
+    /** 调用方和定义方可以是两个插件，解析、执行和属性读写均使用定义方的上下文。 */
+    internal inline fun <T> invokeOwned(block: () -> T): T {
+        check(!closed) { "插件已经卸载" }
+        val previous = TabooLibContext.bind(context)
+        return try {
+            block()
+        } finally {
+            TabooLibContext.unbind(previous)
+        }
+    }
+
     fun parser(names: Array<String>, namespace: String, value: ScriptActionParser<*>, shared: Boolean) {
+        val parser = ScriptActionParser<Any?> {
+            val action = invokeOwned { value.resolve<Any?>(this) }
+            object : ScriptAction<Any?>() {
+                override fun run(frame: ScriptFrame) = invokeOwned { action.process(frame) }
+                override fun toString() = action.toString()
+            }
+        }
         synchronized(Companion) {
             check(!closed) { "插件已经卸载" }
-            names.forEach { actions.add(this, ActionKey(namespace, it), value, shared) }
+            names.forEach { actions.add(this, ActionKey(namespace, it), parser, shared) }
         }
+        KetherShell.Cache.invalidateAll()
     }
 
     fun property(bind: Class<*>, value: ScriptProperty<*>, shared: Boolean) {
         synchronized(Companion) {
             check(!closed) { "插件已经卸载" }
+            value.bindTo(this)
             properties.add(this, PropertyKey(bind, value.id), value, shared)
         }
     }
@@ -142,16 +198,17 @@ internal class SharedKetherRegistrations private constructor(
                         remote.call(StandardChannel.REMOTE_REMOVE_PROPERTY, arrayOf(bind, key.id))
                     } else if (previousOwner != null) {
                         // 属性代理保存的是对象本身，同名覆盖回退时需要重新发送前一对象。
-                        remote.call(StandardChannel.REMOTE_ADD_PROPERTY, arrayOf(previousOwner.container.localContainerName, bind, previous))
+                        remote.call(StandardChannel.REMOTE_ADD_PROPERTY, arrayOf(previousOwner.container.localContainerName, bind, previous.dispatcher))
                     }
                 }
             }
             context.extensions.remove("kether.sharedParser")
             context.extensions.remove("kether.sharedScriptProperty")
         }
+        KetherShell.Cache.invalidateAll()
         if (updates.isEmpty()) return
         var failure: Throwable? = null
-        for (remote in container.getOpenContainers()) {
+        for (remote in container.externalContainers()) {
             for (update in updates) {
                 try {
                     update(remote)

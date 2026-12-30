@@ -3,13 +3,14 @@ package taboolib.module.kether
 import com.google.common.collect.ImmutableMap
 import com.google.common.collect.Multimap
 import taboolib.common.Inject
+import taboolib.common.TabooLibContext
+import taboolib.common.platform.PlatformFactory
 import taboolib.common.platform.function.getDataFolder
 import taboolib.common.util.replaceWithOrder
 import taboolib.library.kether.DefaultRegistry
 import taboolib.library.kether.QuestRegistry
 import taboolib.library.kether.QuestService
 import taboolib.library.kether.ServiceHolder
-import taboolib.module.configuration.Config
 import taboolib.module.configuration.Configuration
 import java.io.File
 import java.util.*
@@ -29,15 +30,13 @@ object ScriptService : QuestService<ScriptContext> {
 
     private val registry = DefaultRegistry()
     private val syncExecutor = ScriptSchedulerExecutor
-    private val asyncExecutor = Executors.newScheduledThreadPool(2)
 
-    @Config("kether.yml")
-    lateinit var locale: Configuration
-        private set
+    /** 注册表供同一框架的脚本互用，工作目录和执行资源属于调用插件。 */
+    val locale: Configuration
+        get() = PlatformFactory.getAPI<KetherLoader>().locale ?: error("尚未加载 Kether 语言文件")
 
-    val mainspace by lazy {
-        Workspace(File(getDataFolder(), "kether"))
-    }
+    val mainspace: Workspace
+        get() = ScriptRuntime.current().workspace.value
 
     override fun getRegistry(): QuestRegistry {
         return registry
@@ -68,11 +67,12 @@ object ScriptService : QuestService<ScriptContext> {
     }
 
     override fun getAsyncExecutor(): ScheduledExecutorService {
-        return asyncExecutor
+        return ScriptRuntime.current().executor.value
     }
 
     override fun getLocalizedText(node: String, vararg params: Any): String {
-        return if (::locale.isInitialized) {
+        val locale = PlatformFactory.getAPIOrNull<KetherLoader>()?.locale
+        return if (locale != null) {
             locale.getString(node, "{$node}")!!.replaceWithOrder(*params)
         } else {
             "{$node}(${params.joinToString(", ")})"
@@ -85,5 +85,43 @@ object ScriptService : QuestService<ScriptContext> {
 
     override fun terminateQuest(context: ScriptContext) {
         mainspace.terminateScript(context)
+    }
+}
+
+/** 共享消费者卸载时只停止自己的脚本和线程。 */
+internal class ScriptRuntime private constructor(context: TabooLibContext) : AutoCloseable {
+
+    companion object {
+        fun current(): ScriptRuntime {
+            val context = TabooLibContext.current()
+            return context.resource(ScriptRuntime::class.java) { ScriptRuntime(context) }
+        }
+    }
+
+    val workspace = lazy { Workspace(File(getDataFolder(), "kether")) }
+    val mainCache = KetherShell.Cache()
+    val transferCache = KetherShell.Cache()
+    val transferNamespace = ArrayList<String>()
+    var allowToleranceParser = true
+    val executor = lazy {
+        val factory = Executors.defaultThreadFactory()
+        Executors.newScheduledThreadPool(2) { task ->
+            factory.newThread {
+                val previous = TabooLibContext.bind(context)
+                try {
+                    task.run()
+                } finally {
+                    TabooLibContext.unbind(previous)
+                }
+            }
+        }
+    }
+
+    override fun close() {
+        try {
+            if (workspace.isInitialized()) workspace.value.cancelAll()
+        } finally {
+            if (executor.isInitialized()) executor.value.shutdownNow()
+        }
     }
 }

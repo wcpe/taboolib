@@ -44,6 +44,9 @@ public final class TabooLibContext {
     /** 首个创建的上下文（未绑定时的兜底） */
     private static volatile TabooLibContext first;
 
+    /** 即便最后一个消费者先卸载，提供者仍可能收到独立插件的撤销消息。 */
+    private static volatile boolean sharedFramework;
+
     /**
      * 框架包前缀（如 {@code org.example.taboolib}；未重定位/共享模式下为裸 {@code taboolib}）。
      * 调用栈归属推断用：由框架前缀开头的类不算业务类。
@@ -222,6 +225,22 @@ public final class TabooLibContext {
 
     public boolean isClaimed() {
         return claimed;
+    }
+
+    /** 同一份框架的首个入口负责引导，此后认领独立生命周期的入口为共享消费者。 */
+    public boolean isSharedConsumer() {
+        return claimed && this != first;
+    }
+
+    public static boolean isSharedFramework() {
+        return sharedFramework;
+    }
+
+    /** 框架级资源应随引导上下文释放，不受首次调用它的消费者影响。 */
+    @NotNull
+    public static TabooLibContext framework() {
+        TabooLibContext bootstrap = first;
+        return bootstrap == null ? current() : bootstrap;
     }
 
     /**
@@ -491,6 +510,9 @@ public final class TabooLibContext {
             }
             TabooLibContext ctx = of(name);
             ctx.claimed = true;
+            if (ctx != first) {
+                sharedFramework = true;
+            }
             if (sourceFile != null) {
                 ctx.sourceFile = sourceFile;
             }

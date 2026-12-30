@@ -50,11 +50,12 @@ val coreModulePaths = listOf(
     ":common-env",
     ":common-util",
     ":common-legacy-api",
-    ":common-platform-api",
-    ":common-reflex"
+    ":common-platform-api"
 )
 
 val providerModulePaths = coreModulePaths + listOf(
+    // 显式登记内嵌的反射库，补全模块须与引导模块共用这一份映射器和类缓存。
+    ":common-reflex",
     ":module:basic:basic-configuration",
     ":module:basic:basic-submit-chain",
     ":module:minecraft:minecraft-chat",

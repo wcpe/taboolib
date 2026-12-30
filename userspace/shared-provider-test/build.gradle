@@ -1,0 +1,86 @@
+import org.apache.tools.ant.filters.ReplaceTokens
+
+plugins {
+    id 'org.jetbrains.kotlin.jvm' version '2.3.21' apply false
+    id 'top.wcpe.taboolib' version '3.0.2' apply false
+}
+
+subprojects { probe ->
+    repositories {
+        if (providers.gradleProperty('fixtureRepo').isPresent()) {
+            maven { url = uri(providers.gradleProperty('fixtureRepo').get()) }
+        }
+        maven { url = uri('https://maven.wcpe.top/repository/maven-tabooproject-release/') }
+        maven { url = uri('https://repo.tabooproject.org/repository/releases') }
+        maven { url = uri('https://libraries.minecraft.net/'); content { includeGroup 'com.mojang' } }
+        mavenCentral()
+        maven { url = uri('https://maven.aliyun.com/repository/central') }
+        maven { url = uri('https://repo1.maven.org/maven2') }
+    }
+    apply plugin: 'org.jetbrains.kotlin.jvm'
+    apply plugin: 'top.wcpe.taboolib'
+
+    group = "suite.${probe.name.toLowerCase(Locale.ROOT)}"
+    version = '1.0'
+    def standalone = probe.name == 'Standalone'
+    def proxy = probe.name.startsWith('Proxy')
+    def proxyKether = proxy && providers.gradleProperty('proxyKether').getOrElse('false').toBoolean()
+    def extended = probe.name == 'Alpha' && providers.gradleProperty('extended').getOrElse('true').toBoolean()
+    def frameworkVersion = providers.gradleProperty('frameworkVersion').getOrElse('6.4.7')
+    def pluginName = proxy ? probe.name : "Shared${probe.name}".toString()
+    taboolib {
+        description { name(pluginName) }
+        env {
+            install('basic-configuration')
+            if (proxy) {
+                install('platform-bungee', 'platform-velocity', 'platform-afybroker', 'basic-submit-chain',
+                        'minecraft-chat', 'minecraft-i18n', 'minecraft-command-helper', 'minecraft-effect')
+                if (proxyKether) install('minecraft-kether')
+            } else if (standalone) {
+                install('platform-bukkit', 'minecraft-chat', 'minecraft-i18n', 'minecraft-kether',
+                        'minecraft-command-helper', 'basic-submit-chain')
+                sharedTabooLib = false
+                bundleModules = true
+            } else {
+                install('platform-bukkit')
+                install('minecraft-i18n', 'minecraft-chat', 'minecraft-kether', 'minecraft-command-helper',
+                        'basic-submit-chain', 'minecraft-effect', 'bukkit-nms', 'bukkit-nms-stable', 'bukkit-nms-tag',
+                        'bukkit-ui', 'bukkit-util', 'bukkit-xseries')
+                if (extended) {
+                    install('bukkit-nms-ai', 'bukkit-nms-legacy', 'bukkit-nms-data-serializer', 'nms-data-serializer-26',
+                            'nms-data-serializer-12005', 'nms-data-serializer-legacy', 'incision')
+                }
+            }
+        }
+        version { taboolib = frameworkVersion; coroutines = '1.8.1' }
+    }
+    dependencies {
+        if (proxy && !proxyKether) {
+            // 基础场景只编译脚本分支，不向运行期模块清单登记 Kether。
+            compileOnly("top.wcpe.taboolib:minecraft-kether:$frameworkVersion") { transitive = false }
+        }
+        if (!proxy) {
+            compileOnly 'io.paper:folia-api:1.21.4'
+            compileOnly 'net.kyori:adventure-api:4.17.0'
+        }
+        compileOnly 'org.jetbrains:annotations:24.1.0'
+    }
+    if (!standalone) {
+        // 同一份业务行为编译成两个不同包的真实插件。两者资源同名，内容和配置互相独立。
+        def peer = (proxy ? 'Proxy' : 'Shared') + (probe.name.endsWith('Alpha') ? 'Beta' : 'Alpha')
+        def tokens = [id:pluginName, suffix:probe.name.toLowerCase(Locale.ROOT), extended:extended.toString(),
+                      peer:peer, proxyKether:proxyKether.toString()]
+        def generate = tasks.register('generateProbe', Sync) {
+            inputs.properties(tokens)
+            from rootProject.file('shared-common')
+            from rootProject.file(proxy ? 'proxy' : 'shared')
+            into layout.buildDirectory.dir('generated/probe')
+            filteringCharset = 'UTF-8'
+            filter(ReplaceTokens, tokens: tokens)
+        }
+        sourceSets.main.kotlin.srcDir(generate)
+    }
+    java { sourceCompatibility = '17'; targetCompatibility = '17' }
+    kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
+    tasks.jar { archiveBaseName.set(pluginName) }
+}

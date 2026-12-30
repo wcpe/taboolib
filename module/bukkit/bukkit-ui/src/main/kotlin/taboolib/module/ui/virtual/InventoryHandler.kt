@@ -6,6 +6,7 @@ import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.ItemStack
 import taboolib.common.Inject
 import taboolib.common.LifeCycle
+import taboolib.common.TabooLibContext
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Ghost
 import taboolib.common.platform.Platform
@@ -63,6 +64,8 @@ abstract class InventoryHandler {
 
         @Awake(LifeCycle.DISABLE)
         private fun onDisable() {
+            // 共享消费者由菜单监听器在玩家归属线程关闭自己的页面。
+            if (TabooLibContext.current().isSharedConsumer) return
             Bukkit.getOnlinePlayers().forEach {
                 if (playerRemoteInventoryMap.containsKey(it.name)) {
                     playerRemoteInventoryMap[it.name]?.close()

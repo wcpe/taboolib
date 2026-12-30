@@ -4,12 +4,14 @@ import org.apache.commons.lang3.concurrent.BasicThreadFactory;
 import taboolib.common.LifeCycle;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.TabooLib;
+import taboolib.common.TabooLibContext;
 import taboolib.common.platform.Ghost;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -27,7 +29,17 @@ public class FileWatcher {
     /**
      * 文件监听器单例
      */
-    public final static FileWatcher INSTANCE = new FileWatcher(500);
+    public final static FileWatcher INSTANCE = createSharedWatcher();
+
+    /** 首次启用监听的消费者可以先卸载，监听线程必须跟随框架入口。 */
+    private static FileWatcher createSharedWatcher() {
+        TabooLibContext previous = TabooLibContext.bind(TabooLibContext.framework());
+        try {
+            return new FileWatcher(500);
+        } finally {
+            TabooLibContext.unbind(previous);
+        }
+    }
 
     /**
      * 定时执行服务，用于定期检查文件变动
@@ -43,7 +55,21 @@ public class FileWatcher {
     /**
      * 当前已注册的文件监听器列表
      */
-    private final Map<File, FileListener> fileListenerMap = new ConcurrentHashMap<>();
+    private final Map<TabooLibContext, Map<File, FileListener>> listeners = new ConcurrentHashMap<>();
+
+    private static final class WatchScope implements AutoCloseable {
+        final TabooLibContext context;
+        final Set<FileWatcher> watchers = ConcurrentHashMap.newKeySet();
+
+        WatchScope(TabooLibContext context) {
+            this.context = context;
+        }
+
+        @Override
+        public void close() {
+            watchers.forEach(watcher -> watcher.clear(context));
+        }
+    }
 
     /**
      * 共享的 WatchService 实例
@@ -73,11 +99,18 @@ public class FileWatcher {
                             // 通过 WatchKey 获取监听的目录，构建完整路径
                             Path watchedPath = (Path) finalKey.watchable();
                             Path fullChangedPath = watchedPath.resolve(changedPath);
-                            fileListenerMap.forEach((file, listener) -> {
+                            listeners.forEach((context, files) -> {
+                                TabooLibContext previous = TabooLibContext.bind(context);
                                 try {
-                                    listener.handleEvent(fullChangedPath);
-                                } catch (Throwable ex) {
-                                    ex.printStackTrace();
+                                    files.forEach((file, listener) -> {
+                                        try {
+                                            listener.handleEvent(fullChangedPath);
+                                        } catch (Throwable ex) {
+                                            ex.printStackTrace();
+                                        }
+                                    });
+                                } finally {
+                                    TabooLibContext.unbind(previous);
                                 }
                             });
                         }
@@ -86,7 +119,12 @@ public class FileWatcher {
                 }
             }, 1000, interval, TimeUnit.MILLISECONDS);
             // 注册关闭回调
-            TabooLib.registerLifeCycleTask(LifeCycle.DISABLE, 0, this::release);
+            TabooLibContext owner = TabooLibContext.current();
+            TabooLib.registerLifeCycleTask(LifeCycle.DISABLE, 0, () -> {
+                if (TabooLibContext.current() == owner) {
+                    release();
+                }
+            });
         }
     }
 
@@ -115,7 +153,16 @@ public class FileWatcher {
             runnable.accept(file);
         }
         try {
-            fileListenerMap.put(file, new FileListener(file, runnable, this));
+            TabooLibContext context = TabooLibContext.current();
+            synchronized (context) {
+                if (context.isSharedConsumer()) {
+                    context.resource(WatchScope.class, () -> new WatchScope(context)).watchers.add(this);
+                }
+                synchronized (this) {
+                    listeners.computeIfAbsent(context, ignored -> new ConcurrentHashMap<>())
+                            .put(file, new FileListener(file, runnable, this));
+                }
+            }
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
@@ -126,19 +173,49 @@ public class FileWatcher {
      *
      * @param file 要移除监听的文件
      */
-    public void removeListener(File file) {
-        FileListener listener = fileListenerMap.remove(file);
+    public synchronized void removeListener(File file) {
+        Map<File, FileListener> files = listeners.get(TabooLibContext.current());
+        FileListener listener = files == null ? null : files.remove(file);
         if (listener != null) {
-            listener.cancel();
+            cancelIfUnused(listener);
         }
+    }
+
+    private synchronized void clear(TabooLibContext context) {
+        Map<File, FileListener> removed = listeners.remove(context);
+        if (removed != null) {
+            removed.values().forEach(this::cancelIfUnused);
+        }
+    }
+
+    /** 同一目录的多个配置文件复用同一个系统监听键。 */
+    private void cancelIfUnused(FileListener removed) {
+        for (Map<File, FileListener> files : listeners.values()) {
+            for (FileListener listener : files.values()) {
+                if (listener.watchKey == removed.watchKey) return;
+            }
+        }
+        removed.cancel();
     }
 
     /**
      * 释放资源
      */
-    public void release() {
+    public synchronized void release() {
+        if (this == INSTANCE && TabooLibContext.current().isSharedConsumer()) {
+            clear(TabooLibContext.current());
+            return;
+        }
         executorService.shutdown();
-        fileListenerMap.values().forEach(FileListener::cancel);
+        listeners.values().forEach(files -> files.values().forEach(FileListener::cancel));
+        listeners.clear();
+        if (watchService != null) {
+            try {
+                watchService.close();
+            } catch (IOException ex) {
+                throw new IllegalStateException("关闭文件监听失败", ex);
+            }
+        }
     }
 
     /**
@@ -172,12 +249,8 @@ public class FileWatcher {
         public void handleEvent(Path fullChangedPath) {
             // 监听目录
             if (file.isDirectory()) {
-                try {
-                    // 使用 relativize 检查路径关系，更加准确
-                    file.toPath().relativize(fullChangedPath);
+                if (fullChangedPath.startsWith(file.toPath())) {
                     callback.accept(fullChangedPath.toFile());
-                } catch (IllegalArgumentException ignored) {
-                    // 如果不是子路径，会抛出异常，直接忽略
                 }
             }
             // 监听文件

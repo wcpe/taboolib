@@ -11,6 +11,7 @@ import org.xml.sax.SAXException;
 import taboolib.common.ClassAppender;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.PrimitiveSettings;
+import taboolib.common.RelocationOutput;
 import taboolib.common.TabooLib;
 import taboolib.common.env.DependencyScope;
 import taboolib.common.env.JarRelocation;
@@ -140,15 +141,13 @@ public class DependencyDownloader extends AbstractXmlParser {
                     File rel = new File(file.getParentFile(), name + "_r2_" + Math.abs(relocation.hashCode()) + ".jar");
                     // 如果文件不存在或者文件大小为 0，就执行重定向逻辑
                     if (!rel.exists() || rel.length() == 0) {
-                        try {
+                        try (RelocationOutput output = new RelocationOutput(rel)) {
                             // 提示信息
                             PrimitiveIO.println(t("正在重定向 ...", "Relocating ..."));
                             // 获取重定向规则
                             List<Relocation> rules = relocation.stream().map(JarRelocation::toRelocation).collect(Collectors.toList());
-                            // 获取临时文件
-                            File tempSourceFile = PrimitiveIO.copyFile(file, File.createTempFile(file.getName(), ".jar"));
-                            // 运行
-                            new JarRelocator(tempSourceFile, rel, rules).run();
+                            new JarRelocator(file, output.file(), rules).run();
+                            output.commit();
                         } catch (IOException e) {
                             throw new IllegalStateException(String.format("Unable to relocate %s%n", dep), e);
                         }

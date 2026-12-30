@@ -497,7 +497,10 @@ public class PrimitiveLoader {
             File jar = new File(getCacheFile(), baseName + "-shared-" + hash.substring(0, 8) + ".jar");
             if (!isCacheUsable(jar, hash)) {
                 jar.getParentFile().mkdirs();
-                new JarRelocator(PrimitiveIO.copyFile(file, File.createTempFile(file.getName(), ".jar")), jar, rel).run();
+                try (RelocationOutput output = new RelocationOutput(jar)) {
+                    new JarRelocator(file, output.file(), rel).run();
+                    output.commit();
+                }
                 writeCacheMarker(jar, hash);
             }
             return jar;
@@ -937,12 +940,10 @@ public class PrimitiveLoader {
             // 缓存不可用时重建
             if (!isCacheUsable(jar, hash) || (IS_FORCE_DOWNLOAD_IN_DEV_MODE && IS_DEV_MODE) || forceRelocate) {
                 jar.getParentFile().mkdirs();
-                try {
-                    new JarRelocator(PrimitiveIO.copyFile(file, File.createTempFile(file.getName(), ".jar")), jar, rel).run();
+                try (RelocationOutput output = new RelocationOutput(jar)) {
+                    new JarRelocator(file, output.file(), rel).run();
+                    output.commit();
                 } catch (Throwable e) {
-                    // 重定向失败时不留下半成品，否则下次启动会把它当成有效缓存复用
-                    //noinspection ResultOfMethodCallIgnored
-                    jar.delete();
                     throw new RuntimeException(t("无法重定向 " + file, "Failed to relocate " + file), e);
                 }
                 // 写入标记：内容指纹与重定向规则指纹，供后续启动校验

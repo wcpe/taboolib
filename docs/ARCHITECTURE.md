@@ -137,6 +137,8 @@ Minecraft 语言源文件以语言名到文件的映射存入 `minecraft_languag
 
 `loadFile()` 处理需要重定位的依赖时还会按配置追加 Kotlin 与协程规则。运行期 `relocateCacheHash` 将源文件内容指纹、重定位规则及 Kotlin 重定位参数纳入缓存键。这份服务端缓存与构建机的 Gradle 缓存相互独立。
 
+`PrimitiveLoader` 的普通加载和共享加载、Aether 及旧版依赖下载器都直接读取原始 JAR。`RelocationOutput` 在目标目录为每次重定位单独创建 `.part` 文件，写完后再替换缓存。重定位抛出异常时只清理本次写入的半成品，保留已有缓存。
+
 ### 4.3 两个配置文件
 
 先检查实际运行的 jar 内 `META-INF/taboolib/` 下的文件。下表描述 [PrimitiveSettings](https://github.com/wcpe/taboolib/blob/main/common/src/main/java/taboolib/common/PrimitiveSettings.java) 在没有额外配置覆盖时的行为。`common/default-settings/` 中的示例值与 Provider 构建时生成的配置可以不同。

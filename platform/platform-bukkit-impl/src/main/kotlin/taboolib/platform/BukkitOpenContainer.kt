@@ -1,8 +1,12 @@
 package taboolib.platform
 
 import org.bukkit.Bukkit
+import org.bukkit.plugin.Plugin
 import taboolib.common.Inject
+import taboolib.common.LifeCycle
 import taboolib.common.OpenContainer
+import taboolib.common.SharedOpenContainer
+import taboolib.common.TabooLibContext
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
@@ -25,36 +29,41 @@ class BukkitOpenContainer : PlatformOpenContainer {
 
     val pluginContainer = ConcurrentHashMap<String, OpenContainer>()
 
-    // 瘦插件的入口类由构建插件生成，旧版只认识形如 *.platform.BukkitPlugin 的容器。
-    // 以类身份确认提供者，避免独立打包的插件误用同名插件的回调入口。
+    // 旧版独立包只能发现框架入口。消费者共用该入口发布跨框架回调。
     override val localContainerName: String
-        get() = if (Folia.isFolia) {
-            (Bukkit.getPluginManager().getPlugin("TabooLib") as? BukkitPlugin)?.name ?: pluginId
+        get() = if (TabooLibContext.current().isSharedConsumer) {
+            (TabooLibContext.framework().owner as? BukkitPlugin)?.name ?: pluginId
         } else pluginId
 
     override fun getOpenContainers(): List<OpenContainer> {
-        val candidates = if (Folia.isFolia) {
-            Bukkit.getPluginManager().plugins.filter { it is BukkitPlugin || it.javaClass.name.endsWith("platform.BukkitPlugin") }
-        } else {
-            Bukkit.getPluginManager().plugins.filter { it.javaClass.name.endsWith("platform.BukkitPlugin") }
-        }
-        return candidates.filter { it.name != pluginId }.mapNotNull {
-            pluginContainer.computeIfAbsent(it.name) { _ -> BukkitContainer(it) }
-        }.filter {
-            it.isValid
-        }
+        return Bukkit.getPluginManager().plugins
+            .filter { it.name != pluginId }
+            .mapNotNull { container(it) }
+            .filter { it.isValid }
     }
 
     override fun getOpenContainer(name: String): OpenContainer? {
-        if (pluginContainer.containsKey(name)) {
-            return pluginContainer[name]
+        return Bukkit.getPluginManager().getPlugin(name)?.let { container(it) }
+    }
+
+    private fun container(plugin: Plugin): OpenContainer? {
+        // 共享框架内直接绑定目标实例。消费者可能被卸载、重载，不在长期缓存里持有它。
+        if (plugin is BukkitPlugin && (TabooLibContext.current().isSharedConsumer || plugin !== TabooLibContext.framework().owner)) {
+            if (TabooLibContext.findByOwner(plugin) == null) return null
+            return SharedOpenContainer(plugin.name, plugin)
         }
-        val plugin = Bukkit.getPluginManager().getPlugin(name)
-        if (plugin != null && (if (Folia.isFolia) plugin is BukkitPlugin || plugin.javaClass.name.endsWith("platform.BukkitPlugin") else plugin.javaClass.name.endsWith("platform.BukkitPlugin"))) {
-            val container = BukkitContainer(plugin)
-            pluginContainer[name] = container
-            return container
+        if (!plugin.javaClass.name.endsWith("platform.BukkitPlugin") && !(Folia.isFolia && plugin is BukkitPlugin)) return null
+        if (!TabooLibContext.isSharedFramework()) {
+            return pluginContainer.computeIfAbsent(plugin.name) { BukkitContainer(plugin) }
         }
-        return null
+        if (TabooLibContext.framework().currentLifeCycle >= LifeCycle.ACTIVE && !plugin.isEnabled) {
+            pluginContainer.remove(plugin.name)
+            return null
+        }
+        // 独立包重新加载后插件名不变，旧实例的 OpenAPI 不能继续使用。
+        return pluginContainer.compute(plugin.name) { _, cached ->
+            val entry = (cached as? BukkitContainer)?.takeIf { it.plugin === plugin } ?: BukkitContainer(plugin)
+            entry.takeIf { it.isValid }
+        }
     }
 }

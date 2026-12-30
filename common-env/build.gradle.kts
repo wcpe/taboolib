@@ -12,4 +12,5 @@ dependencies {
     compileOnly("org.apache.maven.resolver:maven-resolver-transport-wagon:1.9.18")
     compileOnly("org.apache.maven.resolver:maven-resolver-transport-http:1.9.18")
     compileOnly("org.apache.maven:maven-resolver-provider:3.9.6")
+    testImplementation("org.apache.maven.resolver:maven-resolver-api:1.9.18")
 }

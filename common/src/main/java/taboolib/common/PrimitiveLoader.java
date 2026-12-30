@@ -167,6 +167,13 @@ public class PrimitiveLoader {
             if (IS_ISOLATED_MODE && IS_SHARED_SPACE) {
                 shareBaseDeps();
             }
+            // 通用提供者已把 Reflex 和分析器打进原包名框架。再协商一份带版本号的
+            // 副本会让补全模块看不到内嵌 NMS 模块登记的映射器。
+            if (SKIP_TABOOLIB_RELOCATE && isBundledModule("common-reflex")) {
+                activeRelocate = rule();
+                registerReflexNamespace(TABOOLIB_PACKAGE_NAME + ".library.reflex");
+                return;
+            }
             // 反射模块（reflex/analyser）进入共享空间
             SharedReflexContext ctx = negotiateReflexNamespace();
             if (ctx != null) {
@@ -664,11 +671,8 @@ public class PrimitiveLoader {
         return true;
     }
 
-    /**
-     * 模块补全登记键前缀：已加载/已可用的模块按「构件名@版本」登记进进程级注册表，
-     * 防止共享框架下多个消费者重复加载同一模块造成类型分裂与 init 方法重复执行。
-     */
-    static final String MODULE_REGISTRY_PREFIX = SharedLibrarySpace.REGISTRY_PREFIX + "module-jar.";
+    /** 消费者共用提供者的加载器。同一进程重载提供者时，旧加载器的登记不能继承。 */
+    private static final Set<String> supplementedModules = new HashSet<>();
 
     /**
      * 共享框架下的模块补全（由平台入口构造函数经反射调用）。
@@ -681,7 +685,7 @@ public class PrimitiveLoader {
      * <p>
      * 去重的两层防护：
      * <ul>
-     *     <li>进程级注册表（system properties）：本方法加载成功的模块按 name@version 登记；</li>
+     *     <li>提供者加载器内登记成功补全的模块，同一加载器只使用一个框架版本；</li>
      *     <li>可解析性探针：模块 jar 内取一个代表类（优先 extra.properties 的 main 类，
      *     否则 jar 内第一个 taboolib/ 顶层类），经消费者自己的插件类加载器试解析——
      *     命中则说明该模块已存在（提供者内嵌/其他消费者已补/非隔离模式类共享），直接跳过。
@@ -761,26 +765,17 @@ public class PrimitiveLoader {
      * 确保单个模块在进程内可用；返回是否本次新加载。
      */
     static void ensureSingleModule(String module, String pluginName, ClassLoader pluginLoader) throws Throwable {
-        String registryKey = MODULE_REGISTRY_PREFIX + module + "@" + TABOOLIB_VERSION;
-        Properties properties = System.getProperties();
-        // 注册表命中：已被加载过（本方法之前的调用）
-        if (properties.containsKey(registryKey)) {
-            PrimitiveIO.debug("模块 {0} 已加载（注册表命中），插件 \"{1}\" 跳过补全。", module, pluginName);
-            return;
-        }
-        // 注册表检查、可解析探针与加载标记必须整体原子：多线程并发补全同一模块时
-        // （Bukkit 串行加载下不会发生，但其他平台或并行加载器不保证），非原子序列
-        // 会让两个线程同时穿过检查点并重复加载模块，导致 init 执行多次。
-        synchronized (properties) {
-            if (properties.containsKey(registryKey)) {
-                PrimitiveIO.debug("模块 {0} 已加载（注册表命中），插件 \"{1}\" 跳过补全。", module, pluginName);
+        synchronized (supplementedModules) {
+            if (supplementedModules.contains(module)) {
+                PrimitiveIO.debug("模块 {0} 已在当前提供者加载，插件 {1} 跳过补全。", module, pluginName);
                 return;
             }
-            ensureSingleModuleLocked(module, pluginName, pluginLoader, registryKey, properties);
+            ensureSingleModuleLocked(module, pluginName, pluginLoader);
+            supplementedModules.add(module);
         }
     }
 
-    static void ensureSingleModuleLocked(String module, String pluginName, ClassLoader pluginLoader, String registryKey, Properties properties) throws Throwable {
+    private static void ensureSingleModuleLocked(String module, String pluginName, ClassLoader pluginLoader) throws Throwable {
         // 定位或下载模块 jar（本地缓存命中时无网络开销）
         File jarFile = locateLibraryJar(TABOOLIB_GROUP, module, TABOOLIB_VERSION);
         if (jarFile == null) {
@@ -797,7 +792,6 @@ public class PrimitiveLoader {
         for (String probe : probeClasses) {
             try {
                 Class.forName(probe, false, pluginLoader);
-                properties.put(registryKey, "probe:" + probe);
                 PrimitiveIO.debug("模块 {0} 已可解析（{1}），插件 \"{2}\" 跳过补全加载。", module, probe, pluginName);
                 return;
             } catch (Throwable ignored) {
@@ -814,9 +808,8 @@ public class PrimitiveLoader {
         } finally {
             TabooLibContext.suppressInference(suppressed);
         }
-        properties.put(registryKey, "loaded");
         PrimitiveIO.println(t(
-                "共享框架模块补全：已为插件 \"" + pluginName + "\" 加载模块 " + module + "（进程内首个声明者）",
+                "共享框架模块补全：已为插件 \"" + pluginName + "\" 加载模块 " + module + "（当前提供者内首次声明）",
                 "Shared framework module completion: loaded module " + module + " for plugin \"" + pluginName + "\" (first declarer in process)"
         ));
     }

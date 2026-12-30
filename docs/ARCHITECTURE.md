@@ -37,6 +37,7 @@ module/              功能模块（按领域分组）
   script/      script-javascript、script-jexl
 userspace/           工具与端到端测试工程
   e2e-harness/       基于 mc-testkit 的端到端测试工程
+  shared-provider-test/  共享提供者实机回归工程，使用独立的 Gradle 构建
   geek-tool/
 ```
 
@@ -55,7 +56,7 @@ userspace/           工具与端到端测试工程
 ### 3.1 引导三阶段
 
 1. [BukkitPlugin](https://github.com/wcpe/taboolib/blob/main/platform/platform-bukkit/src/main/java/taboolib/platform/BukkitPlugin.java) 的静态初始化调用 `IsolatedClassLoader.init()`。引导器加载 [PrimitiveLoader](https://github.com/wcpe/taboolib/blob/main/common/src/main/java/taboolib/common/PrimitiveLoader.java)，调用其 `init()`。
-2. `deps()` 列出 jar-relocator 1.7 和 ASM 9.8 的五个组件（asm、util、commons、tree、analysis）。先准备供引导使用的依赖，再按 `rule()` 重定位供运行期使用。两次加载可复用同一份下载文件。随后协商并加载 Reflex 与 analyser。
+2. `deps()` 列出 jar-relocator 1.7 和 ASM 9.8 的五个组件（asm、util、commons、tree、analysis）。先准备供引导使用的依赖，再按 `rule()` 重定位供运行期使用。两次加载可复用同一份下载文件。通用提供者直接使用内嵌的 Reflex 和 analyser，其他加载模式按配置协商并加载它们。
 3. `loadAll()` 根据版本配置和内嵌清单选择模块初始化路径。共享部署中，同一份框架类的静态初始化只执行一次，每个插件仍会在构造时认领上下文并进入生命周期。
 
 ### 3.2 `loadAll()` 顺序
@@ -101,7 +102,7 @@ Bukkit 入口在构造阶段先运行共享模块补全，再认领并绑定插�
 - `@PlatformSide` 限定平台范围。`@Inject` 标记需要交给 `ClassVisitor` 扫描的框架类。
 - `@SubscribeEvent` 用于声明事件监听。`PlatformFactory` 与 `ClassVisitorHandler` 负责扫描、实例化及注册。
 
-运行期资源通过 `TabooLibContext.resource` 按插件上下文和类型创建，不复制到生命周期模板。关闭时先执行 `DISABLE`，再按创建顺序的逆序释放资源。某一项抛错时，其余项仍会执行，后续异常附加到首个异常上。Bukkit NMS 映射器只撤销当前插件的实例。各插件使用独立的服务登记共享同一份 `Exchanges` 数据，最后一份登记撤销后，服务管理器不再持有这份数据。
+运行期资源通过 `TabooLibContext.resource` 按插件上下文和类型创建，不复制到生命周期模板。关闭时先执行 `DISABLE`，再按创建顺序的逆序释放资源。某一项抛错时，其余项仍会执行，后续异常附加到首个异常上。共享部署的 Bukkit NMS 映射器由引导上下文登记一次，随提供者关闭。每个消费者在 `CONST` 开始时安装支持服务端映射的类查找器。各插件使用独立的服务登记共享同一份 `Exchanges` 数据，最后一份登记撤销后，服务管理器不再持有这份数据。
 
 Minecraft 语言源文件以语言名到文件的映射存入 `minecraft_language_sources_v2`。旧插件通过 `minecraft_language` 读取包含解析容器的三列记录。两种格式互不覆盖，解析容器留在各插件自己的加载器内。
 
@@ -290,6 +291,8 @@ skip-kotlin-relocate=false
 | Plugin 实例 | `plugin`（`Plugin.getInstance/setInstance` 路由） |
 | 扫描状态 | `extensions["taboolib.scan"]`（`ProjectScanState`） |
 | 临时数据目录、文件缓存及自动保存注册状态 | `extensions["taboolib.module.configuration.LocalData.state"]`（`LocalDataState`） |
+| 配置文件和语言设置 | `extensions["configuration.files"]`、`extensions["lang.state"]` |
+| Kether 工作目录、执行器、缓存及解析选项 | `ScriptRuntime` |
 | 访问者状态 | `extensions["taboolib.visitor"]`（`VisitorState`） |
 | 停止标记 / 类查找器 | `stopped` / `classFinder` |
 
@@ -304,9 +307,11 @@ skip-kotlin-relocate=false
 - `createTempData` 和兼容入口 `createLocal` 按上下文和相对路径复用配置。每个上下文只注册一个自动保存任务，首次成功注册的周期生效，失败后可以重试。`LocalData.saveAll()` 只保存当前上下文的文件。未使用临时数据的插件关闭时无需创建状态。
 - 解析消费者业务类用 `context.pluginClassLoader`。共享模式下，`ClassAppender.getClassLoader()` 可能指向提供者。
 - 进入 `parallelStream` 前先将所需状态捕获到局部变量，禁止依赖工作线程上的上下文推断。
-- 即便保留框架包名，模块引用的 `taboolib.library.reflex` 仍需指向协商后的 `taboolib.library.reflex.v…` 命名空间。
+- 按需下载 Reflex 时，补全模块使用协商后的版本化命名空间。通用提供者在 `bundled-modules` 登记 `common-reflex`，补全模块沿用内嵌的 `taboolib.library.reflex`。若分成两份，补全模块无法使用内嵌 NMS 注册的字段和方法映射。
 - 模块扫描结果 `extraLoaded*` 保持共享，使后续消费者能看到已加载模块的服务。插件自己的 `executorService`、`commandService` 等需要按当前上下文经 `PlatformFactory.getService` 解析，禁止跨插件缓存服务实例。
-- Folia 共享消费者的 Kether 注册按 `(上下文, 命名空间, 名称)` 或 `(上下文, 绑定类, 属性 ID)` 记账。关闭时只移除自己的定义，若定义被后续消费者覆盖则恢复仍有效的前一项，不清空其他消费者的注册。普通 Bukkit 保持原有跨容器路径。
+- 共享消费者的 Kether 注册按 `(上下文, 命名空间, 名称)` 或 `(上下文, 绑定类, 属性 ID)` 记账。解析、执行和属性读写使用定义方的上下文。关闭时只移除自己的定义，恢复仍有效的前一项，并让引用旧动作的缓存失效。
+- 共用同一份框架的插件直接使用本地 Kether 注册表和内部事件总线。Kether 与数据包只向其他框架转发。旧版独立插件发布或撤销同名动作时，保留共享框架的本地定义。
+- 文件监听线程由引导上下文管理。内部事件、配置重载、协程和告示牌输入回调需要恢复注册方上下文。消费者停用时只清理自己的任务、监听器、命令、权限和菜单。
 
 #### 部署形态与依赖声明
 
@@ -314,9 +319,9 @@ skip-kotlin-relocate=false
 
 Velocity 共享消费者通过入口注解或注入的数据目录名认领上下文。BungeeCord 和 AfyBroker 的入口使用自身 JAR 认领上下文。这三个平台释放资源时先从消费者的类加载器读取，缺少时再查提供者，读取成功后才创建目标文件。
 
-BungeeCord、Velocity 和 AfyBroker 的共享消费者通过平台父类识别。获取插件实例时应在当前上下文中解析，避免把第一个使用者的实例缓存为全局属性。跨插件调用通过 `SharedOpenContainer` 按目标实例查找仍有效的上下文，在调用完成或抛出异常后恢复调用方。插件卸载后，旧容器不能指向同名的新实例。
+Bukkit（含 Paper、Folia）、BungeeCord、Velocity 和 AfyBroker 的共享消费者都通过平台父类识别。获取插件实例时应在当前上下文中解析，避免把第一个使用者的实例缓存为全局属性。跨插件调用通过 `SharedOpenContainer` 按目标实例查找仍有效的上下文，在调用完成或抛出异常后恢复调用方。插件卸载后，旧容器不能指向同名的新实例。
 
-Folia 混装时，共享入口使用原包名 `OpenAPI`，独立入口使用重定位后的包名。两者都从目标插件的加载器解析接口，按声明的 `call(String, Object[])` 签名派发，确保停服时仍能传递 `String[]` 或 `Serializable[]`。普通 Bukkit 的容器发现和派发方式保持原样。
+Bukkit 混装时，共享消费者使用引导插件的名称作为跨框架回调地址。调用独立插件时，从目标插件的加载器解析重定位后的 `OpenAPI`，按声明的 `call(String, Object[])` 签名派发。运行阶段停用目标插件后，原有容器失效。
 
 Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先加载。默认名称为 `TabooLib`，自定义名称时要同步调整 `sharedTabooLibProviderName`。下表中的依赖声明仅指 Bukkit。
 
@@ -336,7 +341,7 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 
 共享入口不比对声明的版本号。补全模块使用运行中框架的版本，二进制兼容性需要实际验证。接口不匹配仍可能导致 `NoClassDefFoundError` 或 `NoSuchMethodError`。
 
-消费者构造时读取自身 jar 内 `env.properties` 的 `module=`，避免 `PrimitiveSettings` 只读取提供者配置而遗漏消费者的声明。先跳过核心模块和提供者已登记在 `bundled-modules=` 中的模块，再按进程级注册表（`taboolib.shared-space.module-jar.<名>@<版本>`）查重。
+消费者构造时读取自身 jar 内 `env.properties` 的 `module=`，避免 `PrimitiveSettings` 只读取提供者配置而遗漏消费者的声明。先跳过核心模块和提供者已登记在 `bundled-modules=` 中的模块，再按提供者加载器维护的模块集合查重。同一加载器内只补全一次。重载提供者后，新加载器重新确认模块是否可用。
 
 未命中时，从本地缓存或远程仓库取得模块 jar，选取代表类（优先 `extra.properties` 的 `main` 类）交给消费者类加载器试解析。仅在无法解析时加载模块，避免重复定义导致类型分裂或注入错乱。
 
@@ -486,6 +491,8 @@ python3 provider/verify_artifacts.py
 ```
 
 冒烟矩阵与完整矩阵按需选择。完整矩阵在指定 Paper 版本上增加机器人交互。Folia 另有 `folia-thread-model` 和 `folia-multi-region` 场景，默认版本为 1.20.4，可用 `-PfoliaVersion` 覆盖。按任务列表选择对应场景，使用机器人时核对 `userspace/e2e-harness/e2e-bot/` 的依赖。服务端本身和第三方运行库仍可能需要联网下载。
+
+共享模式使用独立工程 `userspace/shared-provider-test`，在仓库根目录运行 `./gradlew -p userspace/shared-provider-test jar` 构建五个测试插件。按 `userspace/shared-provider-test/README.md` 运行实机驱动，分别验证冷启动和缓存重启。Paper 和 Folia 可加协议玩家验证双向 Kether、NMS、菜单交互和在线停用。BungeeCord、Velocity 和 AfyBroker 使用同一对代理测试插件。驱动按插件回执和实际交互结果判定，控制台日志用于排障。
 
 ### 8.3 文档站
 

@@ -21,7 +21,9 @@ import taboolib.module.lang.Language
     RuntimeDependency(
         "!com.mojang:datafixerupper:4.0.26",
         test = "!com.mojang.datafixers.kinds.App",
-        repository = "https://repo.tabooproject.org/repository/releases"
+        // 代理端没有游戏自带的类。直接从原仓库获取同一构件，避免引入宿主已有的旧版依赖。
+        repository = "https://libraries.minecraft.net",
+        transitive = false
     )
 )
 object Kether {
@@ -41,7 +43,9 @@ object Kether {
      * 启用时：
      * tell "HelloWorld!"
      */
-    var isAllowToleranceParser = true
+    var isAllowToleranceParser: Boolean
+        get() = ScriptRuntime.current().allowToleranceParser
+        set(value) { ScriptRuntime.current().allowToleranceParser = value }
 
     val scriptService by lazy {
         ScriptService

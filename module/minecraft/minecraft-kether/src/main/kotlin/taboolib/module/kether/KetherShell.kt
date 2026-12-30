@@ -1,12 +1,14 @@
 package taboolib.module.kether
 
 import taboolib.common.platform.ProxyCommandSender
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 
 object KetherShell {
 
-    val mainCache = Cache()
+    val mainCache: Cache get() = ScriptRuntime.current().mainCache
 
     fun eval(source: List<String>, options: ScriptOptions = ScriptOptions()): CompletableFuture<Any?> {
         return eval(source.joinToString("\n"), options)
@@ -77,5 +79,18 @@ object KetherShell {
     class Cache {
 
         val scriptMap = ConcurrentHashMap<String, Script>()
+
+        init {
+            synchronized(caches) { caches.add(this) }
+        }
+
+        companion object {
+            private val caches = Collections.newSetFromMap(WeakHashMap<Cache, Boolean>())
+
+            /** 已解析脚本直接持有动作实例，覆盖或卸载时同步丢弃旧实现。 */
+            internal fun invalidateAll() {
+                synchronized(caches) { caches.toList() }.forEach { it.scriptMap.clear() }
+            }
+        }
     }
 }

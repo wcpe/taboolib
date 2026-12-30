@@ -97,21 +97,21 @@ public class BungeePlugin extends net.md_5.bungee.api.plugin.Plugin {
             }
         }
         String tempName = sourceFile != null ? sourceFile.getName().replaceFirst("\\.[^.]+$", "") : getClass().getSimpleName();
-        // 共享框架支撑：瘦消费者（框架类来自提供者）先做版本兼容校验（strict 失配直接拒载），
-        // 再按自己 jar 的模块声明补齐缺失模块；自我托管的插件此调用为空操作。
+        // 消费者先补齐自身模块，再认领独立上下文。静态兜底只保存框架入口。
         taboolib.common.SharedFrameworkCheck.runSharedFrameworkSupport(BungeePlugin.class, getClass(), sourceFile);
-        // instance 赋值必须在校验之后：strict 拒载时构造函数抛出异常，
-        // 若先赋值则 static instance 会长留一个加载失败的垃圾实例。
-        instance = this;
         pluginContext = TabooLibContext.claim(tempName, sourceFile, this);
+        if (!pluginContext.isSharedConsumer()) {
+            instance = this;
+        }
         pluginContext.setPluginClassLoader(classLoader);
         TabooLibContext prev = TabooLibContext.bind(pluginContext);
         try {
             // CONST 点火：共享模式下 static 块只执行一次，每插件的 CONST 必须在这里进行。
             // 单插件场景下顺序与旧版一致（原 clinit CONST 同样早于构造函数 INIT，且中间无业务代码）。
             TabooLib.lifeCycle(LifeCycle.CONST);
-            // 检索 TabooLib Plugin 实现（此时读的是本插件上下文）
-            pluginInstance = Plugin.getInstance();
+            if (!pluginContext.isSharedConsumer()) {
+                pluginInstance = Plugin.getInstance();
+            }
             // 生命周期任务
             TabooLib.lifeCycle(LifeCycle.INIT);
         } finally {
@@ -184,15 +184,13 @@ public class BungeePlugin extends net.md_5.bungee.api.plugin.Plugin {
 
     @Nullable
     public static Plugin getPluginInstance() {
-        // 优先按当前上下文取（共享框架模式下各插件各归各），否则回落最近实例（旧行为）
-        Plugin plugin = TabooLibContext.current().plugin;
-        return plugin != null ? plugin : pluginInstance;
+        TabooLibContext context = TabooLibContext.current();
+        return context.isClaimed() ? context.plugin : pluginInstance;
     }
 
     /**
      * 当前上下文归属的 BungeePlugin 实例。
-     * 共享框架模式下 static instance 只保留「最近创建的实例」，不能代表调用方插件，
-     * 因此优先经上下文的 owner 解析；无法归因时回落最近实例（单插件场景与旧行为一致）。
+     * 按上下文的 owner 解析，缺少绑定时回落框架入口，不持有已卸载的消费者。
      */
     @NotNull
     public static BungeePlugin getInstance() {

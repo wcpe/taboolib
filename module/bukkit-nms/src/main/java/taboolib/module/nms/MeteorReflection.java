@@ -1,7 +1,9 @@
 package taboolib.module.nms;
 
+import taboolib.common.LifeCycle;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.TabooLib;
+import taboolib.common.TabooLibContext;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -73,7 +75,7 @@ public class MeteorReflection {
             PrimitiveIO.debug("PaperClassFinder 未启用：当前环境不存在 Bukkit。");
             return;
         }
-        TabooLib.setClassFinder(new TabooLib.ClassFinder() {
+        TabooLib.ClassFinder finder = new TabooLib.ClassFinder() {
 
             @Override
             public Class<?> getClass(String name) throws ClassNotFoundException {
@@ -88,6 +90,13 @@ public class MeteorReflection {
             @Override
             public Class<?> getClass(String name, boolean initialize, ClassLoader classLoader) throws ClassNotFoundException {
                 return forName(name, initialize, classLoader);
+            }
+        };
+        TabooLib.setClassFinder(finder);
+        // 模块入口只执行一次。后续消费者须在扫描类之前安装同一套映射规则。
+        TabooLib.registerLifeCycleTask(LifeCycle.CONST, Integer.MIN_VALUE, () -> {
+            if (TabooLibContext.current().isSharedConsumer()) {
+                TabooLib.setClassFinder(finder);
             }
         });
         PrimitiveIO.debug("PaperClassFinder 已生效。");

@@ -1,0 +1,18 @@
+pluginManagement {
+    repositories {
+        if (providers.gradleProperty('fixtureRepo').isPresent()) {
+            maven { url = uri(providers.gradleProperty('fixtureRepo').get()) }
+        }
+        maven { url = uri('https://maven.wcpe.top/repository/maven-releases/') }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    resolutionStrategy.eachPlugin {
+        if (requested.id.id == 'org.jetbrains.kotlin.jvm') {
+            useModule('org.jetbrains.kotlin:kotlin-gradle-plugin:' + requested.version)
+        }
+    }
+}
+
+rootProject.name = 'SharedProviderTest'
+include 'Alpha', 'Beta', 'Standalone', 'ProxyAlpha', 'ProxyBeta'

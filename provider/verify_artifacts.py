@@ -17,6 +17,7 @@ PLATFORMS = {
 MODULES = {
     "basic-configuration": "taboolib/module/configuration/Configuration.class",
     "basic-submit-chain": "taboolib/expansion/Chain.class",
+    "common-reflex": "taboolib/library/reflex/Reflex.class",
     "minecraft-chat": "taboolib/module/chat/Components.class",
     "minecraft-i18n": "taboolib/module/lang/Language.class",
 }
@@ -64,6 +65,7 @@ def verify(path: Path, version: str) -> None:
             "taboolib/common/PrimitiveLoader.class", "taboolib/common/SharedFrameworkCheck.class",
             "taboolib/common/ProviderModules.class", "taboolib/common/LegacyAsmBootstrap.class",
             "taboolib/common/SharedOpenContainer.class", "taboolib/common/OpenAPI.class",
+            "taboolib/library/reflex/ClassAnalyser.class",
             "top/wcpe/shared/taboolib/common/OpenAPI.class",
             "kether.yml", "datasource.yml", *PLATFORMS, *MODULES.values(),
         })

@@ -368,7 +368,8 @@ object MinecraftVersion {
         // 在 Bukkit 平台下，注册 Reflex 重定向实现
         // 如果是非混淆服务端（26.1+），则不注册
         if (runningPlatform == Platform.BUKKIT && !isUnobfuscated) {
-            TabooLibContext.current().resource(ReflexRegistration::class.java) {
+            // Reflex 会串行应用列表内的所有映射器，共用框架的消费者只需登记一次。
+            TabooLibContext.framework().resource(ReflexRegistration::class.java) {
                 ReflexRegistration(if (isUniversalCraftBukkit) RemapReflexPaper() else RemapReflexSpigot())
             }
         }

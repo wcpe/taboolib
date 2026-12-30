@@ -55,6 +55,18 @@ class DispatchPacketTest {
     }
 
     @Test
+    @DisplayName("已停用的缓存容器跳过调用，不触发关闭的类加载器")
+    fun invalidCachedContainerIsSkipped() {
+        val stopped = object : OpenContainer {
+            override fun isValid() = false
+            override fun getName() = "stopped"
+            override fun call(name: String, args: Array<out Any>?) = error("停用容器不应被调用")
+        }
+        val (out, _) = dispatch(listOf(stopped))
+        assertEquals("packet", out)
+    }
+
+    @Test
     @DisplayName("容器返回 unhandled（没认领）→ 包原样放行，不被吞")
     fun unhandledDoesNotSwallowPacket() {
         val (out, _) = dispatch(listOf(FakeContainer("a", OpenResult.unhandled())))

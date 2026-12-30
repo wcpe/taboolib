@@ -53,7 +53,7 @@ class ResourceReader(val clazz: Class<*>, val migrate: Boolean = true) {
                 // 加载文件
                 loadNodes(Configuration.loadFromFile(file), exists, code)
                 // 检查缺失
-                val missingKeys = nodes.keys.filter { !exists.containsKey(it) }
+                val missingKeys = missingNodes(nodes.keys, exists.keys)
                 if (missingKeys.isNotEmpty() && migrate) {
                     // 更新文件
                     migrateFile(missingKeys, sourceFile, file)
@@ -90,9 +90,13 @@ class ResourceReader(val clazz: Class<*>, val migrate: Boolean = true) {
      * @param code 语言代码
      */
     fun loadNodes(file: Configuration, nodesMap: HashMap<String, Type>, code: String) {
-        // 加载节点
-        file.getKeys(false).forEach { node ->
-            when (val obj = file[node]) {
+        loadSection(file, "", nodesMap, code)
+    }
+
+    private fun loadSection(section: ConfigurationSection, prefix: String, nodesMap: HashMap<String, Type>, code: String) {
+        section.getKeys(false).forEach { key ->
+            val node = prefix + key
+            when (val obj = section[key]) {
                 // 列表
                 is List<*> -> {
                     nodesMap[node] = TypeList(obj.mapNotNull { sub ->
@@ -103,17 +107,33 @@ class ResourceReader(val clazz: Class<*>, val migrate: Boolean = true) {
                         }
                     })
                 }
-                // 嵌套
+                // YAML 中的 command.help 和缩进分组都会被解析为配置节。
+                // 只有带类型声明的节是完整节点，不能再把它的 text、args 等参数展开。
                 is ConfigurationSection -> {
-                    val type = loadNode(obj.getValues(false).map { it.key to it.value!! }.toMap(), code, node)
-                    if (type != null) {
-                        nodesMap[node] = type
+                    if (obj.contains("type") || obj.contains("==")) {
+                        loadNode(obj.getValues(false).mapValues { it.value!! }, code, node)?.let { nodesMap[node] = it }
+                    } else {
+                        loadSection(obj, "$node.", nodesMap, code)
                     }
                 }
                 // 其他
                 else -> nodesMap[node] = TypeText(obj.toString())
             }
         }
+    }
+
+    // 用户将分组替换为单条消息（或反过来）时，不能在已有叶子上继续写入子路径。
+    internal fun missingNodes(source: Set<String>, existing: Set<String>): List<String> {
+        return source.filter { key ->
+            key !in existing && existing.none { it.startsWith("$key.") || key.startsWith("$it.") }
+        }
+    }
+
+    internal fun dumpNode(key: String, value: Any): String {
+        if ('.' !in key) return SecuredFile.dumpAll(key, value)
+        // 按点路径追加，避免重复写入同一个 YAML 父键而覆盖已存在的兄弟节点。
+        // 复用原序列化器处理列表、类型节点和多行字符串，只替换最外层键。
+        return SecuredFile.dumpAll("node", value).replaceFirst("node:", "'${key.replace("'", "''")}':")
     }
 
     /**
@@ -168,7 +188,7 @@ class ResourceReader(val clazz: Class<*>, val migrate: Boolean = true) {
             missing.forEach { key ->
                 val obj = source[key]
                 if (obj != null) {
-                    append += SecuredFile.dumpAll(key, obj)
+                    append += dumpNode(key, obj)
                 }
             }
             file.appendText("\n${append.joinToString("\n")}")

@@ -1,6 +1,8 @@
 package suite.@suffix@
 
+import kotlinx.coroutines.CoroutineScope
 import taboolib.common.LifeCycle
+import taboolib.common.PrimitiveSettings
 import taboolib.common.TabooLib
 import taboolib.common.TabooLibContext
 import java.io.File
@@ -16,6 +18,21 @@ internal class ProbeReport(private val id: String, private val platform: () -> S
     val outcomes = ConcurrentHashMap<String, String>()
     val phases = ArrayList<LifeCycle>()
     val folder = File(requireNotNull(System.getProperty("shared.test.results")) { "测试插件仅供隔离验收驱动使用" })
+
+    /** 验证实际加载的运行库和消费插件的类引用，兼容原版 6.4.7 对照场景。 */
+    fun verifyRuntime() {
+        check(TabooLib.isKotlinEnvironment() && TabooLib.isKotlinCoroutinesEnvironment())
+        val standard = Lazy::class.java
+        val coroutine = CoroutineScope::class.java
+        check(standard.name == PrimitiveSettings.getRelocatedKotlinVersion() + ".Lazy")
+        check(coroutine.name == PrimitiveSettings.getRelocatedKotlinCoroutinesVersion() + ".CoroutineScope")
+        check(Class.forName("kotlinx.coroutines.CoroutineScope") === coroutine)
+        if (PrimitiveSettings.VERSION_PROPERTIES.getProperty("kotlin-relocation") == "shared") {
+            check(standard.name == "taboolib.kotlin.Lazy" && coroutine.name == "taboolib.kotlinx.coroutines.CoroutineScope")
+            check(standard.classLoader === TabooLib::class.java.classLoader)
+            check(coroutine.classLoader === TabooLib::class.java.classLoader)
+        }
+    }
 
     fun watchShutdown() {
         TabooLib.registerLifeCycleTask(LifeCycle.DISABLE, Int.MAX_VALUE) {

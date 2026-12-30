@@ -78,7 +78,7 @@ object ProxyProbe : Plugin(), OpenListener {
             check(owner.pluginClassLoader === javaClass.classLoader && entry.classLoader === javaClass.classLoader)
             check(SharedFrameworkCheck.isForeignFramework(Plugin::class.java, entry))
             check(entry.superclass.classLoader === Plugin::class.java.classLoader)
-            check(TabooLib.isKotlinEnvironment() && TabooLib.isKotlinCoroutinesEnvironment())
+            report.verifyRuntime()
             check(ClassVisitorHandler.getFailedCandidateCount() == 0)
             for (service in listOf("Adapter", "IO", "Executor", "Command", "Listener", "OpenContainer")) {
                 val implementation = owner.serviceMap.getValue("taboolib.common.platform.service.Platform$service")

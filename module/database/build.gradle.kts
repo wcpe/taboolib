@@ -9,9 +9,14 @@ dependencies {
     compileOnly(project(":module:basic:basic-configuration"))
     testImplementation("com.zaxxer:HikariCP:4.0.3")
     testImplementation("org.xerial:sqlite-jdbc:3.42.0.0")
+    testRuntimeOnly("org.slf4j:slf4j-simple:1.7.36")
 }
 
 tasks {
+    test {
+        systemProperty("org.slf4j.simpleLogger.log.com.zaxxer.hikari", "warn")
+    }
+
     withType<ShadowJar> {
         relocate("com.zaxxer.hikari.", "com.zaxxer.hikari_4_0_3.")
     }

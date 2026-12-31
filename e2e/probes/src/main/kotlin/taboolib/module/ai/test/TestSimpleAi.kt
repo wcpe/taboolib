@@ -9,12 +9,14 @@ import org.tabooproject.reflex.Reflex.Companion.getProperty
 import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import org.tabooproject.reflex.Reflex.Companion.setProperty
 import taboolib.common.Test
+import taboolib.common.platform.function.schedulerService
 import taboolib.common.platform.function.submitEntityOwned
+import taboolib.common.platform.function.submitLocationOwned
 import taboolib.common.platform.function.supplyLocationOwned
 import taboolib.module.ai.*
 import taboolib.module.nms.MinecraftVersion
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * TabooLib
@@ -40,27 +42,111 @@ object TestSimpleAi : Test() {
         }
         val ownedLocation = taboolib.common.util.Location(world.name, spawn.x, spawn.y, spawn.z)
         val pending = mutableListOf<CompletableFuture<Result>>()
-        val results = supplyLocationOwned(ownedLocation) {
-            checkInOwnedRegion(world, onlinePlayer, playerLocation, pending)
-        }.get(10, TimeUnit.SECONDS)
-        // 在测试线程等待，不阻塞实体或区域调度器。
-        return results + pending.map { it.get(15, TimeUnit.SECONDS) }
+        val arena = if (onlinePlayer == null && MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_14)
+            && schedulerService?.isRegionized() == false
+        ) {
+            SpawnArea(world, spawn, ownedLocation)
+        } else null
+        try {
+            val results = supplyLocationOwned(ownedLocation) {
+                arena?.prepare()
+                checkInOwnedRegion(world, onlinePlayer, playerLocation, pending, arena)
+            }.get(30, TimeUnit.SECONDS)
+            // 在测试线程等待，不阻塞实体或区域调度器。
+            return results + pending.map { it.get(15, TimeUnit.SECONDS) }
+        } finally {
+            // 即使等待超时，清理仍通过同一调度器排在准备任务之后。
+            if (arena != null) supplyLocationOwned(ownedLocation) { arena.release() }.get(10, TimeUnit.SECONDS)
+        }
     }
 
-    private fun checkInOwnedRegion(world: World, onlinePlayer: org.bukkit.entity.Player?, playerLocation: Location?, pending: MutableList<CompletableFuture<Result>>): List<Result> {
-        fun observe(entity: Villager, name: String, delay: Long, action: () -> Unit) {
+    /** 无人服的出生区块可能卸载。将整块 9×5 的场地放在同一块中心，确保村民和目标一起更新。 */
+    private class SpawnArea(val world: World, val spawn: Location, val owner: taboolib.common.util.Location) {
+        private val x = spawn.blockX shr 4
+        private val z = spawn.blockZ shr 4
+        private var added = false
+        private val villagers = mutableListOf<Villager>()
+
+        fun prepare() {
+            if (!world.isChunkForceLoaded(x, z)) {
+                world.setChunkForceLoaded(x, z, true)
+                added = true
+            }
+            // 旧 Paper 在中心区块周围两圈都就绪后才更新实体。仅中心保留强制加载票。
+            val radius = if (MinecraftVersion.isLowerOrEqual(MinecraftVersion.V1_18)) 2 else 0
+            for (dx in -radius..radius) {
+                for (dz in -radius..radius) {
+                    world.getChunkAt(x + dx, z + dz)
+                }
+            }
+        }
+
+        fun origin() = Location(world, x * 16 + 8.5, spawn.y, z * 16 + 8.5)
+
+        fun spawnVillager(at: Location): Villager {
+            val entity = world.spawnEntity(at.clone().add(0.0, 1.0, 0.0), EntityType.VILLAGER) as Villager
+            villagers += entity
+            return entity
+        }
+
+        fun release() {
+            try {
+                villagers.filterNot { it.isDead }.forEach { it.remove() }
+            } finally {
+                if (added) world.setChunkForceLoaded(x, z, false)
+            }
+        }
+    }
+
+    private fun checkInOwnedRegion(
+        world: World,
+        onlinePlayer: org.bukkit.entity.Player?,
+        playerLocation: Location?,
+        pending: MutableList<CompletableFuture<Result>>,
+        arena: SpawnArea?,
+    ): List<Result> {
+        fun spawnVillager(at: Location): Villager {
+            return arena?.spawnVillager(at) ?: world.spawnEntity(at, EntityType.VILLAGER) as Villager
+        }
+
+        fun state(entity: Villager): String {
+            val position = entity.location
+            val ground = position.clone().subtract(0.0, 1.0, 0.0).block.type
+            return "有效=${entity.isValid}，存活刻数=${entity.ticksLived}，落地=${entity.isOnGround}，高度=${position.y}，脚下=$ground"
+        }
+
+        fun observe(entity: Villager, name: String, delay: Long, waitForGround: Boolean = false, action: () -> Unit) {
             val future = CompletableFuture<Result>()
             pending += future
-            submitEntityOwned(entity, delay = delay, onRetired = {
-                future.complete(Failure.of(name, "测试实体提前退役"))
-            }) {
-                future.complete(sandbox(name) { action() })
+            fun verify(after: Long) {
+                submitEntityOwned(entity, delay = after, onRetired = {
+                    future.complete(Failure.of(name, "测试实体提前退役"))
+                }) {
+                    future.complete(sandbox(name) { action() })
+                }
+            }
+            if (arena == null) {
+                verify(delay)
+                return
+            }
+            // 仅限非分区的无人服。刚加载的区块内，村民可能尚未有效，直接提交会错误触发退役回调。
+            // 通过场地所属线程等待实体真正开始更新，再把断言交给实体调度器执行一次。
+            var remaining = 200
+            submitLocationOwned(arena.owner, delay = delay, period = 1L) {
+                val ready = entity.isValid && entity.ticksLived >= delay && (!waitForGround || entity.isOnGround)
+                if (!ready && remaining-- > 0) return@submitLocationOwned
+                cancel()
+                if (ready) {
+                    verify(0)
+                } else {
+                    future.complete(Failure.of(name, "等待实体更新超时，${state(entity)}"))
+                }
             }
         }
 
         val results = arrayListOf<Result>()
         // 生成实体
-        val mob = world.spawnEntity(world.spawnLocation, EntityType.VILLAGER) as Villager
+        val mob = spawnVillager(world.spawnLocation)
         try {
             mob.isInvulnerable = true
         } catch (_: Throwable) {
@@ -219,10 +305,11 @@ object TestSimpleAi : Test() {
             }
         }
         results += sandbox("AI:navigationMove(Location)") {
-            val origin = prepareNavigationLocation(world, playerLocation)
-            val navigationEntity = world.spawnEntity(origin, EntityType.VILLAGER) as Villager
+            val origin = prepareNavigationLocation(world, playerLocation, arena)
+            if (arena != null) origin.subtract(0.0, 0.0, 1.0)
+            val navigationEntity = spawnVillager(origin)
             // Paper/Folia 都可能拒绝为同 tick 内尚未完成落地的新实体创建路径，等待实体稳定后验证真实导航行为。
-            observe(navigationEntity, "AI:位置导航", 10) {
+            observe(navigationEntity, "AI:位置导航", 10, waitForGround = true) {
                 try {
                     if (MinecraftVersion.isLower(MinecraftVersion.V1_14)) {
                         pathfinderExecutor.getEntityInsentient(navigationEntity).setProperty("onGround", true, remap = false)
@@ -230,24 +317,24 @@ object TestSimpleAi : Test() {
                     val target = origin.clone().add(2.0, 0.0, 0.0)
                     val moved = navigationEntity.navigationMove(target)
                     val reached = moved && navigationEntity.navigationReach()
-                    check(moved && reached) { "位置导航未达到预期" }
+                    check(moved && reached) { "位置导航失败，移动=$moved，可达=$reached，${state(navigationEntity)}" }
                 } finally {
                     navigationEntity.remove()
                 }
             }
         }
         results += sandbox("AI:navigationMove(LivingEntity)") {
-            val origin = prepareNavigationLocation(world, playerLocation)
-            val navigationEntity = world.spawnEntity(origin, EntityType.VILLAGER) as Villager
-            val target = world.spawnEntity(origin.clone().add(3.0, 0.0, 0.0), EntityType.VILLAGER) as Villager
+            val origin = prepareNavigationLocation(world, playerLocation, arena)
+            val navigationEntity = spawnVillager(origin)
+            val target = spawnVillager(origin.clone().add(3.0, 0.0, 0.0))
             // 等待导航实体与目标实体进入可寻路状态，避免把服务端实体初始化差异当作 API 失败。
-            observe(navigationEntity, "AI:实体导航", 10) {
+            observe(navigationEntity, "AI:实体导航", 10, waitForGround = true) {
                 try {
                     if (MinecraftVersion.isLower(MinecraftVersion.V1_14)) {
                         pathfinderExecutor.getEntityInsentient(navigationEntity).setProperty("onGround", true, remap = false)
                     }
                     val moved = navigationEntity.navigationMove(target)
-                    check(moved) { "实体导航未达到预期" }
+                    check(moved) { "实体导航失败，${state(navigationEntity)}，目标有效=${target.isValid}" }
                 } finally {
                     navigationEntity.remove()
                     target.remove()
@@ -302,7 +389,7 @@ object TestSimpleAi : Test() {
             }
         }
         results += sandbox("AI:lifecycle") {
-            val lifecycleEntity = world.spawnEntity(prepareNavigationLocation(world, playerLocation).add(0.0, 0.0, 1.0), EntityType.VILLAGER) as Villager
+            val lifecycleEntity = spawnVillager(prepareNavigationLocation(world, playerLocation, arena).add(0.0, 0.0, 1.0))
             lifecycleEntity.clearGoalAi()
             var didShouldExecute = false
             var didContinueExecute = false
@@ -358,16 +445,17 @@ object TestSimpleAi : Test() {
         }
     }
 
-    private fun prepareNavigationLocation(world: World, playerLocation: Location?): Location {
+    private fun prepareNavigationLocation(world: World, playerLocation: Location?, arena: SpawnArea?): Location {
         val anchor = playerLocation ?: world.spawnLocation
         val minHeight = if (MinecraftVersion.isUniversal) world.minHeight else 0
-        val y = anchor.blockY.coerceIn(minHeight + 2, world.maxHeight - 2)
-        val origin = Location(world, anchor.blockX + 4.5, y.toDouble(), anchor.blockZ + 0.5)
+        val y = anchor.blockY.coerceIn(minHeight + 2, world.maxHeight - 3)
+        val origin = arena?.origin()?.apply { this.y = y.toDouble() } ?: Location(world, anchor.blockX + 4.5, y.toDouble(), anchor.blockZ + 0.5)
         for (x in origin.blockX - 4..origin.blockX + 4) {
             for (z in origin.blockZ - 2..origin.blockZ + 2) {
                 world.getBlockAt(x, y - 1, z).type = Material.STONE
                 world.getBlockAt(x, y, z).type = Material.AIR
                 world.getBlockAt(x, y + 1, z).type = Material.AIR
+                if (arena != null) world.getBlockAt(x, y + 2, z).type = Material.AIR
             }
         }
         return origin

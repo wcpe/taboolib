@@ -69,6 +69,8 @@ object PipelineBackend : Backend {
     fun installIntoTabooLib(): Boolean {
         return try {
             val cls = Class.forName("taboolib.module.nms.remap.RemapTranslation")
+            // 此字段来自可选的 NMS 模块，反射只能检查容器类型，不能校验函数泛型。
+            @Suppress("UNCHECKED_CAST")
             val list = cls.getDeclaredField("extraTransformers").apply { isAccessible = true }.get(null)
                     as MutableList<(String, ByteArray) -> ByteArray?>
             // 用一个固定身份的 transformer，避免重复挂载

@@ -62,23 +62,28 @@ class IncisionBridgeNativeRoutingTest {
         }
     }
 
+    // 以下回调由桥通过固定签名查找，测试替身只需使用部分实参。
     object FirstBackend {
+        @Suppress("UNUSED_PARAMETER")
         @JvmStatic fun onSharedClassFileLoad(loader: ClassLoader?, name: String, bytes: ByteArray) = bytes + 2
         @JvmStatic fun sharedNativeInvoke(operation: String, args: Array<Any?>): Any? =
             if (operation == "dispose") null else "$operation:${args[0]}"
     }
 
     object SecondBackend {
+        @Suppress("UNUSED_PARAMETER")
         @JvmStatic fun onSharedClassFileLoad(loader: ClassLoader?, name: String, bytes: ByteArray) = bytes + 3
     }
 
     object ReentrantBackend {
+        @Suppress("UNUSED_PARAMETER")
         @JvmStatic fun onSharedClassFileLoad(loader: ClassLoader?, name: String, bytes: ByteArray): ByteArray {
             // 模拟 native hook 内触发协议类加载；内层回调必须直接放行，外层仍需完成一次织入。
             IncisionBridge.transformNative(loader, "example/Backend\$BackendToken", bytes)
             return bytes + 4
         }
 
+        @Suppress("UNUSED_PARAMETER")
         @JvmStatic fun sharedNativeInvoke(operation: String, args: Array<Any?>): Any? = null
     }
 }

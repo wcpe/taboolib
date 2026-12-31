@@ -73,7 +73,8 @@ class SiteWeaver(private val sites: List<SiteSpec>) {
 
         /** streaming 路径的 TRIM RETURN 描述符推断（无 anchor 节点，按 anchor 类型 + 元数据）。 */
         fun resolveTrimReturnDescStreaming(
-            anchor: Anchor, opcode: Int, anchorDesc: String, hostDesc: String, site: SiteSpec,
+            // 该公开入口保留旧调用签名。返回类型由锚点和描述符决定。
+            anchor: Anchor, @Suppress("UNUSED_PARAMETER") opcode: Int, anchorDesc: String, hostDesc: String, site: SiteSpec,
         ): SiteSpec {
             if (site.kind != AdviceKind.TRIM) return site
             if (site.trimKind != Trim.Kind.RETURN && site.trimKind != null) return site

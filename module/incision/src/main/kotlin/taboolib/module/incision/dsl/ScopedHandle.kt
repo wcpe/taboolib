@@ -32,7 +32,7 @@ class ThreadLocalSuture internal constructor(block: ScalpelBuilder.() -> Unit) :
         val builder = ScalpelBuilder().apply(block)
         // 给所有 pending 加上 per-thread 谓词
         val wrapped = builder.pending.map { p ->
-            p.copy(predicate = { _: Theatre -> Thread.currentThread().id in activeThreads } )
+            p.copy(predicate = { _: Theatre -> currentThreadId() in activeThreads } )
         }
         builder.pending.clear()
         builder.pending.addAll(wrapped)
@@ -52,8 +52,12 @@ class ThreadLocalSuture internal constructor(block: ScalpelBuilder.() -> Unit) :
         SurgeryRegistry.register(id, suture)
     }
 
-    fun activateOnCurrentThread() { activeThreads.add(Thread.currentThread().id) }
-    fun deactivateOnCurrentThread() { activeThreads.remove(Thread.currentThread().id) }
+    // Java 8 没有 threadId()，注册和匹配必须使用同一编号来源。
+    @Suppress("DEPRECATION")
+    private fun currentThreadId(): Long = Thread.currentThread().id
+
+    fun activateOnCurrentThread() { activeThreads.add(currentThreadId()) }
+    fun deactivateOnCurrentThread() { activeThreads.remove(currentThreadId()) }
 
     fun heal() = suture.heal()
     override fun close() { heal() }

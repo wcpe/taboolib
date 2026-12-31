@@ -66,6 +66,7 @@ class IncisionBridgeTargetRoutingTest {
 
     /** Gate 生命周期夹具；最后一个 lease 释放前 host 必须保持可用。 */
     class FakeHost {
+        @Suppress("UNUSED_PARAMETER")
         fun dispatch(targetSignature: String, self: Any?, args: Array<Any?>): Any? = null
     }
 

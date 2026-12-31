@@ -42,13 +42,17 @@ public final class RuntimeCache {
         File directory = root.isEmpty() ? new File(home, ".taboolib") : new File(root);
         try {
             Path path = directory.toPath().toAbsolutePath().normalize();
-            if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-                Files.createDirectories(path, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-            } else {
-                Files.createDirectories(path);
+            // JDK 8 对已指向目录的符号链接调用 createDirectories 会报告文件已存在。
+            if (!Files.isDirectory(path)) {
+                if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                    Files.createDirectories(path, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+                } else {
+                    Files.createDirectories(path);
+                }
             }
             if (Files.isWritable(path)) {
-                return path.toFile();
+                // 无论哪个进程先建目录，都使用同一真实路径生成缓存键和锁。
+                return path.toRealPath().toFile();
             }
         } catch (IOException | SecurityException ignored) {
             // 无用户目录的容器仍能使用服务端自己的可写目录。

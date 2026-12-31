@@ -216,6 +216,21 @@ class RuntimeCacheProcessTest {
     }
 
     @Test
+    void 共享目录的符号链接和真实路径共用同一份缓存() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.getFileStore(home).supportsFileAttributeView("posix"));
+        Path root = Files.createDirectory(home.resolve("real")).toRealPath();
+        Path alias = Files.createSymbolicLink(home.resolve("alias"), root);
+        String empty = home.resolve("missing").toUri().toString();
+        jar(home.resolve(".m2/repository").resolve(PATH), 1);
+        await(start("link", empty, alias, false));
+        await(start("direct", empty, root, false));
+        assertTrue(result("link").get(1).startsWith(root.toString()));
+        assertEquals(result("link"), result("direct"));
+        assertTrue(summary("link").contains("共享重定位命中 0"));
+        assertTrue(summary("direct").contains("共享重定位命中 1"));
+    }
+
+    @Test
     void 用户目录不可用时回退到实例目录() throws Exception {
         Path instance = home.resolve("fallback");
         Path repo = home.resolve("remote");

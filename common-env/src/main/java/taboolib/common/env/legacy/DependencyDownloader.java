@@ -315,11 +315,16 @@ public class DependencyDownloader extends AbstractXmlParser {
             nodes = pom.getElementsByTagName("dependency");
             try {
                 for (int i = 0; i < nodes.getLength(); ++i) {
-                    // ignore optional
-                    if (ignoreOptional && find("optional", (Element) nodes.item(i), "false").equals("true")) {
+                    // 只解析 project/dependencies，不能把版本管理、构建插件或未启用配置的依赖加入运行时。
+                    Element element = (Element) nodes.item(i);
+                    Node parent = element.getParentNode();
+                    if (!"dependencies".equals(parent.getNodeName()) || parent.getParentNode() != pom.getDocumentElement()) {
                         continue;
                     }
-                    Dependency dep = new Dependency((Element) nodes.item(i));
+                    if (ignoreOptional && find("optional", element, "false").equals("true")) {
+                        continue;
+                    }
+                    Dependency dep = new Dependency(element);
                     if (scopeSet.contains(dep.getScope())) {
                         dependencies.add(dep);
                     }

@@ -115,6 +115,35 @@ class LegacyArtifactCacheTest {
     }
 
     @Test
+    fun `子构件只加载项目直接声明的依赖并跳过管理项及构建配置`() {
+        val maven = File(System.getProperty("java.io.tmpdir"), "maven")
+        fun entry(name: String) = """
+            <dependency>
+                <groupId>$group</groupId><artifactId>$name</artifactId><version>1</version>
+            </dependency>
+        """.trimIndent()
+        fun install(name: String, body: String): Dependency {
+            val dep = Dependency(group, name, "1", DependencyScope.RUNTIME)
+            writeJar(dep.findFile(maven, "jar"))
+            dep.findFile(maven, "pom").writeText("<project>$body</project>")
+            return dep
+        }
+        val main = install("main", "<dependencies>${entry("child")}</dependencies>")
+        val child = install("child", """
+            <dependencyManagement><dependencies>${entry("managed")}</dependencies></dependencyManagement>
+            <build><plugins><plugin><dependencies>${entry("build-only")}</dependencies></plugin></plugins></build>
+            <profiles><profile><dependencies>${entry("inactive")}</dependencies></profile></profiles>
+            <dependencies>${entry("runtime")}</dependencies>
+        """.trimIndent())
+        val runtime = install("runtime", "")
+        val repo = Repository(root.toURI().toString())
+        val downloader = DependencyDownloader(library).apply { addRepository(repo) }
+        val resolved = downloader.loadDependency(downloader.repositories, main)
+        assertEquals(setOf(main, child, runtime), resolved)
+        assertFalse(repo.cacheDirectory().exists(), "不应为构建插件或管理项创建下载目录")
+    }
+
+    @Test
     fun `非传递依赖先解析最新版本再按分类器直接加载本地文件`() {
         val source = Repository(root.toURI().toString())
         val dep = Dependency(group, "demo", "latest", DependencyScope.RUNTIME).apply { setClassifier("native") }

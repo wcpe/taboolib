@@ -1,6 +1,7 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompilerExecutionStrategy
 
 val reflexVersion = project.property("reflexVersion").toString()
 
@@ -170,6 +171,15 @@ subprojects {
             languageVersion = "1.8"
             apiVersion = "1.8"
             freeCompilerArgs = listOf("-Xjvm-default=all")
+        }
+    }
+
+    // 多个模块并行读取 nms-all 时，各自混用的版本映射不同，避免在同一编译进程中解析这些同名类。
+    configurations.getByName("compileOnly").dependencies.all {
+        if (group == "ink.ptms" && name == "nms-all") {
+            tasks.named<KotlinCompile>("compileKotlin") {
+                compilerExecutionStrategy.set(KotlinCompilerExecutionStrategy.OUT_OF_PROCESS)
+            }
         }
     }
 

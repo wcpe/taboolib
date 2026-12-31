@@ -2,11 +2,17 @@
 
 多方块结构模块，提供在 Minecraft 世界中定义、验证和匹配多方块结构的能力。参考 [Patchouli](https://vazkiimods.github.io/Patchouli/docs/patchouli-basics/multiblocks/) 的 Multiblock 设计，适配 TabooLib/Bukkit 生态。
 
-## 依赖
+## 业务工程安装
+
+在业务插件的 `taboolib { env { ... } }` 中安装 Bukkit 平台和原始模块名：
 
 ```kotlin
-compileOnly(project(":module:minecraft:minecraft-multiblocks"))
+install(Basic, Bukkit)
+install(arrayOf("minecraft-multiblocks"))
 ```
+
+模块依赖 Bukkit/Paper/Folia 的方块 API；如果业务代码直接引用 `org.bukkit.*`，还要在业务工程添加目标服务端 API 的 `compileOnly` 依赖。不要把仓库内部的 `compileOnly(project(":module:minecraft:minecraft-multiblocks"))` 复制到业务工程。先阅读[模块选型与安装](../../../docs/modules.md)和[快速开始](../../../docs/getting-started.md)。
+
 
 ## 核心概念
 

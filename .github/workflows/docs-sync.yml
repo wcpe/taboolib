@@ -9,6 +9,12 @@ on:
       - '**/*.md'
       - 'website/**'
       - '.github/workflows/docs-sync.yml'
+  schedule:
+    # 每日检查独立生成器正式版；无更新时不构建、不部署。
+    - cron: '17 21 * * *'
+  workflow_run:
+    workflows: ['发布到 maven.wcpe.top']
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -26,8 +32,20 @@ concurrency:
 jobs:
   build:
     name: 构建文档
-    if: github.event_name != 'workflow_dispatch' || (github.ref == 'refs/heads/main' && !inputs.pr_number)
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.repository == 'wcpe/taboolib' &&
+       ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.pr_number) ||
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         (github.event.workflow_run.head_branch == 'main' || startsWith(github.event.workflow_run.head_branch, 'v')))))
     runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
     timeout-minutes: 10
     defaults:
       run:
@@ -35,10 +53,32 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # workflow_run 只检出受信任的 main，不执行上游运行的代码或附件。
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - name: 刷新四个生成器正式依赖版本
+        id: versions
+        if: >-
+          github.event_name == 'schedule' || github.event_name == 'workflow_run' ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.pr_number)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/starter-versions.mjs
+      - name: 确定是否发布站点
+        id: gate
+        env:
+          REFRESH_CHANGED: ${{ steps.versions.outputs.changed }}
+        run: |
+          set -euo pipefail
+          publish=true
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            [[ "$REFRESH_CHANGED" == true ]] && publish=true || publish=false
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
       - name: 启用文档站锁定的 pnpm 版本
         id: pnpm
         run: |
@@ -49,17 +89,22 @@ jobs:
           path: ${{ steps.pnpm.outputs.store }}
           key: ${{ runner.os }}-pnpm-${{ hashFiles('website/package.json', 'website/pnpm-lock.yaml') }}
       - name: 安装锁定依赖
+        if: steps.gate.outputs.publish == 'true'
         run: pnpm install --frozen-lockfile
       - name: 检查类型
+        if: steps.gate.outputs.publish == 'true'
         run: pnpm typecheck
       - name: 验证发布切换及生成器同步
+        if: steps.gate.outputs.publish == 'true'
         run: pnpm test:scripts
       - name: 构建文档与中文搜索索引
+        if: steps.gate.outputs.publish == 'true'
         run: pnpm build
       - name: 验证章节链接、中文搜索与窄屏导航
+        if: steps.gate.outputs.publish == 'true'
         run: pnpm test
       - name: 保存已验证的 PR 站点
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.gate.outputs.publish == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: docs-pr-${{ github.event.pull_request.number }}
@@ -67,7 +112,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
       - name: 保存待发布的主分支站点
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.gate.outputs.publish == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: docs-main
@@ -81,7 +126,8 @@ jobs:
     needs: build
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != ''))
+      ((needs.build.result == 'success' && needs.build.outputs.publish == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.pr_number != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

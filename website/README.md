@@ -87,3 +87,11 @@ GitHub Pages 的来源应为 GitHub Actions，自定义域名为 `taboolib.wcpe.
 3. 目标仓库需允许 GitHub Actions 创建 PR。若 GitHub 要求批准机器人 PR 的工作流，先批准运行检查。核对 Tests 和 Docs Sync 后，手动以 squash 方式合并，之后由主线部署站点。请勿用 Docs Sync 的手动部署入口代替检查。
 
 在 `website/` 执行 `pnpm typecheck`、`pnpm build` 和 `pnpm test`。下载测试会比对浏览器生成的四种工程与同一预设的 ZIP。用 `pnpm test:scripts` 验证依赖同步和站点切换逻辑。
+
+### 生成器版本自动刷新边界
+
+生成器使用的四个正式依赖版本保存在 [`static/starter-versions.json`](static/starter-versions.json)，键为 `taboolib`、`plugin`、`ioc` 和 `iocPlugin`。它们与文档示例版本分开维护：示例中的版本用于讲解某个已核验组合，生成器版本由 [`scripts/starter-versions.mjs`](scripts/starter-versions.mjs) 从四个 `wcpe` 官方仓库的 `releases/latest` 读取。脚本只接受严格的 `vX.Y.Z` 标签，禁止低于当前基线；框架发布还必须有同版本且状态为 `uploaded` 的 `TabooLibProvider-版本.jar` 附件。任一元数据异常时，刷新失败且不会生成可部署站点。
+
+只有可信的 `main` 工作流会联网刷新版本：文档或网站推送、每日定时检查，以及框架发布工作流成功后的 `workflow_run`。普通 `main` 推送即使版本不变也照常构建部署；定时检查和发布回调在四个版本均无变化时直接跳过构建与部署。PR 构建和本地构建不调用刷新脚本，只使用提交中的基线文件；手动将 PR 产物发布到正式域名的流程和权限边界不变。
+
+维护自动刷新逻辑时固定使用 Node.js 22、pnpm 10.32.1。离线回归可在 `website/` 执行 `node --test scripts/starter-versions.test.mjs`，它只断言内存中的解析、校验和写入结果，不访问 GitHub。需要手工核对公开发布元数据时，应在受信任的 `main` 工作树中执行 `node scripts/starter-versions.mjs`，确认输出的四键版本和 Provider 附件后再进行四种工程下载验收；不要把该命令作为 PR 或普通本地构建步骤。

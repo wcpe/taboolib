@@ -2,6 +2,17 @@
 
 `basic-submit-chain` 把平台调度器封装成 Kotlin 协程。用 `chain` 或 `submitChain` 可以按顺序等待、切换执行线程、取得计算结果和执行重复任务。两个入口默认从 `DispatcherType.ASYNC` 启动，也可以传入 `DispatcherType.SYNC`。
 
+## 业务工程安装
+
+任务链属于 `Basic` 预设，也可以按原始模块名单独安装：
+
+```kotlin
+install(Basic, Bukkit)
+// 或：install(arrayOf("basic-configuration", "basic-submit-chain"), Bukkit)
+```
+
+需要 Bukkit/Paper/Folia 入口时保留 `Bukkit`；只使用跨平台调度抽象时选择对应宿主平台。业务工程不应复制仓库内部的 `compileOnly(project(...))`，请先看[模块选型与安装](../../../docs/modules.md)和[调度指南](../../../docs/scheduling.md)。
+
 ## 等待、求值和重复执行
 
 下面的任务先等待 10 个 tick 对应的时间，再异步计算总分，最后每隔 20 个 tick 报告一次进度。第 10 次执行时调用 `cancel()`，后续步骤会收到这一轮返回的字符串。

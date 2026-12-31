@@ -17,7 +17,7 @@ TabooLib is a cross-platform Kotlin and Java framework for Minecraft server plug
 
 **从 6.4.x 或更早的共享版本升级时**，请先按[迁移说明](docs/provider.md#迁移到固定包名)重新打包仍使用版本化 Kotlin 包名的共享插件，再与 Provider 一起停服替换。已采用固定包名的 6.5.0 共享插件可在确认二进制兼容后保留原 JAR。
 
-- **开发插件**　跟随[入门示例](docs/getting-started.md)配置 Gradle，在 Paper 上验证[业务入口](#一个最小的业务入口)，再按需查阅[模块指南](#模块指南)。
+- **开发插件**　可以[用生成器下载示例工程](docs/starter.md)，也可以[手动配置 Gradle](docs/getting-started.md)。在 Paper 上验证[业务入口](#一个最小的业务入口)后，再按需查阅[模块指南](#模块指南)。
 - **部署插件**　示例默认生成 Bukkit 共享瘦包，依赖名为 `TabooLib` 的前置插件。下载 [TabooLibProvider-6.5.1.jar](https://github.com/wcpe/taboolib/releases/download/v6.5.1/TabooLibProvider-6.5.1.jar)，与业务插件一起放进服务端的 `plugins/`。其他平台和升级步骤见 [Provider 部署指南](docs/provider.md)。
 - **发布独立包**　在业务工程的 `env` 中设置 `sharedTabooLib = false` 和 `bundleModules = true`，再在未安装 Provider 的测试服验证。
 - **维护框架**　先了解[模块分层与启动过程](docs/ARCHITECTURE.md)，再[构建框架](#构建框架)并按[贡献指南](CONTRIBUTING.md)选择测试。
@@ -43,9 +43,13 @@ Gradle 插件 ID 为 `top.wcpe.taboolib`，框架模块坐标形如 `top.wcpe.ta
 
 ## 模块指南
 
-- [引导与生命周期](common/README.md) · [任务链](module/basic/basic-submit-chain/README.md)
-- [玩家数据](module/database/database-player/README.md) · [玩家作用域与依赖注入](module/database/database-ioc/README.md)
-- [多方块结构](module/minecraft/minecraft-multiblocks/README.md) · [Incision](module/incision/README.md)
+从[模块选型与安装](docs/modules.md)查找 `install(...)` 组合、适用平台和需要另装的依赖。已经选好模块时，可以直接看例子：
+
+- **插件基础**：[引导与生命周期](common/README.md) · [命令与事件](docs/commands-events.md) · [配置与重载](docs/configuration.md) · [聊天与多语言](docs/chat-i18n.md)
+- **调度**：[异步任务与 Folia 线程归属](docs/scheduling.md) · [协程任务链](module/basic/basic-submit-chain/README.md)
+- **服务端**：[箱子菜单](docs/bukkit-ui.md) · [Bukkit 工具与插件联动](docs/bukkit-tools.md) · [NMS](docs/bukkit-nms.md) · [多方块结构](module/minecraft/minecraft-multiblocks/README.md) · [粒子、统计与跨服通信](docs/minecraft-tools.md)
+- **数据存储**：[关系数据库与持久化](docs/database.md) · [玩家数据](module/database/database-player/README.md) · [Redis](docs/redis.md) · [玩家作用域与依赖注入](module/database/database-ioc/README.md)
+- **进阶**：[脚本引擎](docs/scripts.md) · [Incision](module/incision/README.md)
 
 ## 构建框架
 

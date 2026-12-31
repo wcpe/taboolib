@@ -5,6 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  '@wcpe/taboolib-starter@*':
+    hash: 842d02a770409cb25916af3fc1648159296d65622137ebc63476610b24fdd681
+    path: patches/@wcpe+taboolib-starter@0.1.0.patch
   docusaurus-lunr-search@3.6.0:
     hash: ecdc81e37e65aee1164d97bec36047dfdf4b07a52616ee62685847354b8177a4
     path: patches/docusaurus-lunr-search@3.6.0.patch
@@ -27,7 +30,7 @@ importers:
         version: 2.0.4
       '@wcpe/taboolib-starter':
         specifier: file:vendor/wcpe-taboolib-starter-0.1.0.tgz
-        version: file:vendor/wcpe-taboolib-starter-0.1.0.tgz
+        version: file:vendor/wcpe-taboolib-starter-0.1.0.tgz(patch_hash=842d02a770409cb25916af3fc1648159296d65622137ebc63476610b24fdd681)
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -8326,7 +8329,7 @@ snapshots:
 
   '@ungap/structured-clone@1.4.0': {}
 
-  '@wcpe/taboolib-starter@file:vendor/wcpe-taboolib-starter-0.1.0.tgz':
+  '@wcpe/taboolib-starter@file:vendor/wcpe-taboolib-starter-0.1.0.tgz(patch_hash=842d02a770409cb25916af3fc1648159296d65622137ebc63476610b24fdd681)':
     dependencies:
       fflate: 0.8.4
 

@@ -175,24 +175,24 @@ data class CommandContext<T>(
         return args()[idx]
     }
 
-    @Deprecated("设计过于傻逼,令人智熄", ReplaceWith("get(id)"))
+    @Deprecated("请按节点名称读取参数", ReplaceWith("get(id)"))
     fun get(index: Int): String {
         return args()[index]
     }
 
-    @Deprecated("设计过于傻逼,令人智熄", ReplaceWith("get(id)"))
+    @Deprecated("请按节点名称读取参数", ReplaceWith("getOrNull(id)"))
     fun getOrNull(index: Int): String? {
-        return runCatching { get(index) }.getOrNull()
+        return runCatching { args()[index] }.getOrNull()
     }
 
-    @Deprecated("设计过于傻逼,令人智熄", ReplaceWith("get(id)"))
+    @Deprecated("请按节点名称读取参数", ReplaceWith("get(id)"))
     fun argument(offset: Int): String {
         return args()[index + offset]
     }
 
-    @Deprecated("设计过于傻逼,令人智熄", ReplaceWith("get(id)"))
+    @Deprecated("请按节点名称读取参数", ReplaceWith("getOrNull(id)"))
     fun argumentOrNull(offset: Int): String? {
-        return runCatching { argument(offset) }.getOrNull()
+        return runCatching { args()[index + offset] }.getOrNull()
     }
 
     override fun equals(other: Any?): Boolean {

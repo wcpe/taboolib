@@ -133,7 +133,7 @@ class SupplierLazyTest {
     @Test
     fun `test supplier lazy with type isolation reset`() {
         var initCount = 0
-        val lazy = supplierLazy<Any, String>(typeIsolation = true) { context ->
+        val lazy = supplierLazy<Any, String>(typeIsolation = true) {
             initCount++
             "Init: $initCount"
         }
@@ -250,7 +250,7 @@ class SupplierLazyTest {
         assertEquals(1, initCount)
 
         // 验证 Int 类型仍然是独立的缓存 key
-        val rInt1 = lazy[123 as Any]
+        val rInt1 = lazy[123]
         assertEquals("plain:123", rInt1)
         assertEquals(2, initCount)
     }

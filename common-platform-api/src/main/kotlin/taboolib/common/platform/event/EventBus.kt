@@ -39,7 +39,7 @@ class EventBus : ClassVisitor(-1) {
         if (method.isAnnotationPresent(SubscribeEvent::class.java) && method.parameter.isNotEmpty()) {
             val ownerName = owner.name ?: ""
             if (taboolib.common.TabooLibContext.isFrameworkClass(ownerName)) {
-                val key = "$ownerName#${method.name ?: ""}#${method.parameter[0].name}"
+                val key = "$ownerName#${method.name}#${method.parameter[0].name}"
                 if (!registeredFrameworkListeners.add(key)) {
                     return
                 }

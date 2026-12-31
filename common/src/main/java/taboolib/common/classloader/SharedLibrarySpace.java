@@ -10,7 +10,6 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.security.AccessController;
 import java.security.PrivilegedAction;
 import java.util.List;
 import java.util.Properties;
@@ -183,7 +182,7 @@ public final class SharedLibrarySpace {
         // 共享加载器本身不引用外层类。隔离构造栈，避免 URLClassLoader 的访问上下文保留创建者。
         @SuppressWarnings("removal")
         public static URLClassLoader create(ClassLoader parent, String participants, ThreadLocal<Boolean> resolving) {
-            return AccessController.doPrivileged((PrivilegedAction<URLClassLoader>)
+            return java.security.AccessController.doPrivileged((PrivilegedAction<URLClassLoader>)
                     () -> new SharedLoader(parent, participants, resolving));
         }
 

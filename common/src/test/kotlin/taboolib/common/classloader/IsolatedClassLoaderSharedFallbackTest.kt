@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.api.parallel.Resources
 import org.objectweb.asm.ClassWriter
@@ -38,13 +39,11 @@ class IsolatedClassLoaderSharedFallbackTest {
         val target = File(dir, "$internalName.class")
         target.parentFile.mkdirs()
         target.writeBytes(writer.toByteArray())
-        target.deleteOnExit()
     }
 
     @Test
-    fun `共享空间中的类可被隔离加载器兜底解析`() {
+    fun `共享空间中的类可被隔离加载器兜底解析`(@TempDir dir: File) {
         // 1. 准备一个不在 classpath 上的类
-        val dir = createTempDir("shared-leaf")
         writeDummyClass(dir, "shared.DummyLeaf")
         // 2. 创建共享空间，并走生产注入路径（ClassAppender.addPath + Unsafe）把类目录注入其中
         val shared = SharedLibrarySpace.join(ClassLoader.getSystemClassLoader())
@@ -79,9 +78,8 @@ class IsolatedClassLoaderSharedFallbackTest {
     }
 
     @Test
-    fun `共享查找在父级失败后才兜底 不遮蔽插件父级已有类`() {
+    fun `共享查找在父级失败后才兜底 不遮蔽插件父级已有类`(@TempDir dir: File) {
         // 父级（系统加载器）本就有 kotlin.Unit（测试 classpath），共享空间同名类不应遮蔽它
-        val dir = createTempDir("shared-shadow")
         writeDummyClass(dir, "shadowprobe.OnlyInShared")
         val shared = SharedLibrarySpace.join(ClassLoader.getSystemClassLoader())
         taboolib.common.ClassAppender.addPath(dir.toPath(), shared)

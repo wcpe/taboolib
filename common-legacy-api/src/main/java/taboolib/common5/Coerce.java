@@ -49,7 +49,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
 /**
  * Utility class for coercing unknown values to specific target types.
  */
-@SuppressWarnings({"UnstableApiUsage", "BigDecimalLegacyMethod"})
+@SuppressWarnings("UnstableApiUsage")
 public final class Coerce {
 
     private static final Pattern listPattern = Pattern.compile("^([(\\[{]?)(.+?)([)\\]}]?)$");
@@ -62,19 +62,19 @@ public final class Coerce {
     }
 
     public static double format(double value) {
-        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).doubleValue();
+        return format(value, 2);
     }
 
     public static double format(double value, int scale) {
-        return format(value, scale);
+        return BigDecimal.valueOf(value).setScale(scale, RoundingMode.HALF_UP).doubleValue();
     }
 
     public static double format(double value, int scale, int roundingMode) {
-        return BigDecimal.valueOf(value).setScale(scale, roundingMode).doubleValue();
+        return BigDecimal.valueOf(value).setScale(scale, RoundingMode.valueOf(roundingMode)).doubleValue();
     }
 
     public static float format(float value, int scale, int roundingMode) {
-        return BigDecimal.valueOf(value).setScale(scale, roundingMode).floatValue();
+        return BigDecimal.valueOf(value).setScale(scale, RoundingMode.valueOf(roundingMode)).floatValue();
     }
 
     /**

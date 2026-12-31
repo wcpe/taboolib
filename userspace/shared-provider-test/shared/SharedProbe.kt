@@ -190,6 +190,7 @@ object SharedProbe : Plugin(), OpenListener {
         }
         checkCase("classLookup") {
             check(TabooLib.getClass(javaClass.name, false) === javaClass)
+            check(TabooLib.getClass(javaClass.name) === javaClass)
             check(TabooLib.getClass(javaClass.name, false, owner.pluginClassLoader) === javaClass)
         }
         checkCase("lateModule") {

@@ -34,14 +34,24 @@ internal object CanonicalBridge {
             ownsNative,
         ) as? Boolean ?: false
 
-    fun transformNative(loader: ClassLoader?, name: String, bytes: ByteArray): ByteArray? =
-        invokeResult(
-            "transformNative",
-            arrayOf<Class<*>>(ClassLoader::class.java, String::class.java, ByteArray::class.java),
-            loader,
-            name,
-            bytes,
-        ) as? ByteArray
+    // Java 8 可能在反射调用进入桥之前加载辅助类。此时桥内部的重入保护尚未生效。
+    private val dispatching = ThreadLocal<Boolean>()
+
+    fun transformNative(loader: ClassLoader?, name: String, bytes: ByteArray): ByteArray? {
+        if (dispatching.get() == true) return null
+        dispatching.set(true)
+        try {
+            return invokeResult(
+                "transformNative",
+                arrayOf<Class<*>>(ClassLoader::class.java, String::class.java, ByteArray::class.java),
+                loader,
+                name,
+                bytes,
+            ) as? ByteArray
+        } finally {
+            dispatching.remove()
+        }
+    }
 
     fun invokeNative(operation: String, vararg args: Any?): Any? =
         invokeResult(

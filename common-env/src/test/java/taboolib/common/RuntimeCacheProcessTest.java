@@ -34,6 +34,8 @@ class RuntimeCacheProcessTest {
 
     private static final String PATH = "org/example/demo/1/demo-1.jar";
 
+    private final Map<Process, Path> probeLogs = new HashMap<>();
+
     private void jar(Path path, int data) throws IOException {
         Files.createDirectories(path.getParent());
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(path))) {
@@ -53,9 +55,12 @@ class RuntimeCacheProcessTest {
                 Class.forName("org.objectweb.asm.ClassReader"), Class.forName("org.objectweb.asm.commons.Remapper")}) {
             entries.add(new File(type.getProtectionDomain().getCodeSource().getLocation().toURI()).getPath());
         }
+        // 直接继承终端会绕过 Gradle 的测试日志级别。每个进程独立写文件，避免并发时管道写满。
+        Path log = server.resolve("probe.log");
         ProcessBuilder process = new ProcessBuilder(new File(System.getProperty("java.home"), "bin/java").getPath(),
                 "-Xmx64m", "-Duser.home=" + home, "-Djava.io.tmpdir=" + server, "-cp", String.join(File.pathSeparator, entries),
-                Probe.class.getName(), remote).directory(server.toFile()).inheritIO();
+                Probe.class.getName(), remote).directory(server.toFile())
+                .redirectErrorStream(true).redirectOutput(log.toFile());
         // 不继承宿主机的构建工具路径、凭据或给子 JVM 注入参数的环境变量。
         Map<String, String> env = process.environment();
         env.keySet().removeIf(key -> !key.equalsIgnoreCase("SystemRoot") && !key.equals("LANG") && !key.startsWith("LC_"));
@@ -64,13 +69,20 @@ class RuntimeCacheProcessTest {
         env.putAll(overrides);
         if (root != null) env.put("TABOOLIB_CACHE_ROOT", root.toString());
         if (instance) env.put("TABOOLIB_CACHE_MODE", "instance");
-        return process.start();
+        Process child = process.start();
+        probeLogs.put(child, log);
+        return child;
     }
 
-    private void await(Process child) throws InterruptedException {
+    private void await(Process child) throws InterruptedException, IOException {
         try {
-            assertTrue(child.waitFor(30, TimeUnit.SECONDS));
-            assertEquals(0, child.exitValue());
+            boolean finished = child.waitFor(30, TimeUnit.SECONDS);
+            String output = new String(Files.readAllBytes(probeLogs.remove(child)), StandardCharsets.UTF_8)
+                    .replace(home.toString(), "<测试目录>");
+            assertTrue(finished, "缓存探针超时\n" + output);
+            assertEquals(0, child.exitValue(), output);
+            // 成功时由测试框架收集，详细模式和测试报告仍可查看。
+            System.err.print(output);
         } finally {
             child.destroyForcibly();
         }

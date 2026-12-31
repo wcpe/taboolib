@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.parallel.Isolated
+import taboolib.common.CacheStatistics
 import taboolib.common.PrimitiveIO
 import taboolib.common.PrimitiveSettings
 import taboolib.common.classloader.IsolatedClassLoader
@@ -91,11 +92,18 @@ class LegacyArtifactCacheTest {
         })
         val repo = Repository(root.toURI().toString())
         val downloader = DependencyDownloader(library).apply { addRepository(repo) }
+        fun hits() = Regex("(?:Maven|Gradle) 命中 (\\d+)").findAll(CacheStatistics.snapshot()).map { it.groupValues[1].toInt() }.toList()
+        val before = hits()
+        assertEquals(2, before.size)
         val resolved = downloader.loadDependency(downloader.repositories, main)
+        assertEquals(before, hits())
         assertEquals(setOf(jar, childJar), inject(downloader, resolved))
+        val after = before.map { it + 1 }
+        assertEquals(after, hits())
 
         val relocated = DependencyDownloader(library, listOf(JarRelocation("example.", "other.")))
         val output = inject(relocated, setOf(main)).single()
+        assertEquals(after, hits(), "重复注入同一源文件不能重复计数")
         assertTrue(output.toPath().startsWith(File(System.getProperty("taboolib.cache.root")).toPath()))
         assertEquals(setOf(jar, pom), jar.parentFile.listFiles()!!.toSet())
         assertEquals(setOf(childJar, childPom), childDir.walk().filter(File::isFile).toSet())

@@ -13,6 +13,7 @@ import taboolib.common.PrimitiveSettings;
 import taboolib.common.RuntimeCache;
 import taboolib.common.TabooLib;
 import taboolib.common.env.DependencyRelocator;
+import taboolib.common.env.DependencyStatistics;
 import taboolib.common.env.DependencyScope;
 import taboolib.common.env.JarRelocation;
 
@@ -194,14 +195,16 @@ public class DependencyDownloader extends AbstractXmlParser {
             }
             PrimitiveIO.println(t("加载依赖 {0}:{1}:{2}", "Loading library {0}:{1}:{2}"),
                     dep.getGroupId(), dep.getArtifactId(), dep.getVersion());
+            File jar = file;
             if (!relocation.isEmpty()) {
                 try {
-                    file = DependencyRelocator.relocate(file, relocation);
+                    jar = DependencyRelocator.relocate(file, relocation);
                 } catch (IOException e) {
                     throw new IllegalStateException("无法重定位依赖 " + dep, PrimitiveIO.sanitizedFailure("重定位失败", e));
                 }
             }
-            ClassLoader loader = ClassAppender.addPath(file.toPath(), PrimitiveSettings.IS_ISOLATED_MODE, dep.isExternal());
+            ClassLoader loader = ClassAppender.addPath(jar.toPath(), PrimitiveSettings.IS_ISOLATED_MODE, dep.isExternal());
+            DependencyStatistics.used(file);
             injectedDependencies.computeIfAbsent(dep, dependency -> ConcurrentHashMap.newKeySet()).add(loader);
         }
     }

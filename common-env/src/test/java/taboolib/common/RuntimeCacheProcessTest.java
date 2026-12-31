@@ -80,6 +80,10 @@ class RuntimeCacheProcessTest {
         return Files.readAllLines(home.resolve(server).resolve("result"));
     }
 
+    private String summary(String server) throws IOException {
+        return Files.readAllLines(home.resolve(server).resolve("summary")).get(0);
+    }
+
     private Path gradleJar(Path gradleHome) throws IOException {
         Path source = home.resolve("demo-1.jar");
         jar(source, 1);
@@ -96,9 +100,11 @@ class RuntimeCacheProcessTest {
         String empty = home.resolve("missing").toUri().toString();
         await(start("a", empty, null, false));
         assertEquals(gradle.toString(), result("a").get(0));
+        assertEquals("依赖缓存统计（共享模式，单位 JAR） Maven 命中 0，Gradle 命中 1，共享重定位命中 0，远程下载 0", summary("a"));
         jar(maven, 2);
         await(start("b", empty, null, false));
         assertEquals(maven.toString(), result("b").get(0));
+        assertEquals("依赖缓存统计（共享模式，单位 JAR） Maven 命中 1，Gradle 命中 0，共享重定位命中 0，远程下载 0", summary("b"));
         jar(maven, 3);
         await(start("c", empty, null, false));
         assertEquals(maven.toString(), result("c").get(0));
@@ -170,6 +176,7 @@ class RuntimeCacheProcessTest {
         await(start("shared", empty, null, false,
                 Collections.singletonMap("GRADLE_RO_DEP_CACHE", readOnly.resolve("caches").toString())));
         assertEquals(shared.toString(), result("shared").get(0));
+        assertTrue(summary("shared").contains("Gradle 命中 1"));
 
         Path gradleHome = home.resolve("gradle opts");
         Path gradle = gradleJar(gradleHome);
@@ -201,6 +208,7 @@ class RuntimeCacheProcessTest {
         jar(original, 1);
         await(start("previous", home.resolve("missing").toUri().toString(), null, false));
         assertEquals(original.toString(), result("previous").get(0));
+        assertEquals("依赖缓存统计（共享模式，单位 JAR） Maven 命中 0，Gradle 命中 0，共享重定位命中 0，远程下载 0", summary("previous"));
         assertTrue(result("previous").get(1).startsWith(home.resolve(".taboolib").toString()));
         try (Stream<Path> files = Files.list(original.getParent())) {
             assertEquals(1, files.count());
@@ -216,6 +224,7 @@ class RuntimeCacheProcessTest {
         Files.write(repo.resolve(PATH + ".sha1"), PrimitiveIO.getHash(source.toFile()).getBytes(StandardCharsets.US_ASCII));
         await(start("fallback", repo.toUri().toString(), Files.createFile(home.resolve("occupied")), false));
         assertEquals(instance.resolve("libraries").resolve(PATH).toString(), result("fallback").get(0));
+        assertEquals("依赖缓存统计（实例模式，单位 JAR） Maven 命中 0，Gradle 命中 0，共享重定位命中 0，远程下载 0", summary("fallback"));
         assertTrue(result("fallback").get(1).startsWith(instance.resolve("cache/taboolib").toString()));
     }
 
@@ -247,13 +256,24 @@ class RuntimeCacheProcessTest {
             List<String> shared = result("server-0");
             assertTrue(shared.get(0).startsWith(root.toString()));
             assertTrue(shared.get(1).startsWith(root.toString()));
-            for (int i = 1; i < 4; i++) assertEquals(shared, result("server-" + i));
+            int downloaders = 0;
+            int hits = 0;
+            for (int i = 0; i < 4; i++) {
+                String serverName = "server-" + i;
+                assertEquals(shared, result(serverName));
+                String message = summary(serverName);
+                if (message.contains("远程下载 1")) downloaders++;
+                if (message.contains("共享重定位命中 1")) hits++;
+            }
+            assertEquals(1, downloaders);
+            assertEquals(3, hits, "只有首个生成重定位包的进程未命中");
             try (Stream<Path> files = Files.walk(root)) {
                 assertFalse(files.anyMatch(path -> path.toString().endsWith(".part")));
             }
             jar(home.resolve(".m2/repository").resolve(PATH), 2);
             await(start("isolated", repo, root, true));
             assertEquals(2, requests.get());
+            assertEquals("依赖缓存统计（实例模式，单位 JAR） Maven 命中 0，Gradle 命中 0，共享重定位命中 0，远程下载 1", summary("isolated"));
             assertEquals(home.resolve("isolated/libraries").resolve(PATH).toString(), result("isolated").get(0));
             assertTrue(result("isolated").get(1).startsWith(home.resolve("isolated/cache/taboolib").toString()));
         } finally {
@@ -269,18 +289,36 @@ class RuntimeCacheProcessTest {
                     Probe.class.getProtectionDomain().getCodeSource().getLocation()};
             try (IsolatedClassLoader child = new IsolatedClassLoader(urls, Probe.class.getClassLoader())) {
                 if (child.loadClass(PrimitiveLoader.class.getName()) == PrimitiveLoader.class
-                        || child.loadClass(PrimitiveSettings.class.getName()) != PrimitiveSettings.class) {
+                        || child.loadClass(PrimitiveSettings.class.getName()) != PrimitiveSettings.class
+                        || child.loadClass(CacheStatistics.class.getName()) != CacheStatistics.class) {
                     throw new AssertionError("未进入隔离加载路径");
                 }
+                IsolatedClassLoader.INSTANCE = child;
                 child.loadClass(Probe.class.getName()).getMethod("run", String.class).invoke(null, args[0]);
+                String line = CacheStatistics.finish();
+                CacheStatistics.remote("https://example.invalid/", "late.jar");
+                if (line == null || !line.equals(CacheStatistics.snapshot()) || CacheStatistics.finish() != null) {
+                    throw new AssertionError("汇总应只生成一次并忽略启动后请求");
+                }
+                Files.write(new File("summary").toPath(), Collections.singletonList(line));
             }
         }
 
-        public static void run(String repo) throws Exception {
+        public static void run(String repo) throws Throwable {
             File jar = PrimitiveLoader.downloadJar(new String[]{repo}, "org.example", "demo", "1");
             if (jar == null) throw new AssertionError("未能从预期仓库解析测试依赖");
-            File relocated = PrimitiveLoader.relocateJar(jar, Collections.singletonList(new String[]{"a.", "b."}));
-            if (relocated == null) throw new AssertionError("测试依赖重定位失败");
+            // 仓库探测不能计为成功注入。模拟自举依赖的重复加载和重定位。
+            if (!CacheStatistics.snapshot().contains("Maven 命中 0，Gradle 命中 0")) {
+                throw new AssertionError("候选构件不应计入命中");
+            }
+            PrimitiveLoader.loadFile(jar, true, true, Collections.emptyList(), false);
+            File repeated = PrimitiveLoader.downloadJar(new String[]{repo}, "org.example", "demo", "1");
+            PrimitiveLoader.loadFile(repeated, true, true, Collections.emptyList(), false);
+            List<String[]> rules = Collections.singletonList(new String[]{"a.", "b."});
+            File relocated = PrimitiveLoader.relocateJar(jar, rules);
+            if (relocated == null || !relocated.equals(PrimitiveLoader.relocateJar(jar, rules))) {
+                throw new AssertionError("测试依赖重定位失败");
+            }
             try (JarFile result = new JarFile(relocated)) {
                 if (result.getEntry("demo.txt") == null || !PrimitiveLoader.cacheMarkerFile(relocated).isFile()) {
                     throw new AssertionError("重定位缓存不完整");

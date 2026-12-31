@@ -448,6 +448,7 @@ public class PrimitiveLoader {
                 return false;
             }
             ClassAppender.addPath(relocated.toPath(), shared);
+            CacheStatistics.used(jarFile);
             return true;
         } catch (Throwable ex) {
             PrimitiveIO.debug("共享空间注入失败（{0}）：{1}", name, ex.getClass().getSimpleName());
@@ -497,6 +498,7 @@ public class PrimitiveLoader {
                         if (!tryDownload(repo, group, name, version, resolved, data.file(), hash.file())) return false;
                         data.commit();
                         hash.commit();
+                        CacheStatistics.remote(repo, libraryPath(group, name, version, resolved));
                         return true;
                     }
                 });
@@ -941,6 +943,7 @@ public class PrimitiveLoader {
             }
         }
         ClassLoader loader = ClassAppender.addPath(jar.toPath(), isIsolated, isExternal);
+        CacheStatistics.used(file);
         // 读取 "META-INF/taboolib/extra.properties"
         try (JarFile jarFile = new JarFile(jar)) {
             JarEntry extra = jarFile.getJarEntry("META-INF/taboolib/extra.properties");

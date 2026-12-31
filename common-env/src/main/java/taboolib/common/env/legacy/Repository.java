@@ -7,6 +7,7 @@ import taboolib.common.PrimitiveIO;
 import taboolib.common.PrimitiveSettings;
 import taboolib.common.RelocationOutput;
 import taboolib.common.RuntimeCache;
+import taboolib.common.env.DependencyStatistics;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -50,7 +51,18 @@ public class Repository extends AbstractXmlParser {
     public void downloadFile(Dependency dep, File out) throws IOException {
         // 获取文件扩展名
         String ext = out.getName().substring(out.getName().lastIndexOf('.') + 1);
-        downloadFile(dep, ext, out, new File(out.getPath() + ".sha1"));
+        File checksum = new File(out.getPath() + ".sha1");
+        downloadFile(dep, ext, out, checksum);
+        // 实例模式不强制校验，无法确认完整性时仅跳过统计，保持原有加载行为。
+        if ("jar".equals(ext)) {
+            try {
+                if (PrimitiveIO.validation(out, checksum)) {
+                    DependencyStatistics.remote(url, dep.path(ext));
+                }
+            } catch (IllegalStateException | SecurityException ignored) {
+                // 统计不能阻止旧版依赖注入。
+            }
+        }
     }
 
     File cacheDirectory() {
@@ -72,6 +84,7 @@ public class Repository extends AbstractXmlParser {
                     }
                     data.commit();
                     hash.commit();
+                    DependencyStatistics.remote(url, dep.path(ext));
                 }
             }
             return target;

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.parallel.Isolated
+import taboolib.common.CacheStatistics
 import taboolib.common.PrimitiveIO
 import taboolib.common.PrimitiveSettings
 import taboolib.common.RuntimeCache
@@ -130,6 +131,10 @@ class AetherResolverTest {
         val tmp = File(System.getProperty("java.io.tmpdir"))
         val main = tmp.resolve("maven/example/aether/demo/1/demo-1.jar")
         val classified = tmp.resolve("gradle/caches/modules-2/files-2.1/example.aether/demo/1/abc123/demo-1-all.jar")
+        val before = CacheStatistics.snapshot()
+        CacheStatistics.candidate(main, true)
+        CacheStatistics.candidate(classified, false)
+        assertEquals(before, CacheStatistics.snapshot(), "仅探测出候选文件还不算命中")
         val previous = IsolatedClassLoader.INSTANCE
         val isolated = PrimitiveSettings.IS_ISOLATED_MODE
         IsolatedClassLoader(emptyArray(), javaClass.classLoader).use { loader ->
@@ -143,6 +148,10 @@ class AetherResolverTest {
                 }
                 assertNull(AetherResolver.inject(File("libraries/example/aether/demo/2/demo-2-all.jar"), emptyList(), true))
                 assertEquals(listOf(main, classified), loader.getURLs().map { File(it.toURI()) })
+                val expected = Regex("(?:Maven|Gradle) 命中 (\\d+)").replace(before) {
+                    it.value.substringBeforeLast(' ') + " " + (it.groupValues[1].toInt() + 1)
+                }
+                assertEquals(expected, CacheStatistics.snapshot())
             } finally {
                 PrimitiveSettings.IS_ISOLATED_MODE = isolated
                 IsolatedClassLoader.INSTANCE = previous

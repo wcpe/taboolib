@@ -35,6 +35,7 @@ import taboolib.common.PrimitiveIO;
 import taboolib.common.PrimitiveSettings;
 import taboolib.common.RuntimeCache;
 import taboolib.common.env.DependencyRelocator;
+import taboolib.common.env.DependencyStatistics;
 import taboolib.common.env.DependencyScope;
 import taboolib.common.env.JarRelocation;
 
@@ -108,6 +109,14 @@ public class AetherResolver {
             public void transferStarted(@NotNull TransferEvent event) {
                 // 只显示文件名，仓库地址可能包含凭据或本机用户目录。
                 PrimitiveIO.println(t("正在下载 {0}", "Downloading {0}"), new File(event.getResource().getResourceName()).getName());
+            }
+
+            @Override
+            public void transferSucceeded(@NotNull TransferEvent event) {
+                // 只记完整下载。开始、校验重试及仅探测文件是否存在均不算成功。
+                if (event.getRequestType() == TransferEvent.RequestType.GET) {
+                    DependencyStatistics.remote(event.getResource().getRepositoryUrl(), event.getResource().getResourceName());
+                }
             }
         });
         this.session.setReadOnly();
@@ -237,7 +246,9 @@ public class AetherResolver {
         if (!injectedDependencies.add(id)) return null;
         try {
             File jar = relocation == null || relocation.isEmpty() ? file : DependencyRelocator.relocate(file, relocation);
-            return ClassAppender.addPath(jar.toPath(), PrimitiveSettings.IS_ISOLATED_MODE, isExternal);
+            ClassLoader loader = ClassAppender.addPath(jar.toPath(), PrimitiveSettings.IS_ISOLATED_MODE, isExternal);
+            DependencyStatistics.used(file);
+            return loader;
         } catch (Throwable e) {
             // 尚未注入，允许修复源文件后在同一加载器重试。
             injectedDependencies.remove(id);

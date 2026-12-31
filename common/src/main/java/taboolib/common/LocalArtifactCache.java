@@ -42,7 +42,9 @@ public final class LocalArtifactCache {
     public static File find(String path) {
         File found = find(path, Roots.MAVEN, Roots.GRADLE, Roots.GRADLE_READ_ONLY);
         // 已预热的旧服、离线安装包仍可就地使用原有依赖，绝不将其推送给其他实例。
-        return found != null ? found : find(path, new File("libraries"));
+        if (found == null) return find(path, new File("libraries"));
+        CacheStatistics.candidate(found, found.equals(new File(Roots.MAVEN, path)));
+        return found;
     }
 
     /** 跨仓库、跨版本去重，同一个模块的不同分类器和扩展名仍可分别加载。 */

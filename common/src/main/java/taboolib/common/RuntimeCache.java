@@ -90,10 +90,12 @@ public final class RuntimeCache {
             String hash = fingerprint.get();
             File jar = PrimitiveLoader.relocationFile(prefix, hash);
             if (!force && PrimitiveLoader.isCacheUsable(jar, hash)) {
+                CacheStatistics.relocated(jar, true);
                 return jar;
             }
             boolean published = withLock(jar, () -> {
                 if (isShared() && !force && PrimitiveLoader.isCacheUsable(jar, hash)) {
+                    CacheStatistics.relocated(jar, true);
                     return true;
                 }
                 Files.createDirectories(jar.getParentFile().toPath());
@@ -105,6 +107,7 @@ public final class RuntimeCache {
                     }
                     output.commit();
                 }
+                CacheStatistics.relocated(jar, false);
                 PrimitiveLoader.writeCacheMarker(jar, hash);
                 return true;
             });

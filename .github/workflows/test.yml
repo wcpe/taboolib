@@ -12,6 +12,10 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      verbose:
+        description: 输出详细构建日志、测试标准流和弃用明细
+        type: boolean
+        default: false
       prime_cache:
         description: 忽略已有缓存并在成功后预热当前分支，取消勾选后再运行可对比热缓存
         type: boolean
@@ -32,10 +36,15 @@ jobs:
       contents: read
     steps:
       - name: 检出代码
+        id: checkout
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           fetch-depth: 0
           fetch-tags: true
+
+      - name: 验证摘要统计和脱敏
+        run: python3 -B -m unittest discover -s .github/scripts
 
       - name: 配置 JDK 21
         uses: actions/setup-java@v5
@@ -47,6 +56,7 @@ jobs:
       - name: 复用 Gradle 依赖和构建缓存
         uses: gradle/actions/setup-gradle@v5
         with:
+          add-job-summary: never
           # 外部 PR 只读。手动冷启动仅写入本次引用，默认沿用原来的读取策略。
           cache-write-only: ${{ github.event_name == 'workflow_dispatch' && inputs.prime_cache }}
           cache-read-only: >-
@@ -58,18 +68,29 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: 运行单测、构建共享 Provider 并校验 Incision 原生构件
+        id: build
         # PR 只为含测试源码的项目创建单测任务，classes 保留对全仓主源码的编译检查。
         # verifyNative 仍在独立 JVM 中加载 JVMTI，避免影响单测。
         env:
+          VERBOSE: ${{ runner.debug == '1' || (github.event_name == 'workflow_dispatch' && inputs.verbose) }}
           TEST_TASK: ${{ github.event_name == 'pull_request' && 'ciUnitTest' || 'test' }}
         run: |
+          flags=(--warn)
+          if [[ "$VERBOSE" == true ]]; then
+            echo "已启用详细构建日志"
+            flags=(--info --warning-mode=all)
+          fi
+          trap 'echo "duration=$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
           ./gradlew "$TEST_TASK" classes :provider:providerJar :module:incision:verifyNative \
-            --no-daemon --parallel --max-workers=6 --profile --info --console=plain --stacktrace
+            --no-daemon --parallel --max-workers=6 --profile --console=plain --full-stacktrace "${flags[@]}"
+          echo "主源码编译、单元测试、Provider 组装和 Incision 原生校验通过"
 
       - name: 校验四个平台的共享提供者入口
+        id: provider
         run: python3 provider/verify_artifacts.py
 
       - name: 收集测试报告
+        id: reports
         # 测试失败时仍要上传报告，便于定位具体用例
         if: always()
         uses: actions/upload-artifact@v7
@@ -80,3 +101,12 @@ jobs:
             **/build/reports/tests/test
             **/build/test-results/test
           retention-days: 7
+
+      - name: 汇总构建和测试结果
+        if: always() && steps.checkout.outcome == 'success'
+        env:
+          BUILD_RESULT: ${{ steps.build.outcome }}
+          BUILD_SECONDS: ${{ steps.build.outputs.duration }}
+          PROVIDER_RESULT: ${{ steps.provider.outcome }}
+          REPORT_RESULT: ${{ steps.reports.outcome == 'success' && !steps.reports.outputs.artifact-id && 'skipped' || steps.reports.outcome }}
+        run: python3 -B .github/scripts/ci_summary.py >> "$GITHUB_STEP_SUMMARY"

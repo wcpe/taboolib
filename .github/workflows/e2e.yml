@@ -54,6 +54,9 @@ jobs:
         id: run
         env:
           VERBOSE: ${{ runner.debug == '1' || inputs.verbose }}
+          # 服务端独立启动，须与 Gradle 指向同一份本地构件，防止命中同版本旧包。
+          MAVEN_REPO_LOCAL: ${{ runner.temp }}/e2e-maven
+          TABOOLIB_CACHE_ROOT: ${{ runner.temp }}/taboolib-cache
           MC_TESTKIT_E2E_SERVER_TEMPLATE_DIR: ${{ github.workspace }}/e2e/templates/paper
         run: |
           for minor in 12 13 14 15 16; do export "MC_TESTKIT_JAVA_HOME_1_${minor}=$JAVA_HOME_8_X64"; done
@@ -72,7 +75,7 @@ jobs:
             *) exit 1 ;;
           esac
           trap 'echo "duration=$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
-          ./gradlew "${tasks[@]/#/:e2e:harness:}" -Dmaven.repo.local="$RUNNER_TEMP/e2e-maven" \
+          ./gradlew "${tasks[@]/#/:e2e:harness:}" -Dmaven.repo.local="$MAVEN_REPO_LOCAL" \
             --no-parallel --continue --console=plain --full-stacktrace "${flags[@]}"
       - name: 汇总实机结果
         if: always()

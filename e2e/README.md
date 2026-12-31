@@ -10,13 +10,14 @@
 
 ## 本地执行
 
-使用 JDK 21 构建。在隔离的测试环境中运行，先向临时 Maven 仓库发布当前提交的框架和模块，再运行场景。两次调用使用同一个仓库和源码版本。请串行执行。
+使用 JDK 21 构建。在隔离的测试环境中运行，先向临时 Maven 仓库发布当前提交的框架和模块，再运行场景。服务端是独立进程，需通过 `MAVEN_REPO_LOCAL` 指向同一仓库，避免读到用户目录中的同版本旧包。请串行执行。
 
 ```bash
 export MC_TESTKIT_E2E_SERVER_TEMPLATE_DIR="$PWD/e2e/templates/paper"
-repo="$PWD/.tmp/e2e-maven"
-./gradlew publishToMavenLocal -PdevLocal -Dmaven.repo.local="$repo"
-./gradlew :e2e:harness:e2eFull1211WithBot -Dmaven.repo.local="$repo" --no-parallel
+export MAVEN_REPO_LOCAL="$PWD/.tmp/e2e-maven"
+export TABOOLIB_CACHE_ROOT="$PWD/.tmp/e2e-cache"
+./gradlew publishToMavenLocal -PdevLocal -Dmaven.repo.local="$MAVEN_REPO_LOCAL"
+./gradlew :e2e:harness:e2eFull1211WithBot -Dmaven.repo.local="$MAVEN_REPO_LOCAL" --no-parallel
 ```
 
 mc-testkit 0.28.0 负责准备后端和校验结果。玩家场景显式使用 mcbot v0.35.0，无需安装 Node 或 Go。可用 `-PmcbotBin=/绝对路径/mcbot` 指定同版本发行文件。首次执行需要下载服务端、原版运行库和机器人，相关平台与版本须有对应的可用构件。

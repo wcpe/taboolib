@@ -510,9 +510,10 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 
 ```bash
 export MC_TESTKIT_E2E_SERVER_TEMPLATE_DIR="$PWD/e2e/templates/paper"
-repo="$PWD/.tmp/e2e-maven"
-./gradlew publishToMavenLocal -PdevLocal -Dmaven.repo.local="$repo"
-./gradlew :e2e:harness:e2eFull1211WithBot -Dmaven.repo.local="$repo" --no-parallel
+export MAVEN_REPO_LOCAL="$PWD/.tmp/e2e-maven"
+export TABOOLIB_CACHE_ROOT="$PWD/.tmp/e2e-cache"
+./gradlew publishToMavenLocal -PdevLocal -Dmaven.repo.local="$MAVEN_REPO_LOCAL"
+./gradlew :e2e:harness:e2eFull1211WithBot -Dmaven.repo.local="$MAVEN_REPO_LOCAL" --no-parallel
 ```
 
 实机探针由测试插件持有，不进入正式模块及共享提供者。仅直连协议 763、767 使用机器人。每个场景读取 mc-testkit 写入的独立结果，不从控制台推断结论。详细命令、版本范围与本地缓存设置见实机工程说明。

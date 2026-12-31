@@ -2,12 +2,34 @@
 
 从 6.4.0 起，按 [GitHub 正式发布](https://github.com/wcpe/taboolib/releases)记录影响业务插件和服务器部署的变化。日期以正式发布的 UTC 日期为准。构建插件单独发布，版本组合见[入门指南](docs/getting-started.md)。
 
-## 未发布
+## 6.5.1 · 2026-12-31
 
-- 运行时默认直接复用当前账号的 Maven、Gradle 缓存，缺失依赖和重定位结果写入 `~/.taboolib/`。可用 `TABOOLIB_CACHE_ROOT` 指定目录，或用 `TABOOLIB_CACHE_MODE=instance` 恢复原有实例模式。详见[多服部署](docs/provider.md#在开发机上复用依赖)。
-- 修复框架和插件依赖重定位后在系统临时目录遗留 JAR 副本的问题。重定位直接读取原始依赖，成功后才替换缓存。支持 POSIX 权限时，新建重定位 JAR 仅限所有者读写，重建时保留原属组和权限位。内嵌旧引导器的插件需要更新框架并重新打包。
-- **共享包首次升级需要重新打包。** Provider 和共享消费者改用 `taboolib.kotlin` 与 `taboolib.kotlinx.coroutines`。请使用支持固定包名的构建插件重建旧共享包，与新版 Provider 一起更换。后续升级兼容的运行库可保留原消费者，详见[迁移说明](docs/provider.md)。
-- 修复独立插件与共享提供者的 Kotlin 版本相同、协程版本不同时，独立插件可能跳过协程加载的问题。共享提供者仍只加载一套运行库。使用旧版独立引导的插件需要更新框架并重新打包。
+### 升级与缓存
+
+- 使用 6.5.0 固定包名的共享插件，若所用 API 和运行库保持二进制兼容，可保留原 JAR，停服替换 [TabooLibProvider-6.5.1.jar](https://github.com/wcpe/taboolib/releases/download/v6.5.1/TabooLibProvider-6.5.1.jar) 后完整重启。仍使用版本化包名的旧共享包，请先按[迁移说明](docs/provider.md#迁移到固定包名)重新打包。
+- 默认直接复用同一系统账号的 Maven、Gradle 缓存中的固定版本依赖。缺失依赖和重定位结果写入 `~/.taboolib/`，同机多个服务端会协调并发写入。用 `TABOOLIB_CACHE_ROOT` 指定共享目录，或设置 `TABOOLIB_CACHE_MODE=instance` 恢复实例缓存。详见[多服部署](docs/provider.md#在开发机上复用依赖)。
+- 修复重定位在系统临时目录遗留 JAR 副本的问题。成功后才替换缓存，支持 POSIX 权限时保留原属组和权限位。独立插件需升级框架并重新打包才能更新内置引导器。
+
+### 运行时修复
+
+- 修复共享消费者重新加载时可能取到旧类或其他插件实例的问题。数据包派发跳过已停用的容器，补全嵌套语言节点时保留已有配置。
+- 兼容缺少 `ServerLoadEvent` 的旧版 Paper，修复部分旧服的 Kether 组合动作注册失败及 Java 8 下 Incision 桥接回调重入。
+- 修复旧版窗口回退、聊天翻译、数值格式化和自定义类型反序列化问题。
+
+### 构建与验证
+
+- 日常 CI 统一运行 `./gradlew build`，校验 Provider 成品、发布坐标和 Incision 原生构件。默认精简日志，失败时保留异常栈，手动运行可启用详细输出。
+- 实机探针移出正式模块。Paper 和 Folia 的 24 个场景可手动或定时运行，玩家场景使用 mc-testkit 的原生 mcbot。共享 Provider 回归和 Incision 性能测试按需手动执行。
+
+[发布附件](https://github.com/wcpe/taboolib/releases/tag/v6.5.1) · [完整差异](https://github.com/wcpe/taboolib/compare/v6.5.0...v6.5.1)
+
+## 6.5.0 · 2026-12-30
+
+- **共享包首次迁移需要重新打包。** Provider 和共享消费者改用固定包名 `taboolib.kotlin` 与 `taboolib.kotlinx.coroutines`。使用 [Gradle 插件 3.1.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.1.0) 重建旧共享包，与新版 Provider 一起停服替换。回退时同时恢复旧 Provider 和旧共享包。
+- 修复独立插件与共享提供者使用相同 Kotlin、不同协程版本时可能跳过协程加载的问题。独立插件需升级框架并重新打包。
+- 修复共享消费者在 Paper 上的类名映射与反射查找，隔离消费者的配置、语言、脚本、事件和协程，修正代理端按需加载 Kether 的依赖解析。
+
+[发布附件](https://github.com/wcpe/taboolib/releases/tag/v6.5.0) · [完整差异](https://github.com/wcpe/taboolib/compare/v6.4.7...v6.5.0)
 
 ## 6.4.7 · 2026-12-30
 

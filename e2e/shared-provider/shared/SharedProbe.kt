@@ -146,6 +146,9 @@ object SharedProbe : Plugin(), OpenListener {
             verifyOwner()
             check(phases == listOf(LifeCycle.LOAD, LifeCycle.ENABLE, LifeCycle.ACTIVE))
             check(isGlobalThread)
+            val expectedPlatform = System.getProperty("shared.test.platform")
+            check(expectedPlatform == "PAPER" || expectedPlatform == "FOLIA")
+            check(schedulerService!!.isRegionized() == (expectedPlatform == "FOLIA")) { "调度方式与指定的测试平台不符" }
         }
         checkCase("framework") {
             check(SharedFrameworkCheck.isForeignFramework(BukkitPlugin::class.java, owner.owner!!.javaClass))

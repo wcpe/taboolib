@@ -1,0 +1,110 @@
+name: 共享 Provider 实机回归
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 平台和协议版本
+        type: choice
+        required: true
+        options:
+          - Paper 1.21.1
+          - Paper 1.20.1
+          - Folia 1.20.1
+          - Velocity
+          - BungeeCord
+      proxy_kether:
+        description: 代理消费者按需加载 Kether
+        type: boolean
+        default: false
+      verbose:
+        description: 显示详细的 Gradle 构建日志
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  provider:
+    name: 双消费者冷启动与缓存重启
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          add-job-summary: never
+          cache-read-only: true
+
+      - name: 构建当前源码并执行两轮共享回归
+        id: run
+        env:
+          TARGET: ${{ inputs.target }}
+          KETHER: ${{ inputs.proxy_kether }}
+          VERBOSE: ${{ runner.debug == '1' || inputs.verbose }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "duration=$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
+          case "$TARGET" in
+            'Paper 1.21.1') platform=paper; version=1.21.1; backend=v1211; prepare=prepareE2eFull1211 ;;
+            'Paper 1.20.1') platform=paper; version=1.20.1; backend=v1201; prepare=prepareE2eFull1201 ;;
+            'Folia 1.20.1') platform=folia; version=1.20.1; backend=folia; prepare=prepareE2eFoliaThreadModel ;;
+            Velocity) platform=velocity ;;
+            BungeeCord) platform=bungee ;;
+            *) exit 1 ;;
+          esac
+          flags=(--console=plain --full-stacktrace --max-workers=4 --no-daemon)
+          if [[ "$VERBOSE" == true ]]; then flags+=(--info --warning-mode=all); else flags+=(--warn); fi
+          repo="$PWD/.tmp/provider-maven"
+          build=(publishToMavenLocal :provider:providerJar)
+          verify=("-Pplatform=$platform" "-PproxyKether=$KETHER")
+          if [[ -n "${prepare:-}" ]]; then
+            build+=(":e2e:harness:$prepare")
+            verify+=("-PplayerVersion=$version" -Pmixed=true "-Pseed=$PWD/e2e/harness/build/mc-testkit/run-$backend")
+          fi
+          ./gradlew "${flags[@]}" "${build[@]}" -Pversion=6.5.0-e2e -PdevLocal "-Dmaven.repo.local=$repo"
+          ./gradlew -p e2e/shared-provider "${flags[@]}" sharedProviderE2e "${verify[@]}" \
+            "-PfixtureRepo=$repo" -PframeworkVersion=6.5.0-e2e-local "-Pmodules=$PWD" \
+            "-PproviderJar=$PWD/provider/build/libs/TabooLibProvider-6.5.0-e2e.jar"
+
+      - name: 汇总每轮回执
+        if: always()
+        env:
+          DURATION: ${{ steps.run.outputs.duration }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo '## 共享提供者实机回归'
+            echo
+            echo "构建与回归总耗时 ${DURATION:-0} 秒"
+            echo
+            echo '| 测试轮次 | 结果 | Alpha 通过项 | Beta 通过项 | 端口回收 |'
+            echo '| --- | --- | ---: | ---: | --- |'
+            for round in 1 2; do
+              label=冷启动
+              if [[ "$round" == 2 ]]; then label=缓存重启; fi
+              report=$(find .tmp/shared-provider-test -name result.properties -path "*/results-$round/result.properties" -print -quit 2>/dev/null || true)
+              if [[ -z "$report" ]]; then
+                echo "| $label | 未完成 | — | — | — |"
+                continue
+              fi
+              awk -F= -v label="$label" '
+                /^status=PASS$/ { ok=1 }
+                /^(Shared|Proxy)Alpha=[0-9]+$/ { a=$2 }
+                /^(Shared|Proxy)Beta=[0-9]+$/ { b=$2 }
+                /^portReleased=true$/ { closed=1 }
+                END { printf "| %s | %s | %d | %d | %s |\n", label, ok ? "通过" : "失败", a, b, closed ? "通过" : "失败" }
+              ' "$report"
+            done
+            echo
+            echo '通过项包括测试组及其子项，按轮次列出。'
+          } >> "$GITHUB_STEP_SUMMARY"

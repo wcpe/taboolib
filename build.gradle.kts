@@ -2,7 +2,7 @@ import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
-val reflexVersion: String by project
+val reflexVersion = project.property("reflexVersion").toString()
 
 plugins {
     `maven-publish`
@@ -146,6 +146,10 @@ subprojects {
 
     tasks.withType<ShadowJar>().configureEach {
         archiveClassifier.set("")
+        // 让 Shadow 的 Kotlin 元数据转换器看到全部输入，其余资源沿用原来的重复策略。
+        filesMatching("META-INF/*.kotlin_module") {
+            duplicatesStrategy = DuplicatesStrategy.INCLUDE
+        }
         relocate("org.tabooproject", "taboolib.library")
     }
 
@@ -155,6 +159,8 @@ subprojects {
 
     tasks.withType<JavaCompile> {
         options.encoding = "UTF-8"
+        // 用 JDK 21 构建兼容 Java 8 的字节码，仅豁免旧源版本与目标版本的选项提示。
+        options.compilerArgs.add("-Xlint:-options")
         options.compilerArgs.addAll(listOf("-XDenableSunApiLintControl"))
     }
 

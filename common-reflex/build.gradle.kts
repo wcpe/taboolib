@@ -1,6 +1,6 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
-val reflexVersion: String by project
+val reflexVersion = project.property("reflexVersion").toString()
 
 dependencies {
     implementation("org.tabooproject.reflex:reflex:$reflexVersion")

@@ -230,7 +230,7 @@ abstract class ProviderJarTask : DefaultTask() {
         "kotlin/ReplaceWith"
     )
 
-    private inner class ProviderRemapper(className: String) : Remapper() {
+    private inner class ProviderRemapper(className: String) : Remapper(Opcodes.ASM9) {
         // Reflex 和 Incision 使用引导器准备的 ASM 9，避免代理自带旧 ASM 覆盖类访问器。
         private val frameworkAsm = className.startsWith("taboolib/library/reflex/") ||
             className.startsWith("taboolib/module/incision/")

@@ -5,10 +5,10 @@ dependencies {
     testImplementation("org.ow2.asm:asm:9.8")
 }
 
-val reflexVersion: String by project
+val reflexVersion = project.property("reflexVersion").toString()
 val generatedReflexVersion = layout.buildDirectory.dir("generated/sources/reflex-version/java")
 
-val generateReflexVersion by tasks.registering {
+val generateReflexVersion = tasks.register("generateReflexVersion") {
     inputs.property("reflexVersion", reflexVersion)
     outputs.dir(generatedReflexVersion)
     doLast {

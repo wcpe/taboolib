@@ -15,8 +15,11 @@
 
 ```bash
 ./gradlew :common-platform-api:test
-./gradlew ciUnitTest classes :provider:providerJar :module:incision:verifyNative --parallel --max-workers=6 --profile
 ./gradlew test
+./gradlew check
+./gradlew build --parallel --max-workers=6 --profile
 ```
+
+PR、主线、手动测试和发布前检查统一使用 `build`。其中 `check` 覆盖常规单测、通用提供者成品、`common` 发布坐标和 Incision 原生校验。
 
 端到端测试与文档站构建各自独立，命令见[架构文档](docs/ARCHITECTURE.md)第 8 节。合并方式、版本标签和显式快照版本要求见[协作规范](AGENTS.md)。

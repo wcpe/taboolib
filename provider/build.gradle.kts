@@ -42,6 +42,7 @@ dependencies {
     compileOnly(project(":platform:platform-bukkit"))
     compileOnly("ink.ptms.core:v12104:12104:universal")
     testImplementation(project(":common"))
+    testImplementation("org.yaml:snakeyaml:2.6")
 }
 
 // 四种插件描述符共用一份引导和平台服务，独立应用使用自己的 App 入口。
@@ -439,6 +440,7 @@ tasks.named("assemble") {
 tasks.test {
     val artifact = providerJar.flatMap { it.outputJar }
     inputs.file(artifact)
+    systemProperty("taboolib.provider.version", project.version.toString())
     systemProperty("taboolib.provider.jar", artifact.get().asFile.absolutePath)
     systemProperty("taboolib.cache.root", temporaryDir.resolve("runtime").absolutePath)
 }

@@ -59,17 +59,12 @@ jobs:
       - name: 授予 gradlew 执行权限
         run: chmod +x ./gradlew
 
-      - name: 运行单元测试并构建提供者快照
+      - name: 全量构建、运行测试并校验快照构件
         env:
           SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
         run: |
-          ./gradlew test :provider:providerJar -Pversion="$SNAPSHOT_VERSION" \
-            --no-daemon --parallel --max-workers=4 --console=plain --stacktrace
-
-      - name: 校验通用提供者快照
-        env:
-          SNAPSHOT_VERSION: ${{ steps.snapshot_version.outputs.version }}
-        run: python3 provider/verify_artifacts.py "$SNAPSHOT_VERSION"
+          ./gradlew build -Pversion="$SNAPSHOT_VERSION" \
+            --no-daemon --parallel --max-workers=4 --console=plain --full-stacktrace --warn
 
       - name: 发布快照
         env:
@@ -78,7 +73,7 @@ jobs:
           ORG_GRADLE_PROJECT_wcpePassword: ${{ secrets.WCPE_PASSWORD }}
         run: |
           ./gradlew publish -Pversion="$SNAPSHOT_VERSION" \
-            --no-daemon --parallel --max-workers=4 --console=plain --stacktrace
+            --no-daemon --parallel --max-workers=4 --console=plain --full-stacktrace
 
       - name: 上传提供者快照
         uses: actions/upload-artifact@v7

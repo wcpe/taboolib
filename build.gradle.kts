@@ -58,6 +58,10 @@ allprojects {
     }
 }
 
+// 摘要工具只参与根项目测试，不进入任何框架发布件。
+repositories { mavenCentral() }
+sourceSets["test"].java.srcDir(".github/scripts")
+
 subprojects {
     apply(plugin = "java-library")
     apply(plugin = "org.jetbrains.kotlin.jvm")
@@ -127,28 +131,10 @@ subprojects {
         testImplementation("org.apache.commons:commons-lang3:3.5")
         testImplementation("org.tabooproject.reflex:reflex:$reflexVersion")
         testImplementation("org.tabooproject.reflex:analyser:$reflexVersion")
-        testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.11.4")
-        testImplementation("org.junit.jupiter:junit-jupiter-api:5.11.4")
-        // Gradle 9 要求显式提供 JUnit Platform Launcher。
-        testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
     }
 
     java {
         withSourcesJar()
-    }
-
-    tasks.withType<Test>().configureEach {
-        useJUnitPlatform()
-        if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true") {
-            // 简洁模式只输出失败用例，详细模式沿用 Gradle 的标准流输出。
-            testLogging {
-                warn.events("failed")
-                listOf(warn, lifecycle, info).forEach {
-                    it.exceptionFormat = TestExceptionFormat.FULL
-                    it.stackTraceFilters.clear()
-                }
-            }
-        }
     }
 
     // 项目间依赖使用普通 jar，发布和 Provider 使用重定位后的 jar。两者不能写入同一路径。
@@ -200,14 +186,27 @@ subprojects {
     }
 }
 
-tasks.register("ciUnitTest") {
-    group = "verification"
-    description = "运行有测试源码的项目，避免为无测试的模块编译主代码"
-    // 按各项目声明的测试源目录选择任务，新模块无需维护清单。
-    dependsOn(rootProject.allprojects.filter { proj ->
-        val tests = proj.extensions.getByType<SourceSetContainer>()["test"]
-        tests.allSource.srcDirs.any { it.isDirectory }
-    }.map { it.tasks.named("test") })
+allprojects {
+    dependencies {
+        testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.11.4")
+        testImplementation("org.junit.jupiter:junit-jupiter-api:5.11.4")
+        // Gradle 9 要求显式提供 JUnit Platform Launcher。
+        testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
+    }
+
+    tasks.withType<Test>().configureEach {
+        useJUnitPlatform()
+        if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true") {
+            // 简洁模式只输出失败用例，详细模式沿用 Gradle 的标准流输出。
+            testLogging {
+                warn.events("failed")
+                listOf(warn, lifecycle, info).forEach {
+                    it.exceptionFormat = TestExceptionFormat.FULL
+                    it.stackTraceFilters.clear()
+                }
+            }
+        }
+    }
 }
 
 subprojects

@@ -26,10 +26,10 @@
 跨模块改动可以复现 [PR 的 Gradle 步骤](https://github.com/wcpe/taboolib/blob/main/.github/workflows/test.yml)。
 
 ```bash
-./gradlew ciUnitTest classes :provider:providerJar :module:incision:verifyNative --no-daemon --parallel --max-workers=6
+./gradlew build --no-daemon --parallel --max-workers=6
 ```
 
-`ciUnitTest` 选取有测试源码的项目，`classes` 检查主代码编译。主分支将 `ciUnitTest` 换成 `test`。CI 还会单独检查 Provider 包内的资源。单测报告位于各模块的 `build/reports/tests/test/index.html`。
+PR、主分支和手动测试都运行完整构建。`build` 组装各模块产物，并通过 `check` 运行常规单测、检查 Provider 成品和 `common` 发布坐标、在独立 JVM 校验 Incision 原生构件。单测报告位于各模块的 `build/reports/tests/test/index.html`。
 
 涉及真实服务端行为时，参考 [E2E 工程](https://github.com/wcpe/taboolib/tree/main/userspace/e2e-harness)选择 Paper 或 Folia 场景，并在 PR 写明服务端版本和实测结果。默认单测不会启动服务端。
 

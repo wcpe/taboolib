@@ -437,11 +437,10 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 ### 7.2 共享提供者产物
 
 ```bash
-./gradlew :provider:providerJar :provider:test
-python3 provider/verify_artifacts.py
+./gradlew :provider:check
 ```
 
-[Provider 构建脚本](https://github.com/wcpe/taboolib/blob/main/provider/build.gradle.kts) 将 `TabooLibProvider-<version>.jar` 写入 `provider/build/libs/`。通用版只发布这一份附件，Maven 坐标为 `top.wcpe.taboolib:provider:<version>`。校验目录里存在多份历史产物时，给脚本传入版本号。
+[Provider 构建脚本](https://github.com/wcpe/taboolib/blob/main/provider/build.gradle.kts) 将 `TabooLibProvider-<version>.jar` 写入 `provider/build/libs/`。通用版只发布这一份附件，Maven 坐标为 `top.wcpe.taboolib:provider:<version>`。`:provider:test` 直接使用本次 `providerJar` 的产物，核对四个平台入口、版本、内嵌模块、默认资源、引导顺序和补充包完整性。
 
 | 位置 | 模块与加载时机 |
 |---|---|
@@ -459,8 +458,8 @@ python3 provider/verify_artifacts.py
 |---|---|
 | 本地构建 | 优先使用 `-Pversion`。未指定时先找当前提交的有效版本标签，再用可达标签、提交距离和短哈希生成开发版本。没有匹配标签时回退到 `0.0.0-dev` |
 | 本地联调 | `./gradlew publishToMavenLocal -PdevLocal` 向本地 Maven 发布带 `-local` 后缀的构件。该选项作用于发布版本，Provider jar 中的元数据仍使用项目版本 |
-| [正式发布](https://github.com/wcpe/taboolib/blob/main/.github/workflows/publish.yml) | 推送有效的 `vX.Y.Z` 标签触发，也支持符合校验规则的预发布后缀。工作流运行单测、检查 Maven 坐标和 Provider，再发布到 `maven-tabooproject-release` 并创建 GitHub Release |
-| [快照发布](https://github.com/wcpe/taboolib/blob/main/.github/workflows/snapshot.yml) | 仅手动触发，必须显式填写完整版本，如 `X.Y.Z-SNAPSHOT`。校验通过后测试并发布到 `maven-snapshots`。上传的工作流产物名称包含提交短哈希，不创建 Release |
+| [正式发布](https://github.com/wcpe/taboolib/blob/main/.github/workflows/publish.yml) | 推送有效的 `vX.Y.Z` 标签触发，也支持符合校验规则的预发布后缀。工作流以标签版本完成 `build`，再发布到 `maven-tabooproject-release` 并创建 GitHub Release |
+| [快照发布](https://github.com/wcpe/taboolib/blob/main/.github/workflows/snapshot.yml) | 仅手动触发，必须显式填写完整版本，如 `X.Y.Z-SNAPSHOT`。工作流以指定版本完成 `build`，再发布到 `maven-snapshots`。上传的工作流产物名称包含提交短哈希，不创建 Release |
 
 开发版本只标识当前构建。快照工作流禁止自动推导下一版本。远程发布非快照构件时，根构建脚本还会检查当前提交是否有与发布版本匹配的标签。
 
@@ -481,26 +480,25 @@ python3 provider/verify_artifacts.py
 
 ```bash
 ./gradlew :common-platform-api:test --tests taboolib.common.platform.function.OwnedExecutionTest
-./gradlew ciUnitTest
 ./gradlew test
+./gradlew check
 ```
 
-`ciUnitTest` 按测试源目录选择项目。`test` 覆盖所有项目的常规测试任务。Incision 的性能用例默认排除，需要测量时可单独运行 `./gradlew :module:incision:test -PincisionPerf`。
+`test` 运行所有项目的常规测试，包含 Provider 成品校验和构建摘要回归测试。`check` 还会核对 `common` 生成的 POM 中的分组、构件名和版本，并通过 `:module:incision:verifyNative` 在独立 JVM 中校验六种目标平台的原生文件，在当前支持的平台上真实加载 JVMTI。Incision 的性能用例默认排除，需要测量时可单独运行 `./gradlew :module:incision:test -PincisionPerf`。
 
 测试直接断言内存中的结果、状态或交互。禁止扫描磁盘上的源码、Markdown、YAML 或构建脚本匹配文本，禁止挂全局日志处理器断言日志内容或替换标准输出、错误流捕获控制台。
 
-[测试工作流](https://github.com/wcpe/taboolib/blob/main/.github/workflows/test.yml)在面向 `main` 的 PR 上执行以下 Gradle 步骤。
+[测试工作流](https://github.com/wcpe/taboolib/blob/main/.github/workflows/test.yml)在面向 `main` 的 PR、主线推送和手动测试时统一执行完整构建。
 
 ```bash
-./gradlew ciUnitTest classes :provider:providerJar :module:incision:verifyNative \
+./gradlew build \
   --no-daemon --parallel --max-workers=6 --profile --console=plain --full-stacktrace --warn
 ```
 
-- `classes` 保留全仓主源码编译检查。`verifyNative` 在独立 JVM 中验证 Incision 原生构件。工作流运行 `python3 provider/verify_artifacts.py`，核对四个平台的入口、配置、内嵌模块和默认资源。
-- 推送至 `main` 和手动运行测试时，工作流把 `ciUnitTest` 换成 `test`。各模块单测报告位于 `build/reports/tests/test/`，根工程的耗时报告位于 `build/reports/profile/`。CI 将报告打包为 `test-reports`。
+- `build` 运行 `check` 并组装各模块产物，包括重定位包和通用 Provider。各模块单测报告位于 `build/reports/tests/test/`，根工程的耗时报告位于 `build/reports/profile/`。CI 将报告打包为 `test-reports`。
 - NMS 依赖由 Gradle 按需解析。GitHub Actions 使用 `gradle/actions/setup-gradle` 复用依赖与构建缓存。主分支和同仓库 PR 默认可写，外部 PR 与发布工作流只读。
 - 默认显示警告和失败详情，保留构建及失败用例的完整异常栈。手动运行时勾选 `verbose`，或在重新运行时启用 GitHub 的调试日志（`runner.debug == '1'`），会将 `--warn` 换成 `--info --warning-mode=all`，显示任务、测试标准流和弃用明细。避免使用可能输出敏感信息的 Gradle `--debug`。
-- 运行摘要按步骤显示构建耗时、Provider 校验和报告上传状态。用例统计来自 JUnit XML，包含从缓存恢复的结果。构建中断时只统计已有报告，摘要不复制测试正文、路径或异常消息。
+- 运行结束后，JDK 直接执行 `.github/scripts/CiSummary.java`，显示构建耗时和报告上传状态。Provider 成品校验状态取自 `ProviderArtifactTest` 的 JUnit XML，未生成报告时标明“无报告”。用例统计包含从缓存恢复的结果。构建中断时只统计已有报告，摘要不复制测试正文、路径或异常消息。
 - 手动运行测试时勾选 `prime_cache` 会跳过缓存恢复并在成功后预热当前分支。取消勾选后重跑同一提交，可对照冷、热缓存的下载与任务耗时。
 
 ### 8.2 真实服务端端到端测试

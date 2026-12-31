@@ -52,25 +52,10 @@ jobs:
       - name: 授予 gradlew 执行权限
         run: chmod +x ./gradlew
 
-      - name: 运行单元测试、生成发布 POM 和提供者插件
+      - name: 全量构建、运行测试并校验发布构件
         run: |
-          ./gradlew test :common:generatePomFileForMavenPublication :provider:providerJar \
-            -Pversion="$VERSION" --no-daemon --parallel --max-workers=4 --console=plain --stacktrace
-
-      - name: 校验 common 发布坐标
-        shell: python
-        run: |
-          import os
-          import xml.etree.ElementTree as ET
-
-          pom = ET.parse('common/build/publications/maven/pom-default.xml')
-          actual = tuple(pom.findtext(f'{{*}}{field}') for field in ('groupId', 'artifactId', 'version'))
-          expected = ('top.wcpe.taboolib', 'common', os.environ['VERSION'])
-          if actual != expected:
-              raise SystemExit(f'common 发布坐标错误：{actual}，应为 {expected}')
-
-      - name: 校验通用提供者插件
-        run: python3 provider/verify_artifacts.py "$VERSION"
+          ./gradlew build -Pversion="$VERSION" \
+            --no-daemon --parallel --max-workers=4 --console=plain --full-stacktrace --warn
 
       - name: 发布全部模块
         env:
@@ -78,7 +63,7 @@ jobs:
           # 对应 build.gradle.kts 里的 findProperty("wcpeUsername" / "wcpePassword")
           ORG_GRADLE_PROJECT_wcpeUsername: ${{ secrets.WCPE_USERNAME }}
           ORG_GRADLE_PROJECT_wcpePassword: ${{ secrets.WCPE_PASSWORD }}
-        run: ./gradlew publish -Pversion="$VERSION" --no-daemon --parallel --max-workers=4 --console=plain --stacktrace
+        run: ./gradlew publish -Pversion="$VERSION" --no-daemon --parallel --max-workers=4 --console=plain --full-stacktrace
 
       - name: 上传提供者插件制品
         uses: actions/upload-artifact@v7

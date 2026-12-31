@@ -17,4 +17,11 @@ dependencies {
     testRuntimeOnly("com.electronwill.night-config:toml:3.6.7")
     testImplementation("com.zaxxer:HikariCP:4.0.3")
     testImplementation("org.xerial:sqlite-jdbc:3.42.0.0")
+    // 仅为测试提供日志实现，让依赖的诊断信息随测试日志级别显示。
+    testRuntimeOnly("org.slf4j:slf4j-simple:1.7.36")
+}
+
+tasks.test {
+    // 每个用例都会新建连接池，仅保留连接池的警告和错误。
+    systemProperty("org.slf4j.simpleLogger.log.com.zaxxer.hikari", "warn")
 }

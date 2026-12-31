@@ -20,6 +20,8 @@ dependencies {
     testImplementation("org.ow2.asm:asm:9.8")
     testRuntimeOnly("org.ow2.asm:asm-commons:9.8")
     testRuntimeOnly("me.lucko:jar-relocator:1.7")
+    // 仅为测试提供日志实现，让依赖的诊断信息随测试日志级别显示。
+    testRuntimeOnly("org.slf4j:slf4j-simple:1.7.36")
 }
 
 tasks.test {

@@ -42,9 +42,9 @@ class LinkTableTest {
         assertEquals(42, found.value)
         assertNotNull(found.testData)
         assertEquals("mk1", found.testData!!.id)
-        assertEquals("catA", found.testData!!.category)
-        assertEquals("subA", found.testData!!.subCategory)
-        assertEquals(100, found.testData!!.score)
+        assertEquals("catA", found.testData.category)
+        assertEquals("subA", found.testData.subCategory)
+        assertEquals(100, found.testData.score)
     }
 
     @Test
@@ -137,7 +137,7 @@ class LinkTableTest {
         assertNotNull(found)
         assertNotNull(found!!.testData)
         assertEquals("mk_auto", found.testData!!.id)
-        assertEquals(999, found.testData!!.score)
+        assertEquals(999, found.testData.score)
     }
 
     @Test
@@ -178,10 +178,10 @@ class LinkTableTest {
         assertEquals("top", found.title)
         assertNotNull(found.level2)
         assertEquals("l2-1", found.level2!!.id)
-        assertEquals("middle", found.level2!!.name)
-        assertNotNull(found.level2!!.level3)
-        assertEquals("l3-1", found.level2!!.level3!!.id)
-        assertEquals("deep info", found.level2!!.level3!!.info)
+        assertEquals("middle", found.level2.name)
+        assertNotNull(found.level2.level3)
+        assertEquals("l3-1", found.level2.level3!!.id)
+        assertEquals("deep info", found.level2.level3.info)
     }
 
     @Test
@@ -216,8 +216,8 @@ class LinkTableTest {
         assertNotNull(found)
         assertNotNull(found!!.level2)
         assertEquals("l2-noleaf", found.level2!!.id)
-        assertEquals("has no leaf", found.level2!!.name)
-        assertNull(found.level2!!.level3)
+        assertEquals("has no leaf", found.level2.name)
+        assertNull(found.level2.level3)
     }
 
     @Test
@@ -249,7 +249,7 @@ class LinkTableTest {
         assertNotNull(foundL1)
         assertNotNull(foundL1!!.level2)
         assertNotNull(foundL1.level2!!.level3)
-        assertEquals("l3-cas", foundL1.level2!!.level3!!.id)
+        assertEquals("l3-cas", foundL1.level2.level3!!.id)
     }
 
     @Test
@@ -275,7 +275,7 @@ class LinkTableTest {
         val a = all.first { it.id == "l1-a" }
         assertNotNull(a.level2)
         assertNotNull(a.level2!!.level3)
-        assertEquals("l3-mix", a.level2!!.level3!!.id)
+        assertEquals("l3-mix", a.level2.level3!!.id)
 
         val b = all.first { it.id == "l1-b" }
         assertNotNull(b.level2)

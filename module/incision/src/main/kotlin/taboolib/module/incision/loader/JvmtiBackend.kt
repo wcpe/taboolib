@@ -168,7 +168,12 @@ object JvmtiBackend : Backend {
         "fieldSet" -> nFieldSet(args[0]!!, args[1] as Class<*>, args[2] as String, args[3] as String, args[4])
         "staticFieldGet" -> nStaticFieldGet(args[0] as Class<*>, args[1] as String, args[2] as String)
         "staticFieldSet" -> nStaticFieldSet(args[0] as Class<*>, args[1] as String, args[2] as String, args[3])
-        "invokeMethod" -> nInvokeMethod(args[0], args[1] as Class<*>, args[2] as String, args[3] as String, args[4] as Array<Any?>?)
+        "invokeMethod" -> {
+            // 桥接协议的第五项是 JNI 所需的原始对象数组，保留数组身份。
+            @Suppress("UNCHECKED_CAST")
+            val parameters = args[4] as Array<Any?>?
+            nInvokeMethod(args[0], args[1] as Class<*>, args[2] as String, args[3] as String, parameters)
+        }
         "dispose" -> nDispose()
         else -> throw IllegalArgumentException("Unsupported shared native operation: $operation")
     }

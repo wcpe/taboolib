@@ -17,9 +17,10 @@ object KetherTransfer : TextTransfer {
 
     override fun translate(sender: ProxyCommandSender, source: String, vararg args: Any): String {
         if (source.contains("{{")) {
-            return KetherFunction.parse(source, cache = cacheMap, sender = sender, namespace = namespace) {
+            val options = ScriptOptions(cache = cacheMap, sender = sender, namespace = namespace) {
                 args.forEachIndexed { index, any -> set("arg$index", any) }
             }
+            return KetherFunction.parse(source, options)
         }
         return source
     }

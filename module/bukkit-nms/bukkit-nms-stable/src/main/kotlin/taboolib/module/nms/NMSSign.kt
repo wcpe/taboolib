@@ -24,6 +24,8 @@ fun Player.inputSign(lines: Array<String> = arrayOf(), callback: (lines: Array<S
     try {
         sendBlockChange(location, sign().createBlockData())
     } catch (t: NoSuchMethodError) {
+        // 1.12 及更早版本没有 BlockData，只能发送材质和数据值。
+        @Suppress("DEPRECATION")
         sendBlockChange(location, sign(), 0.toByte())
     }
     // 设置牌子内容
@@ -39,6 +41,8 @@ fun Player.inputSign(lines: Array<String> = arrayOf(), callback: (lines: Array<S
         try {
             sendBlockChange(location, location.block.blockData)
         } catch (t: NoSuchMethodError) {
+            // 还原旧版方块时必须保留原方块的数据值。
+            @Suppress("DEPRECATION")
             sendBlockChange(location, location.block.type, location.block.data)
         }
     }

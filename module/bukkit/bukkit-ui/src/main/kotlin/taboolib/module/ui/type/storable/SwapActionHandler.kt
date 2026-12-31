@@ -32,7 +32,7 @@ class SwapActionHandler : BaseActionHandler() {
             val hotbarItem = ctx.player.inventory.getItem(hotbarSlot)
             val slotItem = ctx.slotItem
             // 检查快捷栏物品是否允许放入
-            if (hotbarItem.isNotAir() && !ctx.rule.canPlace(ctx.inventory, hotbarItem!!, ctx.slot)) {
+            if (hotbarItem.isNotAir() && !ctx.rule.canPlace(ctx.inventory, hotbarItem, ctx.slot)) {
                 return StorableActionResult.DENIED
             }
             if (canPickup(ctx, slotItem)) {

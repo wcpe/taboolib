@@ -25,17 +25,20 @@ abstract class NMSPotionEffect {
 class NMSPotionEffectImpl : NMSPotionEffect() {
 
     override fun getLanguageKey(potionEffectType: PotionEffectType): MinecraftLanguage.LanguageKey {
+        // 这些版本的 MobEffectList 需要按数字编号查找效果。
+        @Suppress("DEPRECATION")
+        val effectId = potionEffectType.id
         // 1.13+ 开始使用 SystemUtils.a("effect", IRegistry.MOB_EFFECT.getKey(this)) 获取 key
         val descriptionId = if (MinecraftVersion.isIn(MinecraftVersion.V1_13..MinecraftVersion.V1_16)) {
-            net.minecraft.server.v1_13_R2.MobEffectList.fromId(potionEffectType.id)!!.c()
+            net.minecraft.server.v1_13_R2.MobEffectList.fromId(effectId)!!.c()
         }
         // 1.13- 方法相对原始
         else if (MinecraftVersion.isIn(MinecraftVersion.V1_9..MinecraftVersion.V1_12)) {
-            net.minecraft.server.v1_12_R1.MobEffectList.fromId(potionEffectType.id)!!.a()
+            net.minecraft.server.v1_12_R1.MobEffectList.fromId(effectId)!!.a()
         }
         // 1.8
         else {
-            net.minecraft.server.v1_8_R3.MobEffectList.byId[potionEffectType.id].a()
+            net.minecraft.server.v1_8_R3.MobEffectList.byId[effectId].a()
         }
         return MinecraftLanguage.LanguageKey(Type.NORMAL, descriptionId!!)
     }

@@ -14,6 +14,7 @@ import org.bukkit.craftbukkit.inventory.CraftItemStack
 import org.bukkit.craftbukkit.util.CraftChatMessage
 import org.bukkit.entity.Player
 import org.bukkit.event.inventory.InventoryCloseEvent
+import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import taboolib.common.UnsupportedVersionException
 import taboolib.common.platform.function.submitEntityOwned
@@ -59,7 +60,7 @@ class InventoryHandlerImpl : InventoryHandler() {
                 if (MinecraftVersion.isUnobfuscated) {
                     CraftChatMessage.fromJSON(source)
                 }
-                else if (MinecraftVersion.majorLegacy >= 12005) {
+                else if (MinecraftVersion.versionId >= 12005) {
                     Craft19ChatMessage.fromJSON(source)
                 } else {
                     if (MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_16)) {
@@ -85,23 +86,27 @@ class InventoryHandlerImpl : InventoryHandler() {
             // public static String getNotchInventoryType(InventoryType type)
             in MinecraftVersion.V1_8..MinecraftVersion.V1_12 -> {
                 val windowType = Craft9Container.getNotchInventoryType(inventory.type)
+                fun openWindow(container: Any, view: InventoryView, windowId: Int): RemoteInventory {
+                    val size = when (windowType) {
+                        "minecraft:crafting_table", "minecraft:anvil", "minecraft:enchanting_table" -> 0
+                        else -> InventoryViewProxy.getTopInventory(view).size
+                    }
+                    val title = InventoryViewProxy.getTitle(view)
+                    val component = if (title.startsWith('{') && title.endsWith('}')) {
+                        runCatching { NMS9IChatBaseComponentChatSerializer.a(title) }.getOrElse { NMS9ChatComponentText(title) }
+                    } else {
+                        NMS9ChatComponentText(title)
+                    }
+                    return VInventory(inventory, id, player, container, cursorItem, title, NMS9PacketPlayOutOpenWindow(windowId, windowType, component, size))
+                }
                 val container = try {
                     Craft9Container(inventory.bukkitInventory, player, id)
                 } catch (_: NoSuchMethodError) {
-                    // fuck you spigot
-                    Craft16Container(inventory.bukkitInventory, (player as Craft16Player).handle, id) as Craft9Container
+                    // 部分旧端的构造器接收原生玩家，分别从对应容器读取视图和窗口号。
+                    val fallback = Craft16Container(inventory.bukkitInventory, (player as Craft16Player).handle, id)
+                    return openWindow(fallback, fallback.bukkitView, fallback.windowId)
                 }
-                var size = InventoryViewProxy.getTopInventory(container.bukkitView).size
-                if (windowType == "minecraft:crafting_table" || windowType == "minecraft:anvil" || windowType == "minecraft:enchanting_table") {
-                    size = 0
-                }
-                val title = InventoryViewProxy.getTitle(container.bukkitView)
-                val component = if (title.startsWith('{') && title.endsWith('}')) {
-                    runCatching { NMS9IChatBaseComponentChatSerializer.a(title) }.getOrElse { NMS9ChatComponentText(title) }
-                } else {
-                    NMS9ChatComponentText(title)
-                }
-                return VInventory(inventory, id, player, container, cursorItem, title, NMS9PacketPlayOutOpenWindow(container.windowId, windowType, component, size))
+                return openWindow(container, container.bukkitView, container.windowId)
             }
             // 1.13, 1.14, 1.15, 1.16
             // public static Containers getNotchInventoryType(InventoryType type)

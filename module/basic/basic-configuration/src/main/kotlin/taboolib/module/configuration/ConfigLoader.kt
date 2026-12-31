@@ -62,7 +62,8 @@ class ConfigLoader : ClassVisitor(1) {
                 field.set(findInstance(owner), files[name]!!.configuration)
             } else {
                 val file = releaseResourceFile(name, target = target)
-                // 兼容模式加载
+                // 旧插件声明的字段必须注入 SecuredFile 实例，普通 Configuration 无法赋值。
+                @Suppress("DEPRECATION")
                 val conf = if (field.fieldType == SecuredFile::class.java) {
                     SecuredFile.loadConfiguration(file)
                 } else {

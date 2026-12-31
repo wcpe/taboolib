@@ -37,6 +37,7 @@ import taboolib.module.incision.annotation.Trim
 import taboolib.module.incision.annotation.Version
 import taboolib.module.incision.api.Anchor
 import taboolib.module.incision.api.DescriptorCodec
+import taboolib.module.incision.api.VersionMatcher
 import taboolib.module.incision.api.VersionMatchers
 
 import taboolib.module.incision.api.MethodCoordinate
@@ -95,8 +96,8 @@ class SurgeonScanner : ClassVisitor((-1).toByte()) {
                 val matcherType = ver.properties()["matcher"]
                 val definingLoader = Class.forName(clazz.name).classLoader
                 val matcher = when (matcherType) {
-                    is kotlin.reflect.KClass<*> -> VersionMatchers.resolve(matcherType as kotlin.reflect.KClass<out taboolib.module.incision.api.VersionMatcher>)
-                    is Class<*> -> VersionMatchers.resolve(matcherType as Class<out taboolib.module.incision.api.VersionMatcher>)
+                    is kotlin.reflect.KClass<*> -> VersionMatchers.resolve(matcherType.java.asSubclass(VersionMatcher::class.java))
+                    is Class<*> -> VersionMatchers.resolve(matcherType.asSubclass(VersionMatcher::class.java))
                     else -> VersionMatchers.resolve(normalizeClassReference(matcherType), definingLoader)
                 }
                 if (!matcher.matches(start, end)) {
@@ -190,7 +191,7 @@ class SurgeonScanner : ClassVisitor((-1).toByte()) {
     private fun parseAdviceDeclaration(m: ClassMethod): AdviceDeclaration? {
         if (m.isAnnotationPresent(Lead::class.java)) {
             val ann = m.getAnnotation(Lead::class.java)
-            val pointcut = readAdvicePointcut(ann.properties(), allowKotlinPhysicalTarget = m.isAnnotationPresent(KotlinTarget::class.java)) ?: return null
+            val pointcut = readAdvicePointcut(ann.properties()) ?: return null
             return AdviceDeclaration(
                 kind = AdviceKind.LEAD,
                 targets = pointcut.targets,
@@ -203,7 +204,7 @@ class SurgeonScanner : ClassVisitor((-1).toByte()) {
         }
         if (m.isAnnotationPresent(Trail::class.java)) {
             val ann = m.getAnnotation(Trail::class.java)
-            val pointcut = readAdvicePointcut(ann.properties(), allowKotlinPhysicalTarget = m.isAnnotationPresent(KotlinTarget::class.java)) ?: return null
+            val pointcut = readAdvicePointcut(ann.properties()) ?: return null
             return AdviceDeclaration(
                 kind = AdviceKind.TRAIL,
                 targets = pointcut.targets, minMatches = pointcut.minMatches, maxMatches = pointcut.maxMatches,
@@ -215,7 +216,7 @@ class SurgeonScanner : ClassVisitor((-1).toByte()) {
         }
         if (m.isAnnotationPresent(Splice::class.java)) {
             val ann = m.getAnnotation(Splice::class.java)
-            val pointcut = readAdvicePointcut(ann.properties(), allowKotlinPhysicalTarget = m.isAnnotationPresent(KotlinTarget::class.java)) ?: return null
+            val pointcut = readAdvicePointcut(ann.properties()) ?: return null
             return AdviceDeclaration(
                 kind = AdviceKind.SPLICE,
                 targets = pointcut.targets, minMatches = pointcut.minMatches, maxMatches = pointcut.maxMatches,
@@ -227,7 +228,7 @@ class SurgeonScanner : ClassVisitor((-1).toByte()) {
         }
         if (m.isAnnotationPresent(Bypass::class.java)) {
             val ann = m.getAnnotation(Bypass::class.java)
-            val pointcut = readAdvicePointcut(ann.properties(), supportsMethodAlias = true, allowKotlinPhysicalTarget = m.isAnnotationPresent(KotlinTarget::class.java)) ?: return null
+            val pointcut = readAdvicePointcut(ann.properties(), supportsMethodAlias = true) ?: return null
             val site = toSiteAnnotation(ann.properties()["site"], Site(Anchor.HEAD))
             return AdviceDeclaration(
                 kind = AdviceKind.BYPASS,
@@ -240,7 +241,7 @@ class SurgeonScanner : ClassVisitor((-1).toByte()) {
         }
         if (m.isAnnotationPresent(Excise::class.java)) {
             val ann = m.getAnnotation(Excise::class.java)
-            val pointcut = readAdvicePointcut(ann.properties(), allowKotlinPhysicalTarget = m.isAnnotationPresent(KotlinTarget::class.java)) ?: return null
+            val pointcut = readAdvicePointcut(ann.properties()) ?: return null
             return AdviceDeclaration(
                 kind = AdviceKind.EXCISE,
                 targets = pointcut.targets, minMatches = pointcut.minMatches, maxMatches = pointcut.maxMatches,
@@ -251,7 +252,7 @@ class SurgeonScanner : ClassVisitor((-1).toByte()) {
         }
         if (m.isAnnotationPresent(Graft::class.java)) {
             val ann = m.getAnnotation(Graft::class.java)
-            val pointcut = readAdvicePointcut(ann.properties(), supportsMethodAlias = true, allowKotlinPhysicalTarget = m.isAnnotationPresent(KotlinTarget::class.java)) ?: return null
+            val pointcut = readAdvicePointcut(ann.properties(), supportsMethodAlias = true) ?: return null
             val site = toSiteAnnotation(ann.properties()["site"], Site(Anchor.HEAD))
             return AdviceDeclaration(
                 kind = AdviceKind.GRAFT,
@@ -264,7 +265,7 @@ class SurgeonScanner : ClassVisitor((-1).toByte()) {
         }
         if (m.isAnnotationPresent(Trim::class.java)) {
             val ann = m.getAnnotation(Trim::class.java)
-            val pointcut = readAdvicePointcut(ann.properties(), supportsMethodAlias = true, allowKotlinPhysicalTarget = m.isAnnotationPresent(KotlinTarget::class.java)) ?: return null
+            val pointcut = readAdvicePointcut(ann.properties(), supportsMethodAlias = true) ?: return null
             val trimKind = runCatching { Trim.Kind.valueOf(ann.enumName("kind", Trim.Kind.RETURN.name)) }
                 .getOrDefault(Trim.Kind.RETURN)
             // TRIM 默认锚点按 kind 决定：RETURN → Anchor.RETURN（每个 IRETURN/.../ARETURN 之前栈顶就是返回值）；
@@ -582,7 +583,6 @@ class SurgeonScanner : ClassVisitor((-1).toByte()) {
     private fun readAdvicePointcut(
         properties: Map<String, Any?>,
         supportsMethodAlias: Boolean = false,
-        allowKotlinPhysicalTarget: Boolean = false,
     ): CompiledPointcut? {
         val scope = properties["scope"]?.toString().orEmpty().trim()
         val method = if (supportsMethodAlias) properties["method"]?.toString().orEmpty().trim() else ""
@@ -599,7 +599,7 @@ class SurgeonScanner : ClassVisitor((-1).toByte()) {
             }
             return CompiledPointcut(listOf(parsed.toCoordinate()), 1, 1)
         }
-        return readPointcut(properties["pointcut"], allowKotlinPhysicalTarget)
+        return readPointcut(properties["pointcut"])
     }
 
     /** 默认空 Pointcut 不算冲突；只有实际包含 selector 时才警告。 */
@@ -616,7 +616,7 @@ class SurgeonScanner : ClassVisitor((-1).toByte()) {
      * CLASS/METHOD 提供有限候选边界，FIELD 只过滤这些候选方法的字段访问；因此 noneOf 永远不会
      * 对整个 JVM 类空间求补集。所有 selector 先转成运行时坐标，再在同一 IR 上执行布尔组合。
      */
-    private fun readPointcut(raw: Any?, allowKotlinPhysicalTarget: Boolean): CompiledPointcut? {
+    private fun readPointcut(raw: Any?): CompiledPointcut? {
         val allOf: List<Selector>
         val anyOf: List<Selector>
         val noneOf: List<Selector>

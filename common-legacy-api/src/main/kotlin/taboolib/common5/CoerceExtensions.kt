@@ -2,8 +2,8 @@
 
 package taboolib.common5
 
-import java.math.BigDecimal
-import java.math.RoundingMode
+// 兼容旧版整数参数，4 是 BigDecimal 和 RoundingMode.valueOf(int) 约定的四舍五入模式。
+private const val LEGACY_HALF_UP = 4
 
 inline val Any?.cint: Int
     get() = Coerce.toInteger(this)
@@ -32,7 +32,7 @@ inline val Any?.cbool: Boolean
 inline val Any?.cByteArray: ByteArray
     get() = Coerce.toByteArray(this)
 
-fun Double.format(digits: Int = 2, roundingMode: Int = BigDecimal.ROUND_HALF_UP): Double {
+fun Double.format(digits: Int = 2, roundingMode: Int = LEGACY_HALF_UP): Double {
     return try {
         Coerce.format(this, digits, roundingMode)
     } catch (_: Throwable) {
@@ -40,7 +40,7 @@ fun Double.format(digits: Int = 2, roundingMode: Int = BigDecimal.ROUND_HALF_UP)
     }
 }
 
-fun Float.format(digits: Int = 2, roundingMode: Int = BigDecimal.ROUND_HALF_UP): Float {
+fun Float.format(digits: Int = 2, roundingMode: Int = LEGACY_HALF_UP): Float {
     return try {
         Coerce.format(this, digits, roundingMode)
     } catch (_: Throwable) {

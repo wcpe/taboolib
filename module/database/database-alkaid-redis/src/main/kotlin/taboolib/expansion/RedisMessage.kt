@@ -20,7 +20,7 @@ class RedisMessage(val channel: String, val message: String, internal val pubSub
      * @param ignoreConstructor 是否忽略构造函数
      */
     inline fun <reified T> get(ignoreConstructor: Boolean = false): T {
-        return Configuration.deserialize(Configuration.loadFromString(message, Type.FAST_JSON), ignoreConstructor)
+        return Configuration.deserialize(Configuration.loadFromString(message, Type.JSON_MINIMAL), ignoreConstructor)
     }
 
     /**
@@ -30,7 +30,7 @@ class RedisMessage(val channel: String, val message: String, internal val pubSub
      * @param ignoreConstructor 是否忽略构造函数
      */
     fun <T> get(obj: T, ignoreConstructor: Boolean = false): T {
-        return Configuration.deserialize(Configuration.loadFromString(message, Type.FAST_JSON), obj, ignoreConstructor)
+        return Configuration.deserialize(Configuration.loadFromString(message, Type.JSON_MINIMAL), obj, ignoreConstructor)
     }
 
     /**

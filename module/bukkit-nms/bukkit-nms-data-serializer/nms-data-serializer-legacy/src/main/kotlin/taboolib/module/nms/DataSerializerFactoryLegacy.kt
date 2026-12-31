@@ -69,7 +69,7 @@ class DataSerializerFactoryLegacy : DataSerializerFactory, DataSerializer {
 
     override fun writeComponent(json: String): DataSerializer {
         // 1.20.2 没有 ComponentSerialization, 23w40a (1.20.3的快照) 之后加的
-        if (MinecraftVersion.majorLegacy >= 12003) {
+        if (MinecraftVersion.versionId >= 12003) {
             val component = IChatBaseComponent.ChatSerializer.fromJson(json)
             val nbt = SystemUtils.getOrThrow(ComponentSerialization.CODEC.encodeStart(DynamicOpsNBT.INSTANCE, component)) { EncoderException("Failed to encode: $it $component") }
             NBTCompressedStreamTools.writeAnyTag(nbt, ByteBufOutputStream(buf))

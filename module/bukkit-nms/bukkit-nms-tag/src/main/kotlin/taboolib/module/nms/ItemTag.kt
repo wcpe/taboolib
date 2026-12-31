@@ -326,7 +326,7 @@ open class ItemTag : ItemTagData, MutableMap<String, ItemTagData> {
          */
         @JvmStatic
         fun fromJson(json: String): ItemTag {
-            return fromJson(JsonParser().parse(json)).asCompound()
+            return fromJson(parseNmsJson(json)).asCompound()
         }
 
         /**
@@ -365,7 +365,7 @@ open class ItemTag : ItemTagData, MutableMap<String, ItemTagData> {
          */
         @JvmStatic
         fun fromLegacyJson(json: String): ItemTag {
-            return fromLegacyJson(JsonParser().parse(json)).asCompound()
+            return fromLegacyJson(parseNmsJson(json)).asCompound()
         }
 
         /**

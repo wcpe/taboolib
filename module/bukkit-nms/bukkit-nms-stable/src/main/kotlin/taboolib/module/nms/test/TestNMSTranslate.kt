@@ -5,7 +5,6 @@ import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.EntityType
 import org.bukkit.entity.Villager
 import org.bukkit.inventory.meta.BookMeta
-import org.bukkit.potion.PotionData
 import org.bukkit.potion.PotionEffectType
 import org.bukkit.potion.PotionType
 import taboolib.common.Test
@@ -30,7 +29,12 @@ import java.util.concurrent.TimeUnit
  */
 object TestNMSTranslate : Test() {
 
-    @Suppress("removal")
+    private fun fireResistancePotion(material: XMaterial) = buildItem(material) {
+        // ItemBuilder 在旧版使用 PotionData，更早的版本用损伤值指定药水。
+        @Suppress("DEPRECATION")
+        runCatching { potionData = org.bukkit.potion.PotionData(PotionType.FIRE_RESISTANCE, false, false) }.getOrElse { damage = 1 }
+    }
+
     override fun check(): List<Result> {
         val worlds = snapshotWorlds()
         if (worlds.isEmpty()) {
@@ -48,12 +52,8 @@ object TestNMSTranslate : Test() {
             buildItem(XMaterial.PLAYER_HEAD) { // 玩家头颅
                 skullOwner = "bukkitObj"
             },
-            buildItem(XMaterial.POTION) {  // 药水
-                runCatching { potionData = PotionData(PotionType.FIRE_RESISTANCE, false, false) }.getOrElse { damage = 1 }
-            },
-            buildItem(XMaterial.SPLASH_POTION) { // 药水（喷溅）
-                runCatching { potionData = PotionData(PotionType.FIRE_RESISTANCE, false, false) }.getOrElse { damage = 1 }
-            },
+            fireResistancePotion(XMaterial.POTION),
+            fireResistancePotion(XMaterial.SPLASH_POTION),
             XMaterial.WRITTEN_BOOK.parseItem()!!.modifyMeta<BookMeta> { // 成书
                 title = "测试书"
                 author = "bukkitObj"
@@ -80,9 +80,13 @@ object TestNMSTranslate : Test() {
                 assert(items.count { it.getI18nName() == "NO_LOCALE" })
             },
             sandbox("NMSTranslate:getI18nName(Enchantment)") {
+                // 旧版没有附魔注册表，仍要遍历全部附魔。
+                @Suppress("DEPRECATION")
                 assert(Enchantment.values().count { it.getI18nName() == "NO_LOCALE" })
             },
             sandbox("NMSTranslate:getI18nName(PotionEffectType)") {
+                // 旧版没有药水效果注册表，按编号排列的数组允许空槽。
+                @Suppress("DEPRECATION")
                 assert(PotionEffectType.values().filterNotNull().count { it.getI18nName() == "NO_LOCALE" })
             },
             sandbox("NMSTranslate:getI18nName(Entity)") {

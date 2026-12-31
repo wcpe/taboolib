@@ -14,7 +14,8 @@ import java.util.zip.GZIPOutputStream
  */
 fun ByteArray.gzip(bufferSize: Int = 1024): ByteArray {
     val output = ByteArrayOutputStream()
-    GZIPOutputStream(output).use { gzip ->
+    // 旧实现忽略缓冲区参数，非正值仍回退到默认大小。
+    GZIPOutputStream(output, if (bufferSize > 0) bufferSize else 1024).use { gzip ->
         gzip.write(this)
         gzip.finish()
     }

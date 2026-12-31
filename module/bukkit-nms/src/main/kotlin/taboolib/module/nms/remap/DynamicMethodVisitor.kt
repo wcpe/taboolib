@@ -113,7 +113,7 @@ class DynamicMethodVisitor(
             DynamicOpcode.INVOKESPECIAL -> emitInvokeSpecial(translatedOwner, translatedDesc, tempVar)
             DynamicOpcode.GETFIELD -> emitGetField(translatedOwner, translatedMember, translatedDesc, tempVar)
             DynamicOpcode.PUTFIELD -> emitPutField(translatedOwner, translatedMember, translatedDesc, tempVar)
-            DynamicOpcode.GETSTATIC -> emitGetStatic(translatedOwner, translatedMember, translatedDesc, tempVar)
+            DynamicOpcode.GETSTATIC -> emitGetStatic(translatedOwner, translatedMember, translatedDesc)
             DynamicOpcode.PUTSTATIC -> emitPutStatic(translatedOwner, translatedMember, translatedDesc, tempVar)
         }
     }
@@ -168,7 +168,7 @@ class DynamicMethodVisitor(
     }
 
     /** 生成 GETSTATIC */
-    private fun emitGetStatic(owner: String, field: String, desc: String, tempVar: Int) {
+    private fun emitGetStatic(owner: String, field: String, desc: String) {
         val fieldType = Type.getType(desc)
         mv.visitFieldInsn(Opcodes.GETSTATIC, owner, field, desc)
         boxReturnValue(fieldType)

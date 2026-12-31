@@ -2,15 +2,19 @@ package taboolib.module.chat
 
 import taboolib.common.platform.ProxyCommandSender
 
+// 已发布的类型别名仍需指向旧聊天类。
+@Suppress("DEPRECATION")
 @Deprecated("use Components instead.")
 typealias TellrawJson = RawMessage
 
 /**
+ * 链式方法和构建回调需要保留 RawMessage 自身作为返回值及接收者。
+ *
  * @author sky
  * @since 2018-05-26 14:42json
  */
 @Deprecated("use Components instead.")
-@Suppress("ALL")
+@Suppress("DEPRECATION")
 class RawMessage(val component: ComponentText = Components.empty()) {
 
     fun sendTo(target: ProxyCommandSender, builder: RawMessage.() -> Unit = {}) {

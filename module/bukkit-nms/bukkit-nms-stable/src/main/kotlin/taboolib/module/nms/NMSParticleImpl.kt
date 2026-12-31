@@ -45,7 +45,7 @@ class NMSParticleImpl : NMSParticle() {
                 org.bukkit.craftbukkit.v1_16_R1.CraftParticle.toNMS(particle, data)
             }
             if (MinecraftVersion.isLower(MinecraftVersion.V1_15)) {
-                net.minecraft.server.v1_16_R1.PacketPlayOutWorldParticles::class.java.invokeConstructor(param, true, location.x.toFloat(), location.y.toFloat(), location.z.toFloat(), offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat(), speed.toFloat(), count)!!
+                net.minecraft.server.v1_16_R1.PacketPlayOutWorldParticles::class.java.invokeConstructor(param, true, location.x.toFloat(), location.y.toFloat(), location.z.toFloat(), offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat(), speed.toFloat(), count)
             } else if (version > 12101) {
                 net.minecraft.network.protocol.game.PacketPlayOutWorldParticles(
                     param as net.minecraft.core.particles.ParticleParam,

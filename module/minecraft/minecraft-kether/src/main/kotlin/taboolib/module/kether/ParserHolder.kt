@@ -88,7 +88,7 @@ object ParserHolder {
             r.mark()
             try {
                 val parsed = this.reader.apply(r)
-                Action { frame -> parsed.run(frame).thenApply { it as A? } }
+                Action { frame -> parsed.run(frame).thenApply<A?> { it } }
             } catch (t: Throwable) {
                 r.reset()
                 now<A?> { null }

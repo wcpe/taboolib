@@ -4,7 +4,6 @@ import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
-import taboolib.common.util.subList
 import taboolib.module.ui.ClickEvent
 import taboolib.module.ui.type.PageableChest
 import taboolib.module.ui.virtual.VirtualInventory
@@ -220,7 +219,9 @@ open class PageableChestImpl<T>(title: String) : ChestImpl(title), PageableChest
 
         // 本次页面所使用的元素缓存
         val elementMap = hashMapOf<Int, T>()
-        val elementItems = subList(elementsCache, page * menuSlots.size, (page + 1) * menuSlots.size)
+        // 末页可以不足一页，异步构建需要保留本次选中的元素快照。
+        val pageRange = page * menuSlots.size until (page + 1) * menuSlots.size
+        val elementItems = elementsCache.filterIndexed { index, _ -> index in pageRange }
 
         // 计算最大页数
         maxPage = elementsCache.size / menuSlots.size

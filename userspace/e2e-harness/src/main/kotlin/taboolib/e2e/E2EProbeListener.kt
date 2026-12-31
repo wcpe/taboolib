@@ -4,7 +4,6 @@ import taboolib.common.Inject
 import taboolib.common.platform.event.EventPriority
 import taboolib.common.platform.event.SubscribeEvent
 import taboolib.common.platform.function.info
-import org.bukkit.event.player.AsyncPlayerChatEvent
 
 /**
  * 监听 bot 探针回报：约定聊天前缀 `E2E_PROBES:`。
@@ -13,7 +12,9 @@ import org.bukkit.event.player.AsyncPlayerChatEvent
 object E2EProbeListener {
 
     @SubscribeEvent(priority = EventPriority.MONITOR)
-    fun onChat(event: AsyncPlayerChatEvent) {
+    // 旧版服务端没有 Paper 的组件聊天事件，所有矩阵版本共用这个入口。
+    @Suppress("DEPRECATION")
+    fun onChat(event: org.bukkit.event.player.AsyncPlayerChatEvent) {
         val msg = event.message
         if (!msg.startsWith("E2E_PROBES:")) return
         val payload = msg.removePrefix("E2E_PROBES:")

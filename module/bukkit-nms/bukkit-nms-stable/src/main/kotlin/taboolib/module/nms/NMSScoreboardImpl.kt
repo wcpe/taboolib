@@ -81,7 +81,7 @@ class NMSScoreboardImpl : NMSScoreboard() {
                 ).apply { setProperty("e", title) }
             }
         }
-        player.sendPacket(PacketPlayOutScoreboardObjective(score as ScoreboardObjective, 0))
+        player.sendPacket(PacketPlayOutScoreboardObjective(score, 0))
         // 初始化颜色
         if (color) initTeam(player)
     }
@@ -135,7 +135,7 @@ class NMSScoreboardImpl : NMSScoreboard() {
                 }
             }
             // endregion
-            player.sendPacket(PacketPlayOutScoreboardObjective(score as ScoreboardObjective, 1))
+            player.sendPacket(PacketPlayOutScoreboardObjective(score, 1))
             return true
         }
         val update = content.size != lastContent.size
@@ -245,7 +245,7 @@ class NMSScoreboardImpl : NMSScoreboard() {
             }
         }
         // endregion
-        player.sendPacket(PacketPlayOutScoreboardObjective(score as ScoreboardObjective, 2))
+        player.sendPacket(PacketPlayOutScoreboardObjective(score, 2))
     }
 
     /**
@@ -481,7 +481,7 @@ class NMSScoreboardImpl : NMSScoreboard() {
                 // region Legacy Version
                 // 1.20.4 改为 Record
                 // String owner, String objectiveName, int score, @Nullable IChatBaseComponent display, @Nullable NumberFormat numberFormat
-                if (MinecraftVersion.majorLegacy > 12002) {
+                if (MinecraftVersion.versionId > 12002) {
                     player.sendPacket(
                         PacketPlayOutScoreboardScore::class.java.invokeConstructor(
                             uniqueOwner[i],

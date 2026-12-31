@@ -15,37 +15,37 @@ sealed class ScopeNode {
     abstract fun matches(target: ScopeTarget): Boolean
 
     class And(val left: ScopeNode, val right: ScopeNode) : ScopeNode() {
-        override fun matches(t: ScopeTarget) = left.matches(t) && right.matches(t)
+        override fun matches(target: ScopeTarget) = left.matches(target) && right.matches(target)
     }
     class Or(val left: ScopeNode, val right: ScopeNode) : ScopeNode() {
-        override fun matches(t: ScopeTarget) = left.matches(t) || right.matches(t)
+        override fun matches(target: ScopeTarget) = left.matches(target) || right.matches(target)
     }
     class Not(val inner: ScopeNode) : ScopeNode() {
-        override fun matches(t: ScopeTarget) = !inner.matches(t)
+        override fun matches(target: ScopeTarget) = !inner.matches(target)
     }
     class ClassMatch(val pattern: String) : ScopeNode() {
         private val regex = patternToRegex(pattern)
-        override fun matches(t: ScopeTarget) = regex.matches(t.className)
+        override fun matches(target: ScopeTarget) = regex.matches(target.className)
     }
     class MethodMatch(val owner: String, val name: String, val descPattern: String) : ScopeNode() {
         private val ownerRegex = patternToRegex(owner)
         private val nameRegex = patternToRegex(name)
         private val descRegex = patternToRegex(descPattern)
-        override fun matches(t: ScopeTarget) =
-            t.kind == ScopeTarget.Kind.METHOD &&
-            ownerRegex.matches(t.className) &&
-            nameRegex.matches(t.memberName ?: "") &&
-            descRegex.matches(t.descriptor ?: "")
+        override fun matches(target: ScopeTarget) =
+            target.kind == ScopeTarget.Kind.METHOD &&
+            ownerRegex.matches(target.className) &&
+            nameRegex.matches(target.memberName ?: "") &&
+            descRegex.matches(target.descriptor ?: "")
     }
     class FieldMatch(val owner: String, val name: String, val typePattern: String) : ScopeNode() {
         private val ownerRegex = patternToRegex(owner)
         private val nameRegex = patternToRegex(name)
         private val typeRegex = patternToRegex(typePattern)
-        override fun matches(t: ScopeTarget) =
-            t.kind == ScopeTarget.Kind.FIELD &&
-            ownerRegex.matches(t.className) &&
-            nameRegex.matches(t.memberName ?: "") &&
-            typeRegex.matches(t.descriptor ?: "")
+        override fun matches(target: ScopeTarget) =
+            target.kind == ScopeTarget.Kind.FIELD &&
+            ownerRegex.matches(target.className) &&
+            nameRegex.matches(target.memberName ?: "") &&
+            typeRegex.matches(target.descriptor ?: "")
     }
 
     companion object {

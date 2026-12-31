@@ -1,12 +1,12 @@
 package taboolib.module.nms
 
+import org.bukkit.Keyed
 import org.bukkit.Material
 import org.bukkit.craftbukkit.inventory.CraftItemStack
 import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
-import org.bukkit.material.MaterialData
 import org.bukkit.potion.PotionEffectType
 import org.tabooproject.reflex.Reflex.Companion.getProperty
 import org.tabooproject.reflex.Reflex.Companion.invokeMethod
@@ -35,7 +35,8 @@ fun ItemStack.getName(player: Player? = null): String {
  * 1.12-版本不建议使用
  */
 fun Material.getI18nName(player: Player? = null): String {
-    val name = if (MinecraftVersion.isLowerOrEqual(MinecraftVersion.V1_12)) name + "_${MaterialData(this).data}" else name
+    // 旧版仅按材质构造的 MaterialData 默认数据值为 0。
+    val name = if (MinecraftVersion.isLowerOrEqual(MinecraftVersion.V1_12)) name + "_0" else name
     return translate[name] ?: buildItem(this).getI18nName(player)
 }
 
@@ -51,6 +52,8 @@ fun XMaterial.getI18nName(player: Player? = null): String {
  */
 fun ItemStack.getI18nName(player: Player? = null): String {
     val file = player?.getMinecraftLanguageFile() ?: MinecraftLanguage.getDefaultLanguageFile() ?: return "NO_LOCALE"
+    // 1.12 及更早版本仍按数据值区分同材质的不同变种。
+    @Suppress("DEPRECATION")
     val name = if (MinecraftVersion.isLowerOrEqual(MinecraftVersion.V1_12)) type.name + "_${data?.data ?: 0}" else type.name
     return translate[name] ?: let {
         val value = file[getLanguageKey()] ?: getLanguageKey().path
@@ -81,9 +84,12 @@ fun Entity.getI18nName(player: Player? = null): String {
  * 获取附魔的译名
  */
 fun Enchantment.getI18nName(player: Player? = null): String {
-    return translate[name] ?: (player?.getMinecraftLanguageFile() ?: MinecraftLanguage.getDefaultLanguageFile())?.let {
+    // 旧版附魔没有命名空间键，保留原有的名称缓存键。
+    @Suppress("DEPRECATION")
+    val cacheKey = name
+    return translate[cacheKey] ?: (player?.getMinecraftLanguageFile() ?: MinecraftLanguage.getDefaultLanguageFile())?.let {
         val value = it[getLanguageKey()] ?: getLanguageKey().path
-        translate[name] = value
+        translate[cacheKey] = value
         value
     } ?: "NO_LOCALE"
 }
@@ -92,9 +98,12 @@ fun Enchantment.getI18nName(player: Player? = null): String {
  * 获取药水效果的译名
  */
 fun PotionEffectType.getI18nName(player: Player? = null): String {
-    return translate[name] ?: (player?.getMinecraftLanguageFile() ?: MinecraftLanguage.getDefaultLanguageFile())?.let {
+    // 旧版药水效果没有命名空间键，保留原有的名称缓存键。
+    @Suppress("DEPRECATION")
+    val cacheKey = name
+    return translate[cacheKey] ?: (player?.getMinecraftLanguageFile() ?: MinecraftLanguage.getDefaultLanguageFile())?.let {
         val value = it[getLanguageKey()] ?: getLanguageKey().path
-        translate[name] = value
+        translate[cacheKey] = value
         value
     } ?: "NO_LOCALE"
 }
@@ -214,7 +223,8 @@ class NMSTranslateImpl : NMSTranslate() {
 
     override fun getKey(itemStack: ItemStack): String {
         return if (MinecraftVersion.isHigherOrEqual(MinecraftVersion.V1_13)) {
-            itemStack.type.key.key
+            val material: Keyed = itemStack.type
+            material.key.key
         } else {
             val nmsItemStack = getNMSCopy(itemStack) as net.minecraft.server.v1_8_R3.ItemStack
             val nmsItem = nmsItemStack.item
@@ -406,6 +416,8 @@ class NMSTranslateImpl : NMSTranslate() {
                 // 继续使用 fromId
                 MinecraftVersion.isEqual(MinecraftVersion.V1_17) -> {
                     val registry = mobEffectIRegistry as net.minecraft.server.v1_16_R1.Registry<Any>
+                    // 旧版注册表按药水效果的数字编号查询。
+                    @Suppress("DEPRECATION")
                     registry.fromId(potionEffectType.id)!!.invokeMethod<String>("c", remap = false)
                 }
                 // 1.18 ... 1.20
@@ -413,6 +425,8 @@ class NMSTranslateImpl : NMSTranslate() {
                 else -> {
                     val registry = runCatching { mobEffectBuiltInRegistries }.getOrElse { mobEffectIRegistry }
                     registry as net.minecraft.core.Registry<Any>
+                    // 缺少翻译接口时仍需用数字编号查询注册表。
+                    @Suppress("DEPRECATION")
                     registry.byId(potionEffectType.id)!!.invokeMethod<String>("getDescriptionId")
                 }
             }

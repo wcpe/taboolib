@@ -138,7 +138,7 @@ class SingleRedisConnection(internal var pool: JedisPool, internal val connector
             if (message is String) {
                 it.publish(channel, message)
             } else {
-                it.publish(channel, Configuration.serialize(message, Type.FAST_JSON).toString())
+                it.publish(channel, Configuration.serialize(message, Type.JSON_MINIMAL).toString())
             }
         }
     }

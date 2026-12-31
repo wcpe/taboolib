@@ -65,7 +65,7 @@ object PredCompiler {
     fun compile(source: String, ctx: AdviceCtx): Predicate {
         val ast = PredParser(source).parse()
         validate(source, ast, ctx)
-        val (className, bytes) = generate(ast, ctx, source)
+        val (className, bytes) = generate(ast, ctx)
         val cls = LoaderHelper.define(ctx.classLoader, className, bytes)
         return cls.getDeclaredConstructor().newInstance() as Predicate
     }
@@ -110,7 +110,7 @@ object PredCompiler {
 
     // ---------- 生成 ----------
 
-    private fun generate(ast: PredAst, ctx: AdviceCtx, source: String): Pair<String, ByteArray> {
+    private fun generate(ast: PredAst, ctx: AdviceCtx): Pair<String, ByteArray> {
         val id = seq.incrementAndGet()
         val internal = "$GEN_PACKAGE/Pred\$$id"
         val cw = ClassWriter(ClassWriter.COMPUTE_FRAMES or ClassWriter.COMPUTE_MAXS)

@@ -18,7 +18,7 @@ interface DataSerializerFactory {
         val instance by unsafeLazy {
             if (MinecraftVersion.isUnobfuscated) {
                 nmsProxy<DataSerializerFactory>("{name}26")
-            } else if (MinecraftVersion.majorLegacy >= 12005) {
+            } else if (MinecraftVersion.versionId >= 12005) {
                 nmsProxy<DataSerializerFactory>("{name}12005")
             } else {
                 nmsProxy<DataSerializerFactory>("{name}Legacy")

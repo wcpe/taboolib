@@ -143,6 +143,8 @@ class AdventureComponent() : ComponentText {
     }
 
     override fun hoverItem(id: String, nbt: String): ComponentText {
+        // 旧版 Adventure 依赖此重载传递物品的原始 NBT。
+        @Suppress("DEPRECATION")
         latest.hoverEvent(HoverEvent.showItem(Key.key(id), 1, BinaryTagHolder.binaryTagHolder(nbt)))
         return this
     }
@@ -164,7 +166,11 @@ class AdventureComponent() : ComponentText {
             ClickAction.RUN_COMMAND,
             ClickAction.SUGGEST_COMMAND,
             ClickAction.CHANGE_PAGE,
-            ClickAction.COPY_TO_CLIPBOARD -> latest.clickEvent(ClickEvent.clickEvent(ClickEvent.Action.valueOf(action.name), value))
+            ClickAction.COPY_TO_CLIPBOARD -> {
+                // 旧版 Adventure 尚无结构化的点击事件参数。
+                @Suppress("DEPRECATION")
+                latest.clickEvent(ClickEvent.clickEvent(ClickEvent.Action.valueOf(action.name), value))
+            }
             // 插入文本
             ClickAction.INSERTION -> clickInsertText(value)
         }
@@ -314,6 +320,8 @@ class AdventureComponent() : ComponentText {
         return component
     }
 
+    // 保留旧插件使用的聊天包装类型。
+    @Suppress("DEPRECATION")
     override fun toLegacyRawMessage(): RawMessage {
         return RawMessage(this)
     }

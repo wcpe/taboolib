@@ -26,7 +26,7 @@ enum class Type(private val format: () -> ConfigFormat<out Config>) {
 
     HOCON({ HoconFormat.instance() }),
 
-    @Deprecated("命名歧义", ReplaceWith("MINIMAL_JSON"))
+    @Deprecated("命名歧义", ReplaceWith("JSON_MINIMAL"))
     FAST_JSON({ JsonFormat.minimalEmptyTolerantInstance() });
 
     private val cachedFormat: ConfigFormat<out Config> by lazy { format() }

@@ -3,7 +3,6 @@ package taboolib.common.util
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import java.lang.ref.WeakReference
-import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -206,15 +205,14 @@ private class SupplierLazyImpl<C, T>(private val initializer: (C) -> T) : Suppli
 
 private class SupplierLazyWithTypeIsolationImpl<C, T>(private val initializer: (C) -> T) : SupplierLazy<C, T> {
 
-    private val valueMap = ConcurrentHashMap<Class<*>, Optional<T>>()
+    // 显式包装可空结果，保证初始化返回 null 时也能按类型命中缓存。
+    private class CachedValue<T>(val value: T)
 
-    @Suppress("UNCHECKED_CAST")
+    private val valueMap = ConcurrentHashMap<Class<*>, CachedValue<T>>()
+
     override fun get(context: C): T {
         val contextClass = if (context is WrappedContext<*, *>) context.context::class.java else context!!::class.java
-        val optional = valueMap.computeIfAbsent(contextClass) {
-            Optional.ofNullable(initializer(context)) as Optional<T>
-        }
-        return optional.orElse(null as T)
+        return valueMap.computeIfAbsent(contextClass) { CachedValue(initializer(context)) }.value
     }
 
     override fun isInitialized() = valueMap.isNotEmpty()

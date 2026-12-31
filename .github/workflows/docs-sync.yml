@@ -36,14 +36,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
-        with:
-          package_json_file: website/package.json
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: website/pnpm-lock.yaml
+      - name: 启用文档站锁定的 pnpm 版本
+        id: pnpm
+        run: |
+          corepack enable pnpm
+          echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: ${{ steps.pnpm.outputs.store }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('website/package.json', 'website/pnpm-lock.yaml') }}
       - name: 安装锁定依赖
         run: pnpm install --frozen-lockfile
       - name: 检查类型

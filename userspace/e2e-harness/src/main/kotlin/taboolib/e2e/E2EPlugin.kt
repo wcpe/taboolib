@@ -104,6 +104,8 @@ object E2EPlugin : Plugin() {
         submit(delay = 20L) {
             try {
                 warning("[E2E] E2E_PROBE_COLLECT 广播请求 bot 探针")
+                // 同一探针也用于没有组件广播接口的旧版服务端。
+                @Suppress("DEPRECATION")
                 org.bukkit.Bukkit.broadcastMessage("E2E_PROBE_COLLECT")
             } catch (ex: Throwable) {
                 info("[E2E] 无法广播探针请求: ${ex.message}")

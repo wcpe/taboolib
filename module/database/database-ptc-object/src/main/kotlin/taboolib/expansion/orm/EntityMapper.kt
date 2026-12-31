@@ -56,7 +56,7 @@ class EntityMapper<T> private constructor(private val analyzedClass: AnalyzedCla
             val linkedIdValue: Any? = try {
                 result.getObject(idColumn)
             } catch (ex: Exception) {
-                warning("@LinkTable read failed: column '$idColumn' not found in ResultSet for ${analyzedClass.clazz.simpleName}.${member.propertyName} -> ${member.linkTableClass?.simpleName}")
+                warning("@LinkTable read failed: column '$idColumn' not found in ResultSet for ${analyzedClass.clazz.simpleName}.${member.propertyName} -> ${member.linkTableClass.simpleName}")
                 warning("  Cause: ${ex.message}")
                 null
             }
@@ -126,7 +126,7 @@ class EntityMapper<T> private constructor(private val analyzedClass: AnalyzedCla
     fun createInstance(map: Map<String, Any?>): T {
         val clazz = analyzedClass.clazz
         val result = if (analyzedClass.wrapperFunction != null) {
-            analyzedClass.wrapperFunction!!.invoke(analyzedClass.wrapperObjectInstance, BundleMapImpl(map)) ?: error(
+            analyzedClass.wrapperFunction.invoke(analyzedClass.wrapperObjectInstance, BundleMapImpl(map)) ?: error(
                 """
                 无法创建 $clazz 实例。
                 Failed to create instance for $clazz
@@ -155,7 +155,7 @@ class EntityMapper<T> private constructor(private val analyzedClass: AnalyzedCla
                 }
             }
             try {
-                analyzedClass.kotlinDefaultConstructor!!.newInstance(*args.toTypedArray(), defaultMask, null)
+                analyzedClass.kotlinDefaultConstructor.newInstance(*args.toTypedArray(), defaultMask, null)
             } catch (ex: Throwable) {
                 val fallbackArgs = analyzedClass.members.map { member ->
                     if (member.isIgnored) defaultValueForType(member) else map[member.name]

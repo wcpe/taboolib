@@ -4,7 +4,6 @@ import taboolib.common.platform.PlatformFactory
 import taboolib.common.platform.ProxyCommandSender
 import taboolib.common.platform.command.CommandContext
 import taboolib.common.platform.service.PlatformCommand
-import taboolib.common.util.subList
 import taboolib.common.util.t
 
 @Suppress("DuplicatedCode")
@@ -24,11 +23,12 @@ class CommandBase : CommandComponent(-1, false) {
 
     internal var commandIncorrectCommand: CommandUnknownNotify<*> =
         CommandUnknownNotify(ProxyCommandSender::class.java) { _, context, index, state ->
-            val args = subList(context.realArgs.toList(), 0, index)
+            // 空参数的错误位置为 -1，保留旧逻辑的空列表结果。
+            val args = context.realArgs.take(index.coerceAtLeast(0))
             var str = context.name
             if (args.size > 1) {
                 str += " "
-                str += subList(args, 0, args.size - 1).joinToString(" ").trim()
+                str += args.subList(0, args.lastIndex).joinToString(" ").trim()
             }
             if (str.length > 10) {
                 str = "...${str.substring(str.length - 10, str.length)}"

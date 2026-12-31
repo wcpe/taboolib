@@ -1,7 +1,6 @@
 package taboolib.module.nms
 
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import org.bukkit.entity.Player
 import org.tabooproject.reflex.Reflex.Companion.getProperty
 import taboolib.common.Inject
@@ -16,7 +15,7 @@ import taboolib.common.platform.function.info
 import taboolib.common.util.t
 import taboolib.platform.bukkit.Exchanges
 import java.io.File
-import java.net.URL
+import java.net.URI
 import java.util.*
 
 /**
@@ -84,7 +83,7 @@ object MinecraftLanguage {
 
             // 懒解析：Gson 的 JsonObject 树（上万节点）不再在 INIT 阶段就常驻，首次查询时才解析
             private val lazyContainer: JsonObject by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-                JsonParser().parse(sourceFile.readText()).asJsonObject
+                parseNmsJson(sourceFile.readText()).asJsonObject
             }
 
             override val container: JsonObject
@@ -242,7 +241,7 @@ object MinecraftLanguage {
                                 """.t()
                             )
                             // 获取语言文件文本并写入本地文件
-                            newFile(file).writeText(URL("$resourceUrl/${langHash.substring(0, 2)}/$langHash").readText())
+                            newFile(file).writeText(URI("$resourceUrl/${langHash.substring(0, 2)}/$langHash").toURL().readText())
                             break
                         } else {
                             PrimitiveIO.warning(
@@ -272,7 +271,7 @@ object MinecraftLanguage {
     }
 
     private fun readJson(url: String): JsonObject {
-        return JsonParser().parse(URL(url).readText()).asJsonObject
+        return parseNmsJson(URI(url).toURL().readText()).asJsonObject
     }
 
     private fun getFile(locale: String): File {

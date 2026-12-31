@@ -5,7 +5,7 @@ dependencies {
     compileOnly(project(":common-platform-api"))
     compileOnly(project(":platform:platform-bukkit"))
     compileOnly(project(":platform:platform-bukkit-impl"))
-    testRuntimeOnly("ink.ptms.core:v12104:12104:universal")
+    testImplementation("ink.ptms.core:v12104:12104:universal")
     // 服务端
     compileOnly("ink.ptms.core:v12104:12104:mapped")
     compileOnly("ink.ptms.core:v11604:11604")

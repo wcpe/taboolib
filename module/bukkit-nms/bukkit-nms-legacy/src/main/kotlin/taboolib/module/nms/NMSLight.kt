@@ -38,7 +38,7 @@ fun Block.createLight(
         }
         val result = nmsProxy<NMSLight>().createLight(this, lightType, lightLevel)
         if (update) {
-            updateLight(lightType, viewers)
+            updateLightForViewers(lightType, viewers)
         }
         result
     }.joinPreservingCause()
@@ -63,7 +63,7 @@ fun Block.deleteLight(
     return supplyLocationOwned(ownedLocation()) {
         val result = nmsProxy<NMSLight>().deleteLight(this, lightType)
         if (update) {
-            updateLight(lightType, viewers)
+            updateLightForViewers(lightType, viewers)
         }
         result
     }.joinPreservingCause()
@@ -74,6 +74,10 @@ fun Block.deleteLight(
  */
 @Deprecated("停止维护")
 fun Block.updateLight(lightType: LightType, viewers: Collection<Player>) {
+    updateLightForViewers(lightType, viewers)
+}
+
+private fun Block.updateLightForViewers(lightType: LightType, viewers: Collection<Player>) {
     supplyLocationOwned(ownedLocation()) {
         if (MinecraftVersion.isUniversal) {
             nmsProxy<NMSLight>().updateLightUniversal(this, lightType, viewers)

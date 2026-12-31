@@ -506,7 +506,7 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 
 ### 8.2 真实服务端端到端测试
 
-[实机测试工程](../e2e/README.md)使用 mc-testkit 0.28.0 和原生 mcbot v0.35.0。日常构建不启动服务端。手动运行「实机测试」可以选择快速验证、Paper 无人服矩阵、Paper 全部、Folia 或全部场景。定时运行选择全部。性能测试通过单独的「Incision 性能测试」手动执行。
+[实机测试工程](https://github.com/wcpe/taboolib/blob/main/e2e/README.md)使用 mc-testkit 0.28.0 和原生 mcbot v0.35.0。日常构建不启动服务端。手动运行「实机测试」可以选择快速验证、Paper 无人服矩阵、Paper 全部、Folia 或全部场景。定时运行选择全部。性能测试通过单独的「Incision 性能测试」手动执行。
 
 ```bash
 export MC_TESTKIT_E2E_SERVER_TEMPLATE_DIR="$PWD/e2e/templates/paper"

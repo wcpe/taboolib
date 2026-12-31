@@ -57,12 +57,13 @@ object PlayerScope {
         }
 
         // 2. 创建 Manager 类 Bean（PlayerOperator 子类）+ 绑定其管理的数据
-        for (def in playerDefs.filter { it.managedDataType != null }) {
+        for (def in playerDefs) {
+            val managedDataType = def.managedDataType ?: continue
             try {
                 val manager = def.type.getDeclaredConstructor().newInstance() as PlayerOperator<*>
                 // 优先复用步骤 1 已加载的数据实例，避免同一数据类存在两个实例导致保存覆盖
-                val dataInstance = beans[def.managedDataType!!.name] ?: loadDataInstance(def.managedDataType!!, uuid).also {
-                    beans[def.managedDataType!!.name] = it
+                val dataInstance = beans[managedDataType.name] ?: loadDataInstance(managedDataType, uuid).also {
+                    beans[managedDataType.name] = it
                 }
                 setOperatorData(manager, dataInstance)
                 beans[def.type.name] = manager

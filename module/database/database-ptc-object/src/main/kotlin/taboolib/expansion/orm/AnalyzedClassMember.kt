@@ -124,7 +124,7 @@ class AnalyzedClassMember(private val root: AnnotatedElement, name: String, val 
     val isFlattenedCollection: Boolean
         get() = !isIgnored && (isList || isSet || isMap)
                 && collectionElementType != null
-                && CustomTypeFactory.getCustomTypeForCollection(returnType, collectionElementType!!) != null
+                && CustomTypeFactory.getCustomTypeForCollection(returnType, collectionElementType) != null
 
     /** 是否为容器类型（List/Set/Map），@Ignore 字段和扁平化集合不视为容器成员 */
     val isCollection: Boolean

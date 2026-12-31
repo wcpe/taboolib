@@ -12,6 +12,9 @@ dependencies {
     testImplementation(project(":common-platform-api"))
     testImplementation(project(":module:database"))
     testImplementation(project(":module:basic:basic-configuration"))
+    // 自定义类型往返使用精简 JSON，配置类型识别还会访问 TOML 格式。
+    testRuntimeOnly("com.electronwill.night-config:json:3.6.7")
+    testRuntimeOnly("com.electronwill.night-config:toml:3.6.7")
     testImplementation("com.zaxxer:HikariCP:4.0.3")
     testImplementation("org.xerial:sqlite-jdbc:3.42.0.0")
 }

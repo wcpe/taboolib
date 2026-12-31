@@ -1,5 +1,6 @@
 package taboolib.expansion
 
+import org.tabooproject.reflex.Reflex.Companion.unsafeInstance
 import taboolib.module.configuration.Configuration
 import taboolib.module.configuration.Type
 import taboolib.module.database.ColumnTypePostgreSQL
@@ -60,11 +61,12 @@ interface CustomType {
 
     /** 序列化 */
     fun serialize(value: Any): Any {
-        return Configuration.serialize(value, Type.FAST_JSON).toString()
+        return Configuration.serialize(value, Type.JSON_MINIMAL).toString()
     }
 
     /** 反序列化 */
     fun deserialize(value: Any): Any {
-        return Configuration.deserialize(Configuration.loadFromString(value.toString()), Type.FAST_JSON, ignoreConstructor = true)
+        val section = Configuration.loadFromString(value.toString(), Type.JSON_MINIMAL)
+        return Configuration.deserialize(section, type.unsafeInstance(), ignoreConstructor = true)
     }
 }

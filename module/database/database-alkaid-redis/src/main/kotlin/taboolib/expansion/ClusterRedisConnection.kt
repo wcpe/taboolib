@@ -100,7 +100,7 @@ class ClusterRedisConnection(val connector: ClusterRedisConnector) : Closeable, 
         if (message is String) {
             connector.cluster.publish(channel, message)
         } else {
-            connector.cluster.publish(channel, Configuration.serialize(message, Type.FAST_JSON).toString())
+            connector.cluster.publish(channel, Configuration.serialize(message, Type.JSON_MINIMAL).toString())
         }
 
     }

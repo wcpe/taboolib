@@ -272,6 +272,9 @@ internal fun dispatchPacket(
     var isCancelled = false
     containers.forEach {
         if (it in ejectedContainers) return@forEach
+        // 插件停用事件与网络线程并发到达时，缓存列表可能仍保留旧容器。
+        // 先复查有效性，避免调用已关闭的 JarFile/ClassLoader，产生 zip file closed。
+        if (!it.isValid()) return@forEach
         val result = try {
             it.call(method, args(current))
         } catch (ex: OutOfMemoryError) {

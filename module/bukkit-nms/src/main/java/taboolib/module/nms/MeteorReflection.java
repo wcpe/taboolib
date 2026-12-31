@@ -75,16 +75,31 @@ public class MeteorReflection {
             PrimitiveIO.debug("PaperClassFinder 未启用：当前环境不存在 Bukkit。");
             return;
         }
-        TabooLib.ClassFinder finder = new TabooLib.ClassFinder() {
+        ClassLoader frameworkLoader = TabooLib.class.getClassLoader();
+        TabooLib.setClassFinder(createClassFinder(frameworkLoader));
+        // 映射规则由提供者共享，业务类必须交给各自的消费者加载。
+        // 用提供者查找会记住旧插件的同名类，重载后仍可能返回旧实例所在的类。
+        TabooLib.registerLifeCycleTask(LifeCycle.CONST, Integer.MIN_VALUE, () -> {
+            TabooLibContext context = TabooLibContext.current();
+            if (context.isSharedConsumer()) {
+                ClassLoader loader = context.getPluginClassLoader();
+                TabooLib.setClassFinder(createClassFinder(loader != null ? loader : frameworkLoader));
+            }
+        });
+        PrimitiveIO.debug("PaperClassFinder 已生效。");
+    }
+
+    static TabooLib.ClassFinder createClassFinder(ClassLoader defaultLoader) {
+        return new TabooLib.ClassFinder() {
 
             @Override
             public Class<?> getClass(String name) throws ClassNotFoundException {
-                return forName(name, true, TabooLib.class.getClassLoader());
+                return forName(name, true, defaultLoader);
             }
 
             @Override
             public Class<?> getClass(String name, boolean initialize) throws ClassNotFoundException {
-                return forName(name, initialize, TabooLib.class.getClassLoader());
+                return forName(name, initialize, defaultLoader);
             }
 
             @Override
@@ -92,14 +107,6 @@ public class MeteorReflection {
                 return forName(name, initialize, classLoader);
             }
         };
-        TabooLib.setClassFinder(finder);
-        // 模块入口只执行一次。后续消费者须在扫描类之前安装同一套映射规则。
-        TabooLib.registerLifeCycleTask(LifeCycle.CONST, Integer.MIN_VALUE, () -> {
-            if (TabooLibContext.current().isSharedConsumer()) {
-                TabooLib.setClassFinder(finder);
-            }
-        });
-        PrimitiveIO.debug("PaperClassFinder 已生效。");
     }
 
     /**

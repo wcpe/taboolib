@@ -8,7 +8,8 @@ import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.tabooproject.reflex.Reflex.Companion.getProperty
 import taboolib.common.Inject
-import taboolib.common.io.runningClassMapWithoutLibrary
+import taboolib.common.io.groupId
+import taboolib.common.io.runningClassMap
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.event.SubscribeEvent
@@ -136,12 +137,23 @@ fun <T> nmsProxyClass(clazz: Class<T>, bind: String = "{name}Impl"): Class<T> {
     val bindClass = bind.replace("{name}", clazz.name)
     val newClass = AsmClassTranslation(bindClass).createNewClass()
     // 同时生成所有的内部类
-    runningClassMapWithoutLibrary.filter { (name, _) -> name.startsWith("$bindClass\$") }.forEach { (name, _) ->
+    nmsProxyInnerClasses(runningClassMap, bindClass, groupId).forEach { name ->
         nmsProxyClassMap["$name:$bind"] = AsmClassTranslation(name).createNewClass()
     }
     // 缓存代理类
     nmsProxyClassMap[key] = newClass
     return newClass as Class<T>
+}
+
+/**
+ * 代理转译只需要类名。直接遍历键，避免 filterKeys 构造新映射时反序列化所有框架类。
+ * 组合类图可能包含同名条目，仍按首次出现顺序各转译一次。
+ */
+internal fun nmsProxyInnerClasses(classes: Map<String, *>, bindClass: String, group: String): Set<String> {
+    val prefix = "$bindClass\$"
+    return classes.keys.filterTo(LinkedHashSet()) { name ->
+        name.startsWith(prefix) && name.startsWith(group) && ".library." !in name && ".libs." !in name
+    }
 }
 
 inline fun <reified T> nmsProxyClass(bind: String = "{name}Impl", parent: List<String> = emptyList()): Class<T> {

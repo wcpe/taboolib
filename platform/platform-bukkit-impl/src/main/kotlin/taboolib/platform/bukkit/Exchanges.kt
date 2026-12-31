@@ -31,11 +31,12 @@ object Exchanges {
     // 只共享名称和源文件，禁止覆盖仍由旧插件读取的三列缓存。
     const val MINECRAFT_LANGUAGE_SOURCES = "minecraft_language_sources_v2"
 
+    // 新版按需加载成员，旧版需要完整列表。使用独立映射键，避免混版插件共用就绪标记。
     // Spigot 映射表
-    const val MAPPING_SPIGOT = "mapping_spigot"
+    const val MAPPING_SPIGOT = "mapping_spigot#v2"
 
     // Paper 映射表
-    const val MAPPING_PAPER = "mapping_paper"
+    const val MAPPING_PAPER = "mapping_paper#v2"
 
     private val map: MutableMap<String, Any>
         get() = TabooLibContext.current().resource(Registration::class.java) {

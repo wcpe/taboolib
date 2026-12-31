@@ -37,7 +37,7 @@
 
 ## 启动实机测试
 
-驱动使用 Python 3.10 及以上版本。指定 `--player` 时还需 Node.js 和 Mineflayer。可复用 `userspace/e2e-harness/e2e-bot` 已安装的依赖，或在隔离目录安装。
+驱动使用 Python 3.10 及以上版本。指定 `--player` 时还需 Node.js 和 Mineflayer。可在隔离目录安装这些依赖。
 
 ```bash
 npm install --prefix .tmp/shared-client --no-save --ignore-scripts \

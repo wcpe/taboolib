@@ -20,7 +20,8 @@ import taboolib.module.lang.Language
     ),
     RuntimeDependency(
         "!com.mojang:datafixerupper:4.0.26",
-        test = "!com.mojang.datafixers.kinds.App",
+        // 旧版服务端也有 App，却缺少组合解析器调用的 Kind1.group 及其返回类型。
+        test = "!com.mojang.datafixers.Products",
         // 代理端没有游戏自带的类。直接从原仓库获取同一构件，避免引入宿主已有的旧版依赖。
         repository = "https://libraries.minecraft.net",
         transitive = false

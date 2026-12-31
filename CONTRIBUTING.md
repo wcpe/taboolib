@@ -31,7 +31,7 @@
 
 PR、主分支和手动测试都运行完整构建。`build` 组装各模块产物，并通过 `check` 运行常规单测、检查 Provider 成品和 `common` 发布坐标、在独立 JVM 校验 Incision 原生构件。单测报告位于各模块的 `build/reports/tests/test/index.html`。
 
-涉及真实服务端行为时，参考 [E2E 工程](https://github.com/wcpe/taboolib/tree/main/userspace/e2e-harness)选择 Paper 或 Folia 场景，并在 PR 写明服务端版本和实测结果。默认单测不会启动服务端。
+涉及真实服务端行为时，参考 [E2E 工程](https://github.com/wcpe/taboolib/tree/main/e2e/harness)选择 Paper 或 Folia 场景，并在 PR 写明服务端版本和实测结果。默认单测不会启动服务端。
 
 修改文档或站点时，按 [站点配置](https://github.com/wcpe/taboolib/blob/main/website/package.json)准备 Node.js 和 pnpm。安装依赖后构建并检查受影响页面的链接与示例。浏览器测试默认使用 Chrome，其他 Chromium 安装路径见[站点维护说明](website/README.md)。
 

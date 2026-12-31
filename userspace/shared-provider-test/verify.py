@@ -178,7 +178,7 @@ def prepare(args, home):
     )
     (home / "bukkit.yml").write_text("settings:\n  allow-end: false\n  connection-throttle: 0\n")
     if "folia" in str(args.server).lower():
-        shutil.copytree(HERE.parent / "e2e-harness/mc-testkit-folia-template", home, dirs_exist_ok=True)
+        shutil.copytree(ROOT / "e2e/templates/folia", home, dirs_exist_ok=True)
     return port
 
 

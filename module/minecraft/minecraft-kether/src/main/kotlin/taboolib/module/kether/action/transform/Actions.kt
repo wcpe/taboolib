@@ -61,7 +61,7 @@ internal object Actions {
      */
     @KetherParser(["check"])
     fun actionCheck() = combinationParser {
-        it.group(any(), symbol(), any()).apply(it) { l, s, r ->
+        any().fold(symbol(), any()) { l, s, r ->
             val ct = CheckType.fromString(s)
             now { ct.check(l, r) }
         }
@@ -104,11 +104,10 @@ internal object Actions {
      */
     @KetherParser(["range"])
     fun actionRange() = combinationParser {
-        it.group(
-            double(),
+        double().fold(
             command("to", then = double()),
             command("step", then = double()).option().defaultsTo(0.0)
-        ).apply(it) { from, to, s ->
+        ) { from, to, s ->
             now {
                 if (s == 0.0) {
                     (from.toInt()..to.toInt()).toMutableList()

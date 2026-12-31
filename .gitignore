@@ -12,7 +12,6 @@ nul
 /libraries/
 /logs/
 /versions/
-userspace/e2e-harness/e2e-bot/node_modules/
 e2e-done.marker
 .opencode/tmp
 /.tmp/

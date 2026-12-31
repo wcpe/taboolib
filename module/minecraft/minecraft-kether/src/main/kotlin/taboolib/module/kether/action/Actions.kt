@@ -112,7 +112,7 @@ internal object Actions {
 
     @KetherParser(["if"])
     fun actionIf() = combinationParser {
-        it.group(bool(), command("then", then = action()), command("else", then = action()).option()).apply(it) { condition, t, f ->
+        bool().fold(command("then", then = action()), command("else", then = action()).option()) { condition, t, f ->
             future {
                 if (condition) run(t) else if (f != null) run(f) else CompletableFuture.completedFuture(null)
             }

@@ -28,7 +28,8 @@ interface Source {
     /** 转换为 Adventure 对象 */
     fun toAdventureObject(): Component
 
-    /** 转换为 RawMessage */
+    /** 兼容旧插件，转换方法必须返回原有的 RawMessage 类型。 */
+    @Suppress("DEPRECATION")
     fun toLegacyRawMessage(): RawMessage
 
     /** 广播给所有玩家 */

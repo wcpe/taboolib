@@ -2,7 +2,6 @@ package taboolib.module.chat
 
 import net.md_5.bungee.api.ChatColor
 import net.md_5.bungee.api.chat.*
-import taboolib.common.reflect.Reflex.Companion.invokeMethod
 
 /**
  * TabooLib
@@ -31,9 +30,8 @@ object ComponentToString {
 
     private fun toLegacyString1(component: BaseComponent, builder: StringBuilder): String {
         if (component is TranslatableComponent) {
-            // 逻辑复杂，直接调用原始方法
-            // 以防出现版本兼容问题
-            component.invokeMethod("toLegacyText", builder)
+            // 各版的内部参数类型不同，交给 BungeeCord 的公共入口处理翻译。
+            builder.append(component.toLegacyText())
         } else {
             addFormat(component, builder)
             when (component) {

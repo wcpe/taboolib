@@ -73,7 +73,13 @@ internal object Actions {
     @KetherParser(["inline", "function"])
     fun actionFunction() = combinationParser {
         it.group(text()).apply(it) { f ->
-            now { runKether(f) { KetherFunction.parse(f, sender = script().sender, vars = KetherShell.VariableMap(deepVars())) } }
+            now {
+                runKether(f) {
+                    val options = ScriptOptions(sender = script().sender)
+                    options.vars.map.putAll(deepVars())
+                    KetherFunction.parse(f, options)
+                }
+            }
         }
     }
 

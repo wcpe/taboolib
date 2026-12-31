@@ -91,6 +91,8 @@ class DefaultComponent() : ComponentText {
     override fun append(text: String, color: Boolean): ComponentText {
         flush()
         if (color) {
+            // 旧版 BungeeCord 仅提供数组转换，还需要在缺少颜色重载时手动重置颜色。
+            @Suppress("DEPRECATION")
             latest += try {
                 TextComponent.fromLegacyText(text, ChatColor.RESET)
             } catch (_: NoSuchMethodError) {
@@ -163,9 +165,9 @@ class DefaultComponent() : ComponentText {
         try {
             latest.forEach { it.hoverEvent = HoverEvent(HoverEvent.Action.SHOW_TEXT, Text(arrayOf(text.component))) }
         } catch (_: NoClassDefFoundError) {
-            latest.forEach { it.hoverEvent = HoverEvent(HoverEvent.Action.SHOW_TEXT, arrayOf(text.component)) }
+            latest.forEach { it.hoverEvent = legacyHoverEvent(HoverEvent.Action.SHOW_TEXT, arrayOf(text.component)) }
         } catch (_: NoSuchMethodError) {
-            latest.forEach { it.hoverEvent = HoverEvent(HoverEvent.Action.SHOW_TEXT, arrayOf(text.component)) }
+            latest.forEach { it.hoverEvent = legacyHoverEvent(HoverEvent.Action.SHOW_TEXT, arrayOf(text.component)) }
         }
         return this
     }
@@ -174,11 +176,17 @@ class DefaultComponent() : ComponentText {
         try {
             latest.forEach { it.hoverEvent = HoverEvent(HoverEvent.Action.SHOW_ITEM, Item(id, 1, ItemTag.ofNbt(nbt))) }
         } catch (_: NoClassDefFoundError) {
-            latest.forEach { it.hoverEvent = HoverEvent(HoverEvent.Action.SHOW_ITEM, ComponentBuilder("{id:\"$id\",Count:1b,tag:$nbt}").create()) }
+            latest.forEach { it.hoverEvent = legacyHoverEvent(HoverEvent.Action.SHOW_ITEM, ComponentBuilder("{id:\"$id\",Count:1b,tag:$nbt}").create()) }
         } catch (_: NoSuchMethodError) {
-            latest.forEach { it.hoverEvent = HoverEvent(HoverEvent.Action.SHOW_ITEM, ComponentBuilder("{id:\"$id\",Count:1b,tag:$nbt}").create()) }
+            latest.forEach { it.hoverEvent = legacyHoverEvent(HoverEvent.Action.SHOW_ITEM, ComponentBuilder("{id:\"$id\",Count:1b,tag:$nbt}").create()) }
         }
         return this
+    }
+
+    // 旧版 BungeeCord 的悬浮事件构造器只接受组件数组。
+    @Suppress("DEPRECATION")
+    private fun legacyHoverEvent(action: HoverEvent.Action, value: Array<out BaseComponent>): HoverEvent {
+        return HoverEvent(action, value)
     }
 
     override fun hoverEntity(id: String, type: String?, name: String?): ComponentText {
@@ -358,6 +366,8 @@ class DefaultComponent() : ComponentText {
         TODO("Unsupported 'toAdventureObject' for 'DefaultComponent'")
     }
 
+    // 保留旧插件使用的聊天包装类型。
+    @Suppress("DEPRECATION")
     override fun toLegacyRawMessage(): RawMessage {
         return RawMessage(this)
     }

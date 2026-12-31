@@ -15,7 +15,7 @@ object KetherFunction {
     }
 
     fun parse(input: String, options: ScriptOptions = ScriptOptions()): String {
-        fun process() = parse(input, options.useCache, options.namespace, options.cache, options.sender, options.vars, options.context)
+        fun process() = parseScript(input, options.useCache, options.namespace, options.cache, options.sender, options.vars, options.context)
         return if (options.sandbox) runKether(detailError = options.detailError) { process() } ?: "ERROR" else process()
     }
 
@@ -34,7 +34,7 @@ object KetherFunction {
         vars: KetherShell.VariableMap? = null,
         context: ScriptContext.() -> Unit = {},
     ): List<String> {
-        return input.map { parse(it, cacheScript, namespace, cache, sender, vars, context) }
+        return input.map { parseScript(it, cacheScript, namespace, cache, sender, vars, context) }
     }
 
     @Deprecated(
@@ -52,8 +52,20 @@ object KetherFunction {
         vars: KetherShell.VariableMap? = null,
         context: ScriptContext.() -> Unit = {},
     ): String {
+        return parseScript(input, cacheScript, namespace, cache, sender, vars, context)
+    }
+
+    private fun parseScript(
+        input: String,
+        cacheScript: Boolean,
+        namespace: List<String>,
+        cache: KetherShell.Cache,
+        sender: ProxyCommandSender?,
+        vars: KetherShell.VariableMap?,
+        context: ScriptContext.() -> Unit,
+    ): String {
         return reader.replaceNested(input) {
-            KetherShell.eval(this, cacheScript, namespace, cache, sender, vars, context).getNow(null).toString()
+            KetherShell.evalScript(this, cacheScript, namespace, cache, sender, vars, context).getNow(null).toString()
         }
     }
 }

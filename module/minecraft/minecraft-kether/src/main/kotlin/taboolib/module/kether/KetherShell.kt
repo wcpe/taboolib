@@ -15,7 +15,7 @@ object KetherShell {
     }
 
     fun eval(source: String, options: ScriptOptions = ScriptOptions()): CompletableFuture<Any?> {
-        fun process() = eval(source, options.useCache, options.namespace, options.cache, options.sender, options.vars, options.context)
+        fun process() = evalScript(source, options.useCache, options.namespace, options.cache, options.sender, options.vars, options.context)
         return if (options.sandbox) runKether(detailError = options.detailError) { process() } ?: CompletableFuture.completedFuture(null) else process()
     }
 
@@ -34,7 +34,7 @@ object KetherShell {
         vars: VariableMap? = null,
         context: ScriptContext.() -> Unit = {},
     ): CompletableFuture<Any?> {
-        return eval(source.joinToString("\n"), cacheScript, namespace, cache, sender, vars, context)
+        return evalScript(source.joinToString("\n"), cacheScript, namespace, cache, sender, vars, context)
     }
 
     @Deprecated(
@@ -51,6 +51,19 @@ object KetherShell {
         sender: ProxyCommandSender? = null,
         vars: VariableMap? = null,
         context: ScriptContext.() -> Unit = {},
+    ): CompletableFuture<Any?> {
+        return evalScript(source, cacheScript, namespace, cache, sender, vars, context)
+    }
+
+    @JvmSynthetic
+    internal fun evalScript(
+        source: String,
+        cacheScript: Boolean,
+        namespace: List<String>,
+        cache: Cache,
+        sender: ProxyCommandSender?,
+        vars: VariableMap?,
+        context: ScriptContext.() -> Unit,
     ): CompletableFuture<Any?> {
         val s = if (source.startsWith("def ")) source else "def main = { $source }"
         val script = if (cacheScript) cache.scriptMap.computeIfAbsent(s) {

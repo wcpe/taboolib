@@ -40,6 +40,7 @@ import taboolib.module.nms.test.*
 import taboolib.module.ui.openMenu
 import taboolib.module.ui.type.Chest
 import taboolib.platform.BukkitPlugin
+import taboolib.platform.util.bukkitPlugin
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicInteger
@@ -89,6 +90,7 @@ object SharedProbe : Plugin(), OpenListener {
     private fun verifyOwner() {
         check(TabooLibContext.current() === owner) { "回调上下文错误，预期 $ID，实际 $pluginId" }
         check(Plugin.getInstance() === this && BukkitPlugin.getInstance() === owner.owner)
+        check(bukkitPlugin === owner.owner) { "共享属性返回了其他插件的实例，预期 $ID" }
         check(pluginId == ID && getDataFolder().name == ID)
     }
 

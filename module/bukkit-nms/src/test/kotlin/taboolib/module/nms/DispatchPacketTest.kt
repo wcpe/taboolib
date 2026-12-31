@@ -26,9 +26,10 @@ class DispatchPacketTest {
     private class FakeContainer(
         private val containerName: String = "fake",
         private val result: OpenResult,
+        private val valid: Boolean = true,
         private val onCall: (() -> Unit)? = null,
     ) : OpenContainer {
-        override fun isValid(): Boolean = true
+        override fun isValid(): Boolean = valid
 
         override fun getName(): String = containerName
 
@@ -55,14 +56,18 @@ class DispatchPacketTest {
     }
 
     @Test
-    @DisplayName("已停用的缓存容器跳过调用，不触发关闭的类加载器")
+    @DisplayName("跳过已停用的缓存容器，后续有效容器仍收到一次派发")
     fun invalidCachedContainerIsSkipped() {
-        val stopped = object : OpenContainer {
-            override fun isValid() = false
-            override fun getName() = "stopped"
-            override fun call(name: String, args: Array<out Any>?) = error("停用容器不应被调用")
-        }
-        val (out, _) = dispatch(listOf(stopped))
+        var stoppedCalls = 0
+        var activeCalls = 0
+        val stopped = FakeContainer("stopped", OpenResult.unhandled(), valid = false) { stoppedCalls++ }
+        val active = FakeContainer("active", OpenResult.unhandled()) { activeCalls++ }
+
+        val (out, ejected) = dispatch(listOf(stopped, active))
+
+        assertEquals(0, stoppedCalls, "停用容器不应被调用")
+        assertEquals(1, activeCalls, "跳过停用容器后必须继续派发")
+        assertEquals(0, ejected.size, "跳过停用容器不应触发异常逐出")
         assertEquals("packet", out)
     }
 

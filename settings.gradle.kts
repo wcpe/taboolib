@@ -83,9 +83,9 @@ include(
     // 字节码切术
     "module:incision",
 
-    // 用户空间
+    // 用户空间和实机测试
     "userspace:geek-tool",
-    "userspace:e2e-harness"
+    "e2e:harness"
 )
 include(
     "platform:platform-application",

@@ -1,0 +1,106 @@
+name: 实机测试
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 选择实机范围
+        type: choice
+        options: [quick, smoke, paper, folia, all]
+        default: quick
+      verbose:
+        description: 展开 Gradle 详细日志
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 18 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  server:
+    name: Paper 和 Folia
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      SUITE: ${{ inputs.suite || 'all' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          # 最后一项是 Gradle 运行时，其余版本按服务端选择。
+          java-version: |
+            8
+            17
+            25
+            21
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+          add-job-summary: never
+      - name: 发布本次源码到临时本地仓库
+        run: |
+          ./gradlew publishToMavenLocal -PdevLocal -Dmaven.repo.local="$RUNNER_TEMP/e2e-maven" \
+            --parallel --max-workers=6 --console=plain --full-stacktrace --warn
+      - name: 启动真实服务端并核对 mc-testkit 回执
+        id: run
+        env:
+          VERBOSE: ${{ runner.debug == '1' || inputs.verbose }}
+          MC_TESTKIT_E2E_SERVER_TEMPLATE_DIR: ${{ github.workspace }}/e2e/templates/paper
+        run: |
+          for minor in 12 13 14 15 16; do export "MC_TESTKIT_JAVA_HOME_1_${minor}=$JAVA_HOME_8_X64"; done
+          for minor in 17 18 19; do export "MC_TESTKIT_JAVA_HOME_1_${minor}=$JAVA_HOME_17_X64"; done
+          for minor in 1 2 3; do export "MC_TESTKIT_JAVA_HOME_26_${minor}=$JAVA_HOME_25_X64"; done
+          flags=(--warn)
+          if [[ "$VERBOSE" == true ]]; then flags=(--info --warning-mode=all); fi
+          paper=(e2eFull1201WithBot e2eFull1211WithBot)
+          folia=(e2eFoliaThreadModelWithBot e2eFoliaMultiRegion)
+          case "$SUITE" in
+            quick) tasks=(e2eFull1211WithBot e2eFoliaThreadModelWithBot) ;;
+            smoke) tasks=(e2eMatrixNmsSmokeOnly) ;;
+            paper) tasks=(e2eMatrixNmsSmokeOnly "${paper[@]}") ;;
+            folia) tasks=("${folia[@]}") ;;
+            all) tasks=(e2eMatrixNmsSmokeOnly "${paper[@]}" "${folia[@]}") ;;
+            *) exit 1 ;;
+          esac
+          trap 'echo "duration=$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
+          ./gradlew "${tasks[@]/#/:e2e:harness:}" -Dmaven.repo.local="$RUNNER_TEMP/e2e-maven" \
+            --no-parallel --continue --console=plain --full-stacktrace "${flags[@]}"
+      - name: 汇总实机结果
+        if: always()
+        env:
+          RESULT: ${{ steps.run.outcome }}
+          DURATION: ${{ steps.run.outputs.duration }}
+        run: |
+          {
+            echo '## 实机测试'
+            echo
+            echo "运行耗时 ${DURATION:-0} 秒"
+            echo
+            echo '| 场景 | 结果 | 通过 | 失败 | 跳过 |'
+            echo '| --- | --- | ---: | ---: | ---: |'
+            shopt -s nullglob
+            for file in e2e/harness/build/mc-testkit/results/*.properties; do
+              name=$(basename "$file" .properties)
+              [[ "$name" =~ ^((smoke|full)-[0-9]+|folia-(thread-model|multi-region))$ ]] || continue
+              awk -F= -v name="$name" '
+                /^status=PASS$/ { ok=1 }
+                /^success=[0-9]+$/ { pass=$2 }
+                /^failure=[0-9]+$/ { fail=$2 }
+                /^unsupported=[0-9]+$/ { skip=$2 }
+                END { printf "| %s | %s | %d | %d | %d |\n", name, ok ? "通过" : "失败", pass, fail, skip }
+              ' "$file"
+            done
+            if [[ "$RESULT" != success ]]; then
+              echo
+              echo '流程未成功完成，表中仅列出已生成的场景回执。请检查失败步骤。'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

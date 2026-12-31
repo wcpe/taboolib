@@ -13,7 +13,7 @@ plugins {
     id("org.jetbrains.kotlin.jvm") version "1.9.24" apply false
     // Shadow 9 起插件改由 com.gradleup.shadow 发布，并兼容 Gradle 9。
     id("com.gradleup.shadow") version "9.6.1" apply false
-    id("top.wcpe.mc-testkit") version "0.15.0" apply false
+    id("top.wcpe.mc-testkit") version "0.28.0" apply false
 }
 
 // 只接受 vX.Y.Z 和点分预发布标签；纯数字段不允许前导零。
@@ -148,6 +148,11 @@ subprojects {
         filesMatching("META-INF/*.kotlin_module") {
             duplicatesStrategy = DuplicatesStrategy.INCLUDE
         }
+        // 测试插件本身不会再经 PrimitiveLoader 重定位，编译期引用要直接落在同版本共享空间。
+        if (project.path == ":e2e:harness") {
+            val key = "v" + reflexVersion.replace(Regex("[^0-9A-Za-z_]"), "_")
+            relocate("org.tabooproject.reflex", "taboolib.library.reflex.$key")
+        }
         relocate("org.tabooproject", "taboolib.library")
     }
 
@@ -210,7 +215,7 @@ allprojects {
 }
 
 subprojects
-    .filter { it.name != "module" && it.name != "platform" && it.name != "expansion" && it.name != "e2e-harness" && it.name != "provider" && !it.name.startsWith("impl") }
+    .filter { it.name != "module" && it.name != "platform" && it.name != "expansion" && !it.path.startsWith(":e2e:") && it.path != ":e2e" && it.name != "provider" && !it.name.startsWith("impl") }
     .forEach { proj ->
         proj.publishing { applyToSub(proj) }
     }

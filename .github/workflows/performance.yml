@@ -1,0 +1,48 @@
+name: Incision 性能测试
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  performance:
+    name: 织入开销和每刻预算
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+          add-job-summary: never
+      - name: 实际执行性能用例
+        id: perf
+        run: |
+          flags=(--warn)
+          if [[ "${RUNNER_DEBUG:-}" == 1 ]]; then flags=(--info); fi
+          ./gradlew :module:incision:test --tests 'taboolib.module.incision.perf.*' -PincisionPerf \
+            --no-build-cache --rerun-tasks --no-parallel --console=plain --full-stacktrace "${flags[@]}"
+      - name: 保存性能报告
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: incision-performance
+          path: |
+            module/incision/build/reports/tests/test
+            module/incision/build/test-results/test
+          retention-days: 7
+      - name: 汇总性能测试
+        if: always()
+        env:
+          RESULT: ${{ steps.perf.outcome }}
+        run: |
+          if [[ "$RESULT" == success ]]; then result=通过; else result=未通过; fi
+          echo "Incision 织入开销和每刻预算测试$result。耗时与采样明细见 \`incision-performance\` 报告。" >> "$GITHUB_STEP_SUMMARY"

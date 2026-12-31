@@ -630,7 +630,7 @@ object SharedProbe : Plugin(), OpenListener {
 
     private fun runOptionalSuite(name: String) {
         checkCase("module.${name.substringAfterLast('.')}") {
-            val type = Class.forName(name, true, Plugin::class.java.classLoader)
+            val type = Class.forName(name, true, javaClass.classLoader)
             runSuite(type.getField("INSTANCE").get(null) as Test)
         }
     }

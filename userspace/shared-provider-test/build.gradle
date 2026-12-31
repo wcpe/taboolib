@@ -30,6 +30,13 @@ subprojects { probe ->
     def pluginName = proxy ? probe.name : "Shared${probe.name}".toString()
     taboolib {
         description { name(pluginName) }
+        if (!proxy && !standalone) {
+            relocate('org.tabooproject.reflex', 'taboolib.library.reflex')
+            // 共享框架按类名缓存 NMS 代理，两个消费者的探针必须拥有独立的类名。
+            for (String kind : ['nms', 'ai', 'incision']) {
+                relocate('taboolib.module.' + kind + '.test', probe.group + '.probe.' + kind)
+            }
+        }
         env {
             install('basic-configuration')
             if (proxy) {
@@ -63,6 +70,13 @@ subprojects { probe ->
             compileOnly 'io.paper:folia-api:1.21.4'
             compileOnly 'net.kyori:adventure-api:4.17.0'
         }
+        if (!proxy && !standalone) {
+            compileOnly 'ink.ptms.core:v12104:12104:mapped'
+            compileOnly 'io.netty:netty-buffer:4.1.73.Final'
+            compileOnly('org.tabooproject.reflex:reflex:1.2.6') { transitive = false }
+            compileOnly("top.wcpe.taboolib:common-reflex:$frameworkVersion") { transitive = false }
+            compileOnly("top.wcpe.taboolib:platform-bukkit-impl:$frameworkVersion") { transitive = false }
+        }
         compileOnly 'org.jetbrains:annotations:24.1.0'
     }
     if (!standalone) {
@@ -74,6 +88,14 @@ subprojects { probe ->
             inputs.properties(tokens)
             from rootProject.file('shared-common')
             from rootProject.file(proxy ? 'proxy' : 'shared')
+            // 生产模块不再携带实机测试。消费者按声明的模块编译同一份探针。
+            if (!proxy) {
+                from(rootProject.file('../../e2e/probes/src/main/kotlin')) {
+                    if (!extended) {
+                        exclude 'taboolib/module/ai/**', 'taboolib/module/incision/**', '**/TestDataSerializer.kt'
+                    }
+                }
+            }
             into layout.buildDirectory.dir('generated/probe')
             filteringCharset = 'UTF-8'
             filter(ReplaceTokens, tokens: tokens)

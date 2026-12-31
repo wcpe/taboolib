@@ -1,6 +1,6 @@
 const fs = require('node:fs')
 const path = require('node:path')
-const mineflayer = require(require.resolve('mineflayer', { paths: [path.join(__dirname, '../e2e-harness/e2e-bot')] }))
+const mineflayer = require('mineflayer')
 const [, , port, version, results, stage, live] = process.argv
 const expected = stage === 'join' ? ['SharedAlpha', 'SharedBeta'] : ['SharedAlpha']
 const bot = mineflayer.createBot({ host: '127.0.0.1', port: Number(port), username: 'SharedTester', auth: 'offline', version })

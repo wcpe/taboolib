@@ -8,7 +8,7 @@ dependencies {
     compileOnly(project(":module:minecraft:minecraft-chat"))
     // Metadata
     compileOnly(project(":module:bukkit:bukkit-util"))
-    // 测试用
+    // 物品和计分板所用的平台工具
     compileOnly(project(":platform:platform-bukkit-impl"))
     compileOnly(project(":platform:platform-bukkit"))
     compileOnly(project(":module:bukkit-nms"))

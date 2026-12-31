@@ -140,6 +140,7 @@ class ProviderArtifactTest {
             assertTrue(seen.add(path), "$name 条目重复：$path")
             if (path.endsWith(".class")) {
                 assertFalse(runtime.matches(path), "$name 不应内嵌运行库：$path")
+                assertFalse(path.startsWith("taboolib/module/") && "/test/" in path, "$name 不应包含实机测试类：$path")
                 assertTrue(classes.add(path), "$name 与其他包的类重复：$path")
             }
             val checksum = CRC32()

@@ -35,8 +35,11 @@ module/              功能模块（按领域分组）
   minecraft/   minecraft-chat、-command-helper、-effect、-i18n、-kether、-metrics、-multiblocks、-porticus
   incision/    字节码织入与原生能力
   script/      script-javascript、script-jexl
-userspace/           工具与端到端测试工程
-  e2e-harness/       基于 mc-testkit 的端到端测试工程
+e2e/
+  harness/           mc-testkit 实机测试插件
+  probes/            随测试插件编译的 NMS、AI、Incision 实机用例
+  templates/         多区域测试所需服务端配置
+userspace/
   shared-provider-test/  共享提供者实机回归工程，使用独立的 Gradle 构建
   geek-tool/
 ```
@@ -47,7 +50,7 @@ userspace/           工具与端到端测试工程
 
 - 框架模块使用 `top.wcpe.taboolib:<artifactId>:<version>`，运行时包名为 `taboolib.*`。构建期解析、运行期引导和共享模块补全使用同一 Maven 分组。
 - 消费者使用的 Gradle 插件 ID 为 `top.wcpe.taboolib`，版本与框架独立。消费者在 `version.taboolib` 显式指定目标框架版本。
-- [根构建脚本](https://github.com/wcpe/taboolib/blob/main/build.gradle.kts)的通用发布配置跳过 `module`、`platform`、`expansion`、`e2e-harness`、`provider` 与名称以 `impl` 开头的项目。`platform-bukkit-impl` 等后缀为 `-impl` 的模块仍参与发布。Provider 单独定义发布构件，见第 7 节。
+- [根构建脚本](https://github.com/wcpe/taboolib/blob/main/build.gradle.kts)的通用发布配置跳过 `module`、`platform`、`expansion`、`e2e` 及其子项目、`provider` 与名称以 `impl` 开头的项目。`platform-bukkit-impl` 等后缀为 `-impl` 的模块仍参与发布。Provider 单独定义发布构件，见第 7 节。
 
 ---
 
@@ -503,23 +506,16 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 
 ### 8.2 真实服务端端到端测试
 
-[端到端测试工程](https://github.com/wcpe/taboolib/blob/main/userspace/e2e-harness/build.gradle.kts)用 [mc-testkit](https://github.com/wcpe/mc-testkit) 启动 Paper 或 Folia。默认测试工作流不启动真实服务器。先将同一份源码的模块发布到本地 Maven，确保测试插件引用的 `<项目版本>-local` 可解析。
+[实机测试工程](../e2e/README.md)使用 mc-testkit 0.28.0 和原生 mcbot v0.35.0。日常构建不启动服务端。手动运行「实机测试」可以选择快速验证、Paper 无人服矩阵、Paper 全部、Folia 或全部场景。定时运行选择全部。性能测试通过单独的「Incision 性能测试」手动执行。
 
 ```bash
-./gradlew publishToMavenLocal -PdevLocal
-./gradlew :userspace:e2e-harness:tasks --all
+export MC_TESTKIT_E2E_SERVER_TEMPLATE_DIR="$PWD/e2e/templates/paper"
+repo="$PWD/.tmp/e2e-maven"
+./gradlew publishToMavenLocal -PdevLocal -Dmaven.repo.local="$repo"
+./gradlew :e2e:harness:e2eFull1211WithBot -Dmaven.repo.local="$repo" --no-parallel
 ```
 
-按测试目标分别选择任务。
-
-```bash
-./gradlew :userspace:e2e-harness:e2eFoliaThreadModelWithBot
-./gradlew :userspace:e2e-harness:e2eFoliaMultiRegion
-./gradlew :userspace:e2e-harness:e2eMatrixNmsSmokeOnly
-./gradlew :userspace:e2e-harness:e2eMatrixNms
-```
-
-冒烟矩阵与完整矩阵按需选择。完整矩阵在指定 Paper 版本上增加机器人交互。Folia 另有 `folia-thread-model` 和 `folia-multi-region` 场景，默认版本为 1.20.4，可用 `-PfoliaVersion` 覆盖。按任务列表选择对应场景，使用机器人时核对 `userspace/e2e-harness/e2e-bot/` 的依赖。服务端本身和第三方运行库仍可能需要联网下载。
+实机探针由测试插件持有，不进入正式模块及共享提供者。仅直连协议 763、767 使用机器人。每个场景读取 mc-testkit 写入的独立结果，不从控制台推断结论。详细命令、版本范围与本地缓存设置见实机工程说明。
 
 共享模式使用独立工程 `userspace/shared-provider-test`，在仓库根目录运行 `./gradlew -p userspace/shared-provider-test jar` 构建五个测试插件。按 `userspace/shared-provider-test/README.md` 运行实机驱动，分别验证冷启动和缓存重启。Paper 和 Folia 可加协议玩家验证双向 Kether、NMS、菜单交互和在线停用。BungeeCord、Velocity 和 AfyBroker 使用同一对代理测试插件。驱动按插件回执和实际交互结果判定，控制台日志用于排障。
 

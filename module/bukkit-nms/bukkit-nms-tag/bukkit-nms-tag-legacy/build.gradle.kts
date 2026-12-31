@@ -5,9 +5,8 @@ dependencies {
     compileOnly(project(":module:bukkit-nms:bukkit-nms-tag"))
     // 服务端
     compileOnly("ink.ptms:nms-all:1.0.0")
+    // 混淆版含有同名类，排在前面会遮蔽 ItemStack 的标签访问器和 MojangsonParser.parseTag。
     compileOnly("ink.ptms.core:v12002:12002-minimize:mapped")
-    compileOnly("ink.ptms.core:v12002:12002-minimize:universal")
-    compileOnly("ink.ptms.core:v12004:12004-minimize:universal")
 }
 
 tasks {

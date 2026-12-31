@@ -125,10 +125,16 @@ Minecraft 进程恢复了节点级隔离，但每个节点只有一个 JMH 进�
 - 聚合 CSV：`performance/jmh-2026-07-28/data/jmh-aggregate.csv`
 - 图表：`performance/jmh-2026-07-28/charts/`
 - JMH 矩阵脚本：`performance/scripts/run-jmh-matrix.ps1`
-- Python 图表脚本：`performance/scripts/generate-jmh-report.py`
+- 图表脚本：`performance/scripts/generate-jmh-report.mjs`
 
-脚本同时保留在 Incision-Test 的 `scripts/` 中，便于测试插件自身维护；TabooLib 模块内副本是报告
-对应的归档版本。模块内矩阵脚本通过 `-IncisionTestRoot` 指定测试项目，通过 `-ServerRoot` 指定
+在仓库根目录使用 Node.js 22 和 pnpm 10.32.1 生成两张 CSV 表和四张 PNG 图表。脚本会覆盖结果目录内同名的表格和图表，复核历史数据时可将 `raw/` 复制到新的结果目录。生成中文图表的环境需有中文字体。
+
+```bash
+pnpm --dir module/incision/performance/scripts install --frozen-lockfile --ignore-scripts
+node module/incision/performance/scripts/generate-jmh-report.mjs --result-root module/incision/performance/jmh-2026-07-28
+```
+
+模块内矩阵脚本通过 `-IncisionTestRoot` 指定测试项目，通过 `-ServerRoot` 指定
 服务端矩阵根目录，默认值与本次实测环境一致。
 
 旧的 `PERFORMANCE-REPORT-2026-07-28.md` 是 Paper 1.21.11/JVMTI 上使用 `System.nanoTime()`

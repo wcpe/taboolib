@@ -715,5 +715,5 @@ object EssentialsListHook {
 - `SCOPE-TO-POINTCUT-MIGRATION.md`：旧 Scope 单行字符串的兼容边界，以及组合表达式、Site 和 NMS 坐标的 Pointcut 迁移方法。
 - `TEST-REPORT-2026-07-28.md`：Java 8～26、Paper/Spigot、Instrumentation/JVMTI 功能矩阵。
 - `JMH-PERFORMANCE-REPORT-2026-07-28.md`：正式的六服务端、四种 JVM、双 Backend JMH 纳秒级性能矩阵。
-- `performance/scripts/`：JMH 服务端矩阵与 Python 图表生成脚本的可复现归档。
+- `performance/scripts/`：JMH 服务端矩阵与 Node.js 图表生成脚本。
 - `PERFORMANCE-REPORT-2026-07-28.md`：Paper 1.21.11/JVMTI 上 `System.nanoTime()` 批量计时的历史对照结果。

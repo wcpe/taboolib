@@ -9,6 +9,7 @@
     "serve": "docusaurus serve",
     "clear": "docusaurus clear",
     "typecheck": "tsc --noEmit",
+    "test:scripts": "pnpm --dir scripts install --ignore-workspace --frozen-lockfile --ignore-scripts && node --test scripts/*.test.mjs",
     "test": "playwright test"
   },
   "dependencies": {

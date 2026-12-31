@@ -16,13 +16,13 @@ pnpm start
 
 ```bash
 pnpm typecheck
-python3 -B -m unittest discover -s tests
+pnpm test:scripts
 pnpm build
 pnpm test
 pnpm serve
 ```
 
-发布切换测试只使用 Python 3.9 及以上版本的标准库。`pnpm test` 使用 Playwright 启动本地生产预览，验证中文检索、结果去重和章节跳转。默认使用已安装的 Chrome，使用其他 Chromium 时可指定路径，例如 `CHROMIUM_PATH=/usr/bin/chromium pnpm test`。
+发布切换和生成器同步测试使用 Node.js 的测试运行器和锁定的归档解析工具，不调用 GitHub。`pnpm test` 使用 Playwright 启动本地生产预览，验证中文检索、结果去重和章节跳转。默认使用已安装的 Chrome，使用其他 Chromium 时可指定路径，例如 `CHROMIUM_PATH=/usr/bin/chromium pnpm test`。
 
 构建时会分词并生成本地搜索索引。请在生产预览中搜索“共享”或“任务链”，打开结果并确认跳转到了对应小节。开发预览只用于检查正文和样式。
 
@@ -34,7 +34,7 @@ pnpm serve
 
 ## Docs Sync 如何发布
 
-[Docs Sync](https://github.com/wcpe/taboolib/actions/workflows/docs-sync.yml) 在发往 `main` 的 PR 上构建站点。类型检查、章节链接和中文搜索测试通过后，运行记录会保留名为 `docs-pr-编号` 的静态站点压缩包。日常推送到 PR 不会改动正式站。下载并解压后，可在包含 `index.html` 的目录运行 `python3 -m http.server 8000 --bind 127.0.0.1`，再访问 `http://127.0.0.1:8000/`。
+[Docs Sync](https://github.com/wcpe/taboolib/actions/workflows/docs-sync.yml) 在发往 `main` 的 PR 上构建站点。类型检查、章节链接和中文搜索测试通过后，运行记录会保留名为 `docs-pr-编号` 的静态站点压缩包。日常推送到 PR 不会改动正式站。下载并解压后，在已安装依赖的 `website/` 目录运行 `pnpm serve --dir <解压目录> --host 127.0.0.1 --port 8000`，再访问 `http://127.0.0.1:8000/`。
 
 文档、网站或工作流改动推送到 `main` 后，工作流自动构建并发布。所有发布均通过 `main` 上的 `github-pages` 环境执行。
 
@@ -86,4 +86,4 @@ GitHub Pages 的来源应为 GitHub Actions，自定义域名为 `taboolib.wcpe.
 2. 更新 `website/vendor/` 中的版本包、`package.json` 与 `pnpm-lock.yaml`，按版本创建草稿 PR。同一版本已有 PR（含已关闭的 PR）时跳过。只推送了分支时，内容完全相同才补建 PR。
 3. 目标仓库需允许 GitHub Actions 创建 PR。若 GitHub 要求批准机器人 PR 的工作流，先批准运行检查。核对 Tests 和 Docs Sync 后，手动以 squash 方式合并，之后由主线部署站点。请勿用 Docs Sync 的手动部署入口代替检查。
 
-在 `website/` 执行 `pnpm typecheck`、`pnpm build` 和 `pnpm test`。下载测试会比对浏览器生成的四种工程与同一预设的 ZIP。用 `python3 -B -m unittest discover -s tests` 验证依赖同步和站点切换逻辑。
+在 `website/` 执行 `pnpm typecheck`、`pnpm build` 和 `pnpm test`。下载测试会比对浏览器生成的四种工程与同一预设的 ZIP。用 `pnpm test:scripts` 验证依赖同步和站点切换逻辑。

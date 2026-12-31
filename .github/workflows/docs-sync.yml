@@ -52,8 +52,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: 检查类型
         run: pnpm typecheck
-      - name: 验证发布切换时的资源保留与清理
-        run: python3 -B -m unittest discover -s tests
+      - name: 验证发布切换及生成器同步
+        run: pnpm test:scripts
       - name: 构建文档与中文搜索索引
         run: pnpm build
       - name: 验证章节链接、中文搜索与窄屏导航
@@ -92,8 +92,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: website/pages_assets.py
-          sparse-checkout-cone-mode: false
+          sparse-checkout: website/scripts
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: 安装主线锁定的归档解析工具
+        working-directory: website/scripts
+        run: |
+          corepack enable pnpm
+          pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts
       - name: 提取当前主分支构建
         if: inputs.pr_number == ''
         env:
@@ -131,7 +138,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test -s site/index.html
-          python3 -I website/pages_assets.py site
+          node website/scripts/pages-assets.mjs site
       - name: 上传 Pages 产物
         uses: actions/upload-pages-artifact@v5
         with:

@@ -22,6 +22,7 @@ object E2ERunner {
     private val isRunning = AtomicBoolean(false)
 
     private val expectedTestClasses = setOf(
+        "taboolib.e2e.TestKetherActions",
         "taboolib.e2e.TestFoliaDirectDispatch",
         "taboolib.e2e.TestFoliaKetherWait",
         "taboolib.e2e.TestFoliaLifecycleThread",

@@ -70,11 +70,10 @@ internal object Actions {
 
     @KetherParser(["title"])
     fun actionTitle() = combinationParser {
-        it.group(
-            text(),
+        text().fold(
             command("subtitle", then = text()).option(),
             command("by", "with", then = int().and(int(), int())).option().defaultsTo(Triple(0, 20, 0))
-        ).apply(it) { t1, t2, time ->
+        ) { t1, t2, time ->
             val (i, s, o) = time
             now { player().sendTitle(t1.replace("@sender", player().name), t2?.replace("@sender", player().name) ?: "§r", i, s, o) }
         }
@@ -93,13 +92,10 @@ internal object Actions {
 
     @KetherParser(["loc", "location"])
     fun actionLocation() = combinationParser {
-        it.group(
-            text(),
-            double(),
-            double(),
-            double(),
+        text().fold(
+            double().and(double(), double()),
             command("and", then = float().and(float())).option().defaultsTo(0f to 0f)
-        ).apply(it) { world, x, y, z, (yaw, pitch) ->
+        ) { world, (x, y, z), (yaw, pitch) ->
             now { platformLocation<Any>(Location(world, x, y, z, yaw, pitch)) }
         }
     }

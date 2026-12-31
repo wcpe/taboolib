@@ -1,5 +1,6 @@
 package taboolib.library.kether;
 
+import com.mojang.datafixers.Products;
 import com.mojang.datafixers.kinds.App;
 import com.mojang.datafixers.kinds.Applicative;
 import com.mojang.datafixers.kinds.K1;
@@ -85,11 +86,11 @@ public final class Parser<T> implements App<Parser.Mu, T> {
     }
 
     public <B, R> Parser<R> fold(Parser<B> fb, BiFunction<T, B, R> func) {
-        return unbox(instance().apply2(func, this, fb));
+        return unbox(instance().ap2(instance().point(func), this, fb));
     }
 
     public <B, C, R> Parser<R> fold(Parser<B> fb, Parser<C> fc, Function3<T, B, C, R> func) {
-        return unbox(instance().apply3(func, this, fb, fc));
+        return unbox(instance().ap3(instance().point(func), this, fb, fc));
     }
 
     public static <T> Parser<T> point(T value) {
@@ -136,6 +137,18 @@ public final class Parser<T> implements App<Parser.Mu, T> {
         INSTANCE;
 
         private static final class Mu implements Applicative.Mu {
+        }
+
+        // 旧版 DFU 缺少 Kind1.group，但 Applicative 已支持一元和二元应用。
+        // 显式覆盖当前接口的默认方法，避免同名旧接口遮蔽它们。
+        @Override
+        public <A> Products.P1<Parser.Mu, A> group(App<Parser.Mu, A> a) {
+            return new Products.P1<>(a);
+        }
+
+        @Override
+        public <A, B> Products.P2<Parser.Mu, A, B> group(App<Parser.Mu, A> a, App<Parser.Mu, B> b) {
+            return new Products.P2<>(a, b);
         }
 
         @Override

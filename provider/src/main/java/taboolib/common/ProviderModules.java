@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
@@ -43,13 +42,14 @@ final class ProviderModules {
         if (Files.isRegularFile(target) && hash.equals(PrimitiveIO.getHash(target.toFile()))) {
             return target.toFile();
         }
-        Path temp = Files.createTempFile(directory, "provider-", ".tmp");
-        try {
-            Files.write(temp, bytes);
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temp);
-        }
-        return target.toFile();
+        return RuntimeCache.withLock(target.toFile(), () -> {
+            if (!Files.isRegularFile(target) || !hash.equals(PrimitiveIO.getHash(target.toFile()))) {
+                try (RelocationOutput output = new RelocationOutput(target.toFile())) {
+                    Files.write(output.file().toPath(), bytes);
+                    output.commit();
+                }
+            }
+            return target.toFile();
+        });
     }
 }

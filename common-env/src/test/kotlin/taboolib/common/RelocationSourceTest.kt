@@ -3,11 +3,13 @@ package taboolib.common
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -23,6 +25,8 @@ import taboolib.common.env.legacy.DependencyDownloader
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFileAttributeView
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
@@ -118,6 +122,82 @@ class RelocationSourceTest {
         val jar = File(loader.getURLs().single().toURI())
         assertTrue(PrimitiveLoader.cacheMarkerFile(jar).isFile)
         jar
+    }
+
+    @Test
+    fun `同坐标重发时丢弃旧指纹下的半成品并使用新指纹重试`() {
+        val input = root.resolve("demo.jar").apply { writeText("初版") }
+        val initial = PrimitiveIO.getHash(input)
+        var attempts = 0
+        val result = RuntimeCache.relocate("demo-", { PrimitiveIO.getHash(input) }, false) { output ->
+            if (++attempts == 1) input.writeText("重发版")
+            output.writeBytes(input.readBytes())
+        }
+        assertEquals(2, attempts)
+        assertEquals("重发版", result.readText())
+        assertTrue(PrimitiveLoader.isCacheUsable(result, PrimitiveIO.getHash(input)))
+        assertFalse(PrimitiveLoader.relocationFile("demo-", initial).exists())
+        assertEquals(setOf(result, PrimitiveLoader.cacheMarkerFile(result)), cache.listFiles()!!.toSet())
+    }
+
+    @Test
+    fun `源文件连续变化时终止重试且不发布半成品`() {
+        val input = root.resolve("demo.jar").apply { writeText("初版") }
+        var attempts = 0
+        assertThrows(IOException::class.java) {
+            RuntimeCache.relocate("demo-", { PrimitiveIO.getHash(input) }, false) { output ->
+                input.writeText("重发版${++attempts}")
+                output.writeBytes(input.readBytes())
+            }
+        }
+        assertEquals(2, attempts)
+        assertTrue(cache.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun `首次写入时半成品和新缓存仅允许所有者读写`() {
+        assumeTrue(Files.getFileStore(cache.toPath()).supportsFileAttributeView(PosixFileAttributeView::class.java))
+        val target = File(cache, "private.jar")
+        val ownerOnly = PosixFilePermissions.fromString("rw-------")
+        RelocationOutput(target).use { output ->
+            assertEquals(ownerOnly, Files.getPosixFilePermissions(output.file().toPath()))
+            output.file().writeText("新缓存")
+            output.commit()
+        }
+        assertEquals(ownerOnly, Files.getPosixFilePermissions(target.toPath()))
+    }
+
+    @Test
+    fun `重建共享库缓存保留私有只读及组共享权限`() {
+        assumeTrue(Files.getFileStore(cache.toPath()).supportsFileAttributeView(PosixFileAttributeView::class.java))
+        val file = source(Dependency("example", root.name, "1", DependencyScope.RUNTIME))
+        val jar = checkNotNull(PrimitiveLoader.relocateJar(file, rules))
+        val marker = PrimitiveLoader.cacheMarkerFile(jar)
+        for (mode in listOf("rw-------", "r--------", "rw-r-----", "rw-rw----")) {
+            val permissions = PosixFilePermissions.fromString(mode)
+            Files.setPosixFilePermissions(jar.toPath(), permissions)
+            Files.delete(marker.toPath())
+            assertEquals(jar, PrimitiveLoader.relocateJar(file, rules))
+            assertTrue(marker.isFile)
+            assertEquals(permissions, Files.getPosixFilePermissions(jar.toPath()))
+        }
+    }
+
+    @Test
+    fun `重建缓存不继承符号链接或其指向文件的权限`() {
+        assumeTrue(Files.getFileStore(cache.toPath()).supportsFileAttributeView(PosixFileAttributeView::class.java))
+        val original = File(cache, "original.jar").apply { writeText("原有文件") }
+        val shared = PosixFilePermissions.fromString("rw-r-----")
+        Files.setPosixFilePermissions(original.toPath(), shared)
+        val link = Files.createSymbolicLink(cache.toPath().resolve("link.jar"), original.toPath().fileName)
+        RelocationOutput(link.toFile()).use { output ->
+            output.file().writeText("新缓存")
+            output.commit()
+        }
+        assertEquals("原有文件", original.readText())
+        assertEquals(shared, Files.getPosixFilePermissions(original.toPath()))
+        assertEquals("新缓存", link.toFile().readText())
+        assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(link))
     }
 
     private fun verifyRetry(inject: (File, Dependency) -> Unit) = verify { file, dependency, loader ->

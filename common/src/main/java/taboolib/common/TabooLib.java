@@ -71,6 +71,12 @@ public class TabooLib {
             }
         });
         PrimitiveIO.debug("生命周期 \"{0}\" 用时 {1} 毫秒。", lifeCycle, time);
+        // 服务端在首个上下文进入 ACTIVE 后汇总。独立应用没有插件所有者，启动止于 ENABLE。
+        if (TabooLibContext.isBootstrap(context) && (lifeCycle == LifeCycle.ACTIVE
+                || (lifeCycle == LifeCycle.ENABLE && context.getOwner() == null))) {
+            String summary = CacheStatistics.finish();
+            if (summary != null) PrimitiveIO.println(summary);
+        }
     }
 
     /**

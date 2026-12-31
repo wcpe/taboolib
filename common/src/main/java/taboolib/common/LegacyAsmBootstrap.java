@@ -3,6 +3,7 @@ package taboolib.common;
 import taboolib.common.classloader.IsolatedClassLoader;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.Collections;
@@ -41,12 +42,15 @@ final class LegacyAsmBootstrap {
                     throw new IllegalStateException("缺少引导依赖：" + dependency[1]);
                 }
                 // 保留原始重定位器的包名，供引导器和环境模块使用。它只引用框架私有的 ASM。
-                String hash = PrimitiveLoader.relocateCacheHash(source, Collections.singletonList(new String[]{from, to}));
-                File target = new File(PrimitiveLoader.getCacheFile(), dependency[1] + "-bootstrap-" + hash.substring(0, 8) + ".jar");
-                if (!PrimitiveLoader.isCacheUsable(target, hash)) {
-                    run.invoke(constructor.newInstance(source, target, rules));
-                    PrimitiveLoader.writeCacheMarker(target, hash);
-                }
+                List<String[]> mapping = Collections.singletonList(new String[]{from, to});
+                File target = RuntimeCache.relocate(dependency[1] + "-bootstrap-",
+                        () -> PrimitiveLoader.relocateCacheHash(source, mapping), false, output -> {
+                    try {
+                        run.invoke(constructor.newInstance(source, output, rules));
+                    } catch (ReflectiveOperationException ex) {
+                        throw new IOException("旧版 Velocity 引导依赖重定位失败", ex);
+                    }
+                });
                 ClassAppender.addPath(target.toPath(), false, true);
             }
         } catch (Throwable ex) {

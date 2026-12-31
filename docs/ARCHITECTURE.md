@@ -135,9 +135,31 @@ Minecraft 语言源文件以语言名到文件的映射存入 `minecraft_languag
 | `org.objectweb.asm` | `org.objectweb.asm9` | ASM |
 | `taboolib` | 当前插件的框架包名 | `skip-taboolib-relocate=true` 保留原包名 |
 
-`loadFile()` 处理需要重定位的依赖时还会按配置追加 Kotlin 与协程规则。运行期 `relocateCacheHash` 将源文件内容指纹、重定位规则及 Kotlin 重定位参数纳入缓存键。这份服务端缓存与构建机的 Gradle 缓存相互独立。
+`loadFile()` 处理需要重定位的依赖时还会按配置追加 Kotlin 与协程规则。运行期 `relocateCacheHash` 将源文件内容指纹、重定位规则及 Kotlin 重定位参数纳入缓存键。重定位产物与构建工具的原始构件分开存储。
 
-`PrimitiveLoader` 的普通加载和共享加载、Aether 及旧版依赖下载器都直接读取原始 JAR。`RelocationOutput` 在目标目录为每次重定位单独创建 `.part` 文件，写完后再替换缓存。重定位抛出异常时只清理本次写入的半成品，保留已有缓存。
+`PrimitiveLoader` 的普通加载和共享加载、Aether 及旧版依赖下载器都直接读取原始 JAR。`RelocationOutput` 在目标目录为每次重定位单独创建 `.part` 文件，写完后再替换缓存。重定位抛出异常时只清理本次写入的半成品，保留已有缓存。支持 POSIX 权限时，半成品和首次生成的 JAR 仅允许所有者读写（`0600`）。替换已有普通文件前恢复原属组和权限位，恢复失败时保留原文件。
+
+### 4.2.1 用户级依赖缓存
+
+同一系统账号启动的多个实例默认使用同一份依赖仓库。无需将整个 `libraries/` 或 `cache/` 复制到新服。框架引导、Aether 和旧版下载器按以下顺序处理固定版本的 JAR 和 POM。
+
+1. 先读 Maven 本地仓库。有 `.sha1` 时核对摘要，本地安装且无校验文件的构件检查文件结构。目录依次取 JVM 的 `-Dmaven.repo.local`、环境变量 `MAVEN_REPO_LOCAL`（也支持 `MAVEN_LOCAL_REPOSITORY` 和 `M2_REPO`）、`MAVEN_ARGS` 或 `MAVEN_OPTS` 中的 `-Dmaven.repo.local`、设置文件中的 `localRepository`。默认使用 `~/.m2/repository`。
+   - 用户配置目录依次取 `MAVEN_USER_HOME`、`MAVEN_CONFIG`、`~/.m2`，读取其中的 `settings.xml`。没有指定仓库时也会查找 `MAVEN_HOME` 或 `M2_HOME` 下的 `conf/settings.xml`。支持路径中的 `${user.home}` 和 `${env.变量名}`。不执行选项、不读取仓库认证配置。
+2. 再查 Gradle 的 `caches/modules-2/files-2.1`。用户目录依次取 JVM 的 `-Dgradle.user.home`、`GRADLE_USER_HOME`、`GRADLE_OPTS` 中的 `-Dgradle.user.home`、`~/.gradle`。如果设置了 `GRADLE_RO_DEP_CACHE`，同时检查其下的 `modules-2/files-2.1`。目录名必须匹配构件摘要，出现不同内容时放弃直接选择。
+3. 如果两处均未命中，会只读检查当前实例已预热的 `libraries/`。命中后直接使用原路径，不向这些来源补写、加锁或回填。缺失时使用 TabooLib 自管仓库，按来源和解析路径隔离下载。动态版本与快照仍由相应解析器处理。
+
+默认根目录是运行账号的 `~/.taboolib/`。在启动前设置 `TABOOLIB_CACHE_ROOT` 可指定其他绝对路径。自举下载和旧版下载器按文件加锁，Aether 按可写仓库加锁，避免传递依赖图交叉写入。同一 JVM 的不同插件加载器先按锁路径互斥，再获取系统文件锁。重定位产物按源内容、规则和用途分开，发布前重新核对源指纹。源文件发生变化时丢弃半成品，最多重试一次。更换重定位工具或输出格式时须升级 `relocated/v1` 的目录版本。
+
+| 目录 | 范围 |
+|---|---|
+| `~/.taboolib/repository/` | 按仓库来源隔离的缺失依赖和解析器元数据 |
+| `~/.taboolib/relocated/v1/` | 框架、插件依赖的重定位 JAR、校验标记和 Provider 平台补充包 |
+| `~/.taboolib/locks/` | 本机跨进程文件锁，运行期间不要删除 |
+| 实例的 `cache/taboolib/<组名>/binary/`、`assets/` | 扫描、NMS 转译及资源等实例数据，不能让多个服共同写入 |
+
+共享目录应使用支持文件锁与同目录原子移动的本地磁盘。只在互相信任的实例间共享。一个账号可以在本地发布同坐标的构件，其他实例下次启动时可能直接加载它。不要在运行中清理已加载的外部缓存文件。没有可写的用户缓存根目录时回退到实例模式。
+
+设置 `TABOOLIB_CACHE_MODE=instance` 后，依赖使用实例的 `libraries/`，重定位沿用原有路径，跳过 Maven 和 Gradle 探测。旧配置中明确指定非默认 `file-libs` 时也默认保留实例行为。设置 `TABOOLIB_CACHE_MODE=shared` 可显式启用共享。JVM 参数 `-Dtaboolib.cache.mode` 和 `-Dtaboolib.cache.root` 分别优先于对应环境变量。该模式只控制磁盘缓存，与同一进程内的 `shared-space` 类加载设置独立。
 
 ### 4.3 两个配置文件
 
@@ -158,7 +180,7 @@ Minecraft 语言源文件以语言名到文件的映射存入 `minecraft_languag
 | `debug`、`force-download-in-dev` | 调试日志和开发模式下框架模块的强制下载 |
 | `repo-central` | 引导依赖使用的中央仓库地址 |
 | `repo-taboolib`、`repo-reflex` | 支持逗号或分号分隔的仓库列表。WCPE 公共仓库优先，自定义仓库按序去重，末尾补充上游仓库 |
-| `file-libs`、`file-assets` | 库和资源目录，默认分别为 `libraries`、`assets` |
+| `file-libs`、`file-assets` | 实例模式下的库目录（默认 `libraries`）和资源目录（默认 `assets`） |
 | `enable-isolated-classloader`、`shared-space` | 是否启用隔离模式、共享叶子依赖 |
 | `module`、`bundled-modules` | 需要加载和已经内嵌的模块名，使用英文逗号分隔 |
 
@@ -391,7 +413,7 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 
 1. 确认平台、提供者版本和消费者所需的模块，核对 Kotlin 与协程包名。旧的 `shared-compat` 配置已失效。
 2. 停服后替换提供者并重启。已内嵌的模块会直接跳过补全，因此修复这类模块时需要重建并更新提供者。
-3. 用多个消费者验证生命周期、独立配置、资源释放和延迟任务。若怀疑旧字节码仍被加载，先确认定义加载器和实际 jar 来源。运行期 `cache/taboolib/` 中的重定位产物会按源文件内容指纹自动重建。
+3. 用多个消费者验证生命周期、独立配置、资源释放和延迟任务。若怀疑旧字节码仍被加载，先确认定义加载器和实际 jar 来源。运行期的重定位产物会按源文件内容指纹自动重建。
 
 ---
 
@@ -427,7 +449,7 @@ python3 provider/verify_artifacts.py
 | `META-INF/libraries/taboolib/BUKKIT.jar` | 在 Bukkit、Paper、Folia 上加载 Bukkit 工具、NMS、命令帮助和 Kether。NMS 通过补充包的 `extra.properties` 初始化 |
 | `META-INF/libraries/taboolib/VELOCITY.jar` | 在 Velocity 上加载 Incision，其他宿主不会因为安装通用包而自动启动 Incision |
 
-宿主读取自身的描述文件，框架按 `Platform.CURRENT` 选择补充包。公共环境和扫描器就绪后，`ProviderModules` 按内容摘要将补充包缓存到 `cache/taboolib/`，由提供者的加载器加载。补充包已完成构建期重定位，`PrimitiveLoader` 不再对它二次重定位。初始登记来自 `bundled-modules`，补充包初始化成功后才追加 `bundled-modules.<平台>` 列出的模块。BungeeCord 和 AfyBroker 使用主包即可。
+宿主读取自身的描述文件，框架按 `Platform.CURRENT` 选择补充包。公共环境和扫描器就绪后，`ProviderModules` 按内容摘要将补充包写入当前模式的重定位缓存目录，由提供者的加载器加载。补充包已完成构建期重定位，`PrimitiveLoader` 不再对它二次重定位。初始登记来自 `bundled-modules`，补充包初始化成功后才追加 `bundled-modules.<平台>` 列出的模块。BungeeCord 和 AfyBroker 使用主包即可。
 
 提供者中的 Reflex 和 Velocity 补充包中的 Incision 使用 `org.objectweb.asm9`，字节码引用和反射探测字符串保持一致。某些旧版 Velocity（例如 3.1.1）向插件暴露不含 `ASM9` 字段的旧版 ASM。通用提供者仅在该条件下通过隔离加载器执行首次重定位，避免引导依赖混用不同版本的 ASM。其他平台沿用原有引导路径。
 

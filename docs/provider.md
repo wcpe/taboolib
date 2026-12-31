@@ -34,7 +34,7 @@ TabooLib Provider 是装在服务器里的共享运行时。同一台服务器�
 ## 安装与验收
 
 1. 停服，备份现有插件和配置。将支持当前平台的 Provider 与业务插件一起放进该服务器的 `plugins/`，确保目录里只保留一份 Provider。
-2. 首次启动允许访问依赖仓库，并确保服务端进程能写入工作目录，包括 `cache/taboolib/`。正式 Provider 默认使用 `libraries/` 存放依赖，用 `assets/` 存放资源。
+2. 首次启动允许访问依赖仓库，并确保服务端进程能写入工作目录，包括 `cache/taboolib/`。正式版 6.4.7 默认使用 `libraries/` 存放依赖，用 `assets/` 存放资源。
 3. 在 Paper 或 Folia 控制台执行 `plugins`，确认 `TabooLib` 和业务插件已启用。Velocity 可用 `velocity plugins` 查看插件列表。BungeeCord 和 AfyBroker 需要确认提供者先于业务插件加载。
 4. 验证至少一条业务操作，例如执行插件命令、打开菜单或读取配置。如果同服有多个共享插件，分别确认它们读取各自的数据目录，重启后数据仍在。
 
@@ -49,6 +49,35 @@ unzip -p "$provider" META-INF/taboolib/env.properties
 ```
 
 请将本地 SHA-256 与 [6.4.7 发布页](https://github.com/wcpe/taboolib/releases/tag/v6.4.7)中同名附件的摘要对照。其他版本和自行构建的文件可能有不同的摘要。
+
+## 在开发机上复用依赖
+
+包含用户级缓存功能的新版 Provider 会优先读取当前账号的 Maven 和 Gradle 缓存。命中的构件直接从原路径加载，缺失的依赖和重定位结果默认保存在 `~/.taboolib/`。同机同账号的新服无需复制 TabooLib 的依赖仓库。独立包和自托管回退包需更新内嵌引导器并重新打包。旧版提供者和服务端自身的依赖下载方式不受影响。
+
+```bash
+# 默认共享。也可以指定同机多个开发服共用的根目录
+TABOOLIB_CACHE_ROOT="$HOME/dev-cache/taboolib" java -jar server.jar
+
+# 单独给当前服切回原有实例目录，跳过构建工具缓存
+TABOOLIB_CACHE_MODE=instance java -jar server.jar
+```
+
+启动服务端的进程需要继承构建工具的环境变量。Maven 仓库可用 `MAVEN_REPO_LOCAL` 或 `MAVEN_OPTS` 中的 `-Dmaven.repo.local` 指定。Gradle 用 `GRADLE_USER_HOME` 指定用户目录，`GRADLE_RO_DEP_CACHE` 指向含有 `modules-2` 的只读缓存目录。修改后重启服务端。
+
+本地 Maven 发布的同坐标构件也会优先命中。仅对可信的构建账号使用共享模式。每个服保留自己的扫描、NMS 转译缓存和资源目录。配置优先级与目录说明见[用户级依赖缓存](ARCHITECTURE.md#421-用户级依赖缓存)。
+
+### 查看启动时的缓存命中
+
+服务端在引导上下文完成 `ACTIVE` 阶段后输出一次统计，不需要开启调试模式。共享消费者使用同一份汇总。独立应用在 `ENABLE` 阶段结束后输出。以下示例来自已有重定位缓存的开发服。
+
+```text
+依赖缓存统计（共享模式，单位 JAR） Maven 命中 2，Gradle 命中 15，共享重定位命中 17，远程下载 0
+```
+
+- Maven 和 Gradle 分别统计启动时从对应仓库选取并成功加入类路径的原始 JAR。只探测候选、重复加载、POM 和校验文件均不增加数量。
+- 共享重定位命中按实际复用的目标 JAR 去重。本次启动新生成的文件、Provider 内嵌补充包不计入。原始依赖和重定位缓存可以同时命中，四项不能相加作为总依赖数。
+- 远程下载统计启动期间通过 HTTP 或 HTTPS 成功取得的不同 JAR，不代表网络请求数。实例目录和 TabooLib 自管仓库已有的原始 JAR 不计入 Maven、Gradle 或远程下载。
+- 汇总仅含模式和数量。进入运行期后再加载的依赖不会改变这次启动统计。
 
 ## 升级时核对哪些版本
 

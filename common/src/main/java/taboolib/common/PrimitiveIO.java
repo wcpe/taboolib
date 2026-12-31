@@ -115,6 +115,13 @@ public class PrimitiveIO {
         return MessageFormat.format(Objects.toString(message), args);
     }
 
+    /** 仓库地址、查询参数和用户目录可能出现在第三方异常及其原因链中，只保留异常类型和栈帧。 */
+    public static IOException sanitizedFailure(String message, Throwable cause) {
+        IOException error = new IOException(message + "（" + cause.getClass().getName() + "）");
+        error.setStackTrace(cause.getStackTrace());
+        return error;
+    }
+
     /**
      * 验证文件完整性
      *
@@ -156,7 +163,7 @@ public class PrimitiveIO {
             // 快速失败：历史上这里返回随机 UUID，任何把返回值用作缓存键/一致性校验的调用方
             // 都会得到「每次调用结果不同」的毒化输入（缓存永远重建或永远误判命中），
             // 且异常被吞掉后完全无迹可寻。文件不可读必须当场暴露。
-            throw new IllegalStateException(t("无法计算文件哈希 " + file, "Failed to compute hash of " + file), ex);
+            throw new IllegalStateException(sanitizedFailure("无法计算文件指纹 " + file.getName(), ex));
         }
     }
 
@@ -189,7 +196,7 @@ public class PrimitiveIO {
         try (FileInputStream fileInputStream = new FileInputStream(file)) {
             return readFully(fileInputStream, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            e.printStackTrace();
+            debug("无法读取 {0}（{1}）", file.getName(), e.getClass().getSimpleName());
         }
         return "null (" + UUID.randomUUID() + ")";
     }
@@ -239,16 +246,15 @@ public class PrimitiveIO {
      * @param url 地址
      * @param out 目标文件
      */
-    @SuppressWarnings("StatementWithEmptyBody")
     public static void downloadFile(URL url, File out) throws IOException {
-        out.getParentFile().mkdirs();
-        InputStream ins = url.openStream();
-        OutputStream outs = Files.newOutputStream(out.toPath());
-        byte[] buffer = new byte[BUFFER_SIZE];
-        for (int len; (len = ins.read(buffer)) > 0; outs.write(buffer, 0, len))
-            ;
-        outs.close();
-        ins.close();
+        Files.createDirectories(out.getParentFile().toPath());
+        try (InputStream ins = url.openStream(); OutputStream outs = Files.newOutputStream(out.toPath())) {
+            byte[] buffer = new byte[BUFFER_SIZE];
+            int len;
+            while ((len = ins.read(buffer)) != -1) {
+                outs.write(buffer, 0, len);
+            }
+        }
     }
 
     public static String getRunningFileName() {

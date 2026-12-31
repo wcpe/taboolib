@@ -9,7 +9,9 @@ import org.jetbrains.annotations.Nullable;
 import org.tabooproject.reflex.ClassAnnotation;
 import org.tabooproject.reflex.ReflexClass;
 import taboolib.common.ClassAppender;
+import taboolib.common.LocalArtifactCache;
 import taboolib.common.PrimitiveIO;
+import taboolib.common.RuntimeCache;
 import taboolib.common.PrimitiveSettings;
 import taboolib.common.env.aether.AetherResolver;
 import taboolib.common.env.legacy.Artifact;
@@ -18,6 +20,7 @@ import taboolib.common.env.legacy.DependencyDownloader;
 import taboolib.common.env.legacy.Repository;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -149,8 +152,11 @@ public class RuntimeEnvDependency {
         if (isAetherFound) {
             // 非传递依赖的本地路径是确定的，热启动时无需为每个插件重复构建 Aether 依赖图。
             if (!transitive) {
-                File localFile = new Artifact(url).findFile(new File(defaultLibrary));
-                if (localFile.isFile()) {
+                Artifact artifact = new Artifact(url);
+                File localFile = RuntimeCache.isShared()
+                        ? LocalArtifactCache.find(artifact.findFile(null).getPath())
+                        : artifact.findFile(new File(defaultLibrary));
+                if (localFile != null && localFile.isFile()) {
                     AetherResolver.inject(localFile, relocation, external);
                     return;
                 }
@@ -179,21 +185,29 @@ public class RuntimeEnvDependency {
         Dependency dep = new Dependency(artifact.getGroupId(), artifact.getArtifactId(), artifact.getVersion(), DependencyScope.RUNTIME);
         dep.setType(artifact.getExtension());
         dep.setExternal(external);
+        dep.setClassifier(artifact.getClassifier());
         // 非传递依赖只需检查并注入自身 JAR，无需额外读取和解析 POM。
         if (!transitive) {
             downloader.injectClasspath(Collections.singleton(dep));
+            return;
+        }
+        if (RuntimeCache.isShared() && RuntimeCache.isDefaultLibrary(baseDir)) {
+            // 由下载器统一处理主构件和传递依赖的本地 POM，避免额外访问远程仓库。
+            downloader.injectClasspath(downloader.loadDependency(downloader.getRepositories(), dep));
             return;
         }
         // 解析依赖
         String pomPath = String.format("%s/%s/%s/%s-%s.pom", artifact.getGroupId().replace('.', '/'), artifact.getArtifactId(), artifact.getVersion(), artifact.getArtifactId(), artifact.getVersion());
         File pomFile = new File(baseDir, pomPath);
         File pomFile1 = new File(pomFile.getPath() + ".sha1");
-        // 验证文件完整性
-        if (PrimitiveIO.validation(pomFile, pomFile1)) {
-            downloader.loadDependencyFromInputStream(pomFile.toPath().toUri().toURL().openStream());
-        } else {
-            PrimitiveIO.println(t("正在下载依赖 {0}:{1}:{2} {3}", "Downloading library {0}:{1}:{2} {3}"), artifact.getGroupId(), artifact.getArtifactId(), artifact.getVersion(), transitive ? t("(传递模式)", "(transitive)") : "");
-            downloader.loadDependencyFromInputStream(new URL(repository + "/" + pomPath).openStream());
+        boolean cached = PrimitiveIO.validation(pomFile, pomFile1);
+        if (!cached) {
+            PrimitiveIO.println(t("正在下载依赖 {0}:{1}:{2} {3}", "Downloading library {0}:{1}:{2} {3}"), artifact.getGroupId(), artifact.getArtifactId(), artifact.getVersion(), t("(传递模式)", "(transitive)"));
+        }
+        try (InputStream input = cached ? pomFile.toURI().toURL().openStream() : new URL(repository + "/" + pomPath).openStream()) {
+            downloader.loadDependencyFromInputStream(input);
+        } catch (IOException ex) {
+            throw PrimitiveIO.sanitizedFailure("无法读取依赖描述 " + dep, ex);
         }
         // 加载自身
         downloader.injectClasspath(downloader.loadDependency(downloader.getRepositories(), dep));

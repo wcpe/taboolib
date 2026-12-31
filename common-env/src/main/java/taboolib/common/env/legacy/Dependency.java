@@ -52,6 +52,8 @@ public class Dependency extends AbstractXmlParser {
      */
     private String type = "jar";
 
+    private String classifier = "";
+
     /**
      * 是否外部库（不加入 loadedClasses）
      */
@@ -66,14 +68,14 @@ public class Dependency extends AbstractXmlParser {
 
     public Dependency(Element node) throws ParseException {
         this(find("groupId", node), find("artifactId", node), find("version", node, LATEST_VERSION), DependencyScope.valueOf(find("scope", node, "runtime").toUpperCase()));
+        classifier = find("classifier", node, "");
     }
 
     /**
      * 获取依赖的下载地址
      */
     public URL getURL(Repository repo, String ext) throws MalformedURLException {
-        String name = String.format("%s-%s.%s", getArtifactId(), getVersion(), ext);
-        return new URL(String.format("%s/%s/%s/%s/%s", repo.getUrl(), getGroupId().replace('.', '/'), getArtifactId(), getVersion(), name));
+        return new URL(repo.getUrl() + "/" + path(ext));
     }
 
     /**
@@ -162,16 +164,20 @@ public class Dependency extends AbstractXmlParser {
      * @return The file to download into
      */
     public File findFile(File dir, String ext) {
+        return new File(dir, path(ext));
+    }
+
+    String path(String ext) {
         if (getVersion() == null) {
             throw new IllegalStateException("Version is not resolved: " + this);
         }
-        for (String part : getGroupId().split("\\.")) {
-            dir = new File(dir, part);
-        }
-        dir = new File(dir, getArtifactId());
-        dir = new File(dir, getVersion());
-        dir = new File(dir, String.format("%s-%s.%s", getArtifactId(), getVersion(), ext));
-        return dir;
+        // 同一版本的不同分类构件共用普通 POM。
+        String suffix = classifier.isEmpty() || ext.equals("pom") || ext.startsWith("pom.") ? "" : "-" + classifier;
+        return groupId.replace('.', '/') + "/" + artifactId + "/" + version + "/" + artifactId + "-" + version + suffix + "." + ext;
+    }
+
+    public void setClassifier(String classifier) {
+        this.classifier = classifier;
     }
 
     /**
@@ -229,7 +235,8 @@ public class Dependency extends AbstractXmlParser {
         if (this == o) return true;
         if (!(o instanceof Dependency)) return false;
         Dependency that = (Dependency) o;
-        return Objects.equals(getGroupId(), that.getGroupId()) && Objects.equals(getArtifactId(), that.getArtifactId()) && Objects.equals(getVersion(), that.getVersion());
+        return Objects.equals(getGroupId(), that.getGroupId()) && Objects.equals(getArtifactId(), that.getArtifactId())
+                && Objects.equals(getVersion(), that.getVersion()) && Objects.equals(classifier, that.classifier);
     }
 
     @Override

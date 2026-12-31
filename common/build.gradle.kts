@@ -51,5 +51,9 @@ tasks.named("sourcesJar") {
 }
 
 tasks.test {
+    systemProperty("taboolib.cache.mode", "shared")
+    systemProperty("taboolib.cache.root", temporaryDir.resolve("runtime").absolutePath)
+    systemProperty("maven.repo.local", temporaryDir.resolve("maven").absolutePath)
+    systemProperty("gradle.user.home", temporaryDir.resolve("gradle").absolutePath)
     systemProperty("reflexVersion", reflexVersion)
 }

@@ -1,8 +1,6 @@
 name: 测试
 
-# 触发：推送到 main、向 main 发起 PR、以及手动触发。
-# 发布工作流只在推 tag 时运行，平时缺少一道回归，这里补上：
-# 任何进入 main 的改动都会先跑一遍单元测试，避免把编译不过或测试失败的代码推到发布环节。
+# 拉取请求、主线和手动检查使用同一条完整构建命令。
 on:
   push:
     branches:
@@ -43,9 +41,6 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: 验证摘要统计和脱敏
-        run: python3 -B -m unittest discover -s .github/scripts
-
       - name: 配置 JDK 21
         uses: actions/setup-java@v5
         with:
@@ -67,13 +62,10 @@ jobs:
       - name: 授予 gradlew 执行权限
         run: chmod +x ./gradlew
 
-      - name: 运行单测、构建共享 Provider 并校验 Incision 原生构件
+      - name: 全量构建、运行测试并校验发布构件
         id: build
-        # PR 只为含测试源码的项目创建单测任务，classes 保留对全仓主源码的编译检查。
-        # verifyNative 仍在独立 JVM 中加载 JVMTI，避免影响单测。
         env:
           VERBOSE: ${{ runner.debug == '1' || (github.event_name == 'workflow_dispatch' && inputs.verbose) }}
-          TEST_TASK: ${{ github.event_name == 'pull_request' && 'ciUnitTest' || 'test' }}
         run: |
           flags=(--warn)
           if [[ "$VERBOSE" == true ]]; then
@@ -81,13 +73,9 @@ jobs:
             flags=(--info --warning-mode=all)
           fi
           trap 'echo "duration=$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
-          ./gradlew "$TEST_TASK" classes :provider:providerJar :module:incision:verifyNative \
+          ./gradlew build \
             --no-daemon --parallel --max-workers=6 --profile --console=plain --full-stacktrace "${flags[@]}"
-          echo "主源码编译、单元测试、Provider 组装和 Incision 原生校验通过"
-
-      - name: 校验四个平台的共享提供者入口
-        id: provider
-        run: python3 provider/verify_artifacts.py
+          echo "全量构建、单测、Provider、发布坐标和 Incision 原生校验通过"
 
       - name: 收集测试报告
         id: reports
@@ -107,6 +95,5 @@ jobs:
         env:
           BUILD_RESULT: ${{ steps.build.outcome }}
           BUILD_SECONDS: ${{ steps.build.outputs.duration }}
-          PROVIDER_RESULT: ${{ steps.provider.outcome }}
           REPORT_RESULT: ${{ steps.reports.outcome == 'success' && !steps.reports.outputs.artifact-id && 'skipped' || steps.reports.outcome }}
-        run: python3 -B .github/scripts/ci_summary.py >> "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/CiSummary.java >> "$GITHUB_STEP_SUMMARY"

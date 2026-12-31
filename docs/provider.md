@@ -129,11 +129,10 @@ kotlin-coroutines=1.8.1
 自动化测试服可以从 [WCPE 框架仓库](https://maven.wcpe.top/repository/maven-tabooproject-release/) 解析 `top.wcpe.taboolib:provider:6.4.7`，作为单独插件安装。要本地验证通用版，请在支持通用版的源码根目录使用 JDK 21 和 Gradle Wrapper。原先调用 `:provider:providerVelocityJar` 的脚本改用 `:provider:providerJar`。
 
 ```bash
-./gradlew :provider:providerJar :provider:test
-python3 provider/verify_artifacts.py
+./gradlew :provider:check
 ```
 
-构建输出为 `provider/build/libs/TabooLibProvider-<版本>.jar`。目录内存在多个版本时，给校验脚本传入目标版本。模块清单及打包逻辑见 [Provider 构建脚本](https://github.com/wcpe/taboolib/blob/main/provider/build.gradle.kts)。
+构建输出为 `provider/build/libs/TabooLibProvider-<版本>.jar`。校验直接使用本次 `providerJar` 输出，目录中的其他版本不参与测试。模块清单及打包逻辑见 [Provider 构建脚本](https://github.com/wcpe/taboolib/blob/main/provider/build.gradle.kts)。
 
 ## 排错顺序
 

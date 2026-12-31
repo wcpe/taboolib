@@ -88,12 +88,12 @@ Bukkit 先经 `IsolatedClassLoader.init()` 和 `PrimitiveLoader.init()` 完成�
 
 ```bash
 ./gradlew :common-util:build
-./gradlew ciUnitTest
 ./gradlew test
+./gradlew check
 ./gradlew build
 ```
 
-PR 运行 `ciUnitTest`，并编译全部主源码、组装并校验通用 Provider、验证 Incision 原生构件。主线推送和手动测试使用 `test`。真实 Paper / Folia 端到端测试位于 `userspace/e2e-harness`，需要单独执行。完整命令见[架构文档](docs/ARCHITECTURE.md)第 8 节。
+PR、主线推送和手动测试统一运行 `./gradlew build`。正式版和快照也要在发布前完成全量构建。`check` 包含常规单测、Provider 成品校验、`common` 发布坐标核对和 Incision 独立进程原生校验。`build` 还会组装各模块产物。真实 Paper / Folia 端到端测试位于 `userspace/e2e-harness`，需要单独执行。完整命令见[架构文档](docs/ARCHITECTURE.md)第 8 节。
 
 测试应直接断言内存中的返回值、状态或调用结果。禁止读源码、Markdown、YAML 或构建脚本做包含判断或正则扫描，禁止挂全局日志处理器匹配日志，禁止替换 `System.out` 或 `System.err` 捕获控制台输出。
 

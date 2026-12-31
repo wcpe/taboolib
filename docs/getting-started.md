@@ -4,17 +4,17 @@
 
 ## 选择版本
 
-准备 JDK 21 和带 Gradle Wrapper 的空项目。若从空目录开始，可从 [6.4.7 源码](https://github.com/wcpe/taboolib/tree/v6.4.7) 复制 `gradlew`、`gradlew.bat` 和 `gradle/wrapper/` 整个目录，保留原来的相对路径，使用 Gradle 9.9.3。以下配置全部写在**业务插件工程**里。
+准备 JDK 21 和带 Gradle Wrapper 的空项目。若从空目录开始，可从 [6.5.1 源码](https://github.com/wcpe/taboolib/tree/v6.5.1) 复制 `gradlew`、`gradlew.bat` 和 `gradle/wrapper/` 整个目录，保留原来的相对路径，使用 Gradle 9.9.3。以下配置全部写在**业务插件工程**里。
 
 | 配置项 | 示例值 | 作用 |
 | --- | --- | --- |
-| `id("top.wcpe.taboolib")` | [3.0.2](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.0.2) | 构建时安装模块、生成插件描述、处理重定位 |
-| `version { taboolib = … }` | [6.4.7](https://github.com/wcpe/taboolib/releases/tag/v6.4.7) | 业务代码编译使用的框架模块版本，与示例服务器的 Provider 对齐 |
-| `kotlin("jvm")` | `2.3.21` | 业务插件编译器版本，参与生成 Kotlin 重定位包名 |
-| `version { coroutines = … }` | `1.8.1` | 与 Provider 的协程命名空间对齐，使用构建插件 3.0.2 时需显式覆盖默认的 `1.7.3` |
+| `id("top.wcpe.taboolib")` | [3.1.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.1.0) | 构建时安装模块、生成插件描述、处理重定位 |
+| `version { taboolib = … }` | [6.5.1](https://github.com/wcpe/taboolib/releases/tag/v6.5.1) | 业务代码编译使用的框架模块版本，与示例服务器的 Provider 对齐 |
+| `kotlin("jvm")` | `2.3.21` | 业务插件编译器版本，与 Provider 的 Kotlin 运行库对齐 |
+| `version { coroutines = … }` | `1.8.1` | 与 Provider 的协程版本对齐，也是构建插件 3.1.0 在共享模式下的默认值 |
 | 项目的 `version` | `1.0.0` | 你自己的插件版本，可独立升级 |
 
-本例沿用 6.4.7 与构建插件 3.0.2 的版本化共享包名。升级到采用固定私有包名的 Provider 时，请按[迁移说明](provider.md)同步更新构建插件并重打旧共享包。框架源码工程的 Kotlin 编译设置和服务器上 Provider 的运行时版本用途不同。
+从 6.5.0 起，Provider 和共享插件使用固定包名 `taboolib.kotlin` 与 `taboolib.kotlinx.coroutines`。如果旧共享包仍引用 `kotlin2321` 等版本化包名，请按[迁移说明](provider.md#迁移到固定包名)重新构建，并与 Provider 一起替换。新项目直接使用下方配置。
 
 ## 配置构建
 
@@ -41,7 +41,7 @@ import io.izzel.taboolib.gradle.*
 
 plugins {
     kotlin("jvm") version "2.3.21"
-    id("top.wcpe.taboolib") version "3.0.2"
+    id("top.wcpe.taboolib") version "3.1.0"
 }
 
 group = "dev.example.greeting"
@@ -64,15 +64,15 @@ taboolib {
         sharedTabooLib = true
     }
     version {
-        taboolib = "6.4.7"
+        taboolib = "6.5.1"
         coroutines = "1.8.1"
     }
 }
 ```
 
-`Basic` 安装配置和任务链模块，`Bukkit` 安装平台入口及实现。其余功能按需添加，例如在 `env` 里加 `install(BukkitUI)`。可用入口见 [3.0.2 模块定义](https://github.com/wcpe/taboolib-gradle-plugin/blob/v3.0.2/src/main/kotlin/io/izzel/taboolib/gradle/ModuleName.kt)。
+`Basic` 安装配置和任务链模块，`Bukkit` 安装平台入口及实现。其余功能按需添加，例如在 `env` 里加 `install(BukkitUI)`。可用入口见 [3.1.0 模块定义](https://github.com/wcpe/taboolib-gradle-plugin/blob/v3.1.0/src/main/kotlin/io/izzel/taboolib/gradle/ModuleName.kt)。
 
-[构建插件](https://github.com/wcpe/taboolib-gradle-plugin/blob/v3.0.2/src/main/groovy/io/izzel/taboolib/gradle/TabooLibPlugin.groovy) 会注册 TabooProject 上游仓库和只解析框架分组的 WCPE 仓库。它还会引入 Mojang 的 DataFixerUpper，所以示例保留了 Minecraft 库。若业务代码直接导入 `org.bukkit.*` 或 Paper 专有 API，再按目标服务器版本添加对应 API 的 `compileOnly` 依赖。
+[构建插件](https://github.com/wcpe/taboolib-gradle-plugin/blob/v3.1.0/src/main/groovy/io/izzel/taboolib/gradle/TabooLibPlugin.groovy) 会注册 TabooProject 上游仓库和只解析框架分组的 WCPE 仓库。它还会引入 Mojang 的 DataFixerUpper，所以示例保留了 Minecraft 库。若业务代码直接导入 `org.bukkit.*` 或 Paper 专有 API，再按目标服务器版本添加对应 API 的 `compileOnly` 依赖。
 
 ## 编写业务入口
 
@@ -105,8 +105,8 @@ unzip -p build/libs/Greeting-1.0.0.jar META-INF/taboolib/version.properties
 ```
 
 1. 在 JAR 中确认有 `dev/example/greeting/Greeting.class` 和生成的 `Greeting__TabooLibMain.class`。共享瘦包里应找不到 `taboolib/common/PrimitiveLoader.class`。
-2. 检查 `plugin.yml` 中的 `name` 为 `Greeting`，`main` 指向生成的启动类，`depend` 列出 `TabooLib`。核对版本文件中的 `taboolib`、`kotlin` 和 `kotlin-coroutines`。
-3. 在使用 Java 21 的 Paper 测试服停服后，将业务 JAR 和 [TabooLibProvider-6.4.7.jar](https://github.com/wcpe/taboolib/releases/download/v6.4.7/TabooLibProvider-6.4.7.jar) 放入同一个 `plugins/`。首次启动保留网络访问权限。
+2. 检查 `plugin.yml` 中的 `name` 为 `Greeting`，`main` 指向生成的启动类，`depend` 列出 `TabooLib`。确认版本文件包含 `taboolib=6.5.1` 和 `kotlin-relocation=shared`，再对照上表核对 `kotlin` 和 `kotlin-coroutines`。
+3. 在使用 Java 21 的 Paper 测试服停服后，将业务 JAR 和 [TabooLibProvider-6.5.1.jar](https://github.com/wcpe/taboolib/releases/download/v6.5.1/TabooLibProvider-6.5.1.jar) 放入同一个 `plugins/`。首次启动保留网络访问权限，并确保运行账号能写入[依赖缓存](provider.md#在开发机上复用依赖)。
 4. 启动服务器，确认 `TabooLib` 和 `Greeting` 均已启用，控制台出现 `Greeting 已启用`。再完整重启一次，确认插件仍正常加载。
 
 ## 改为独立包
@@ -121,14 +121,16 @@ env {
 }
 ```
 
-重新运行 `./gradlew clean build`。独立包会内嵌并重定位所选框架模块，包含 `META-INF/taboolib/bundled.properties`。在未装 Provider 的空白测试服上单独验证它。Kotlin、协程和第三方库仍可能在启动时下载。
+重新运行 `./gradlew clean build`。内嵌包会包含 `META-INF/taboolib/bundled.properties`，并重定位所选框架模块。确认 `plugin.yml` 没有对 `TabooLib` 的强依赖，再在未安装 Provider 的空白测试服上验证。Kotlin、协程和第三方库仍可能在启动时下载。
+
+若希望独立插件在启动时按需下载框架模块，保留 `sharedTabooLib = false` 并将 `bundleModules` 改为 `false`。两种独立包都使用版本化的运行库包名。详见[打包模式对照](provider.md#插件作者如何选择打包模式)。
 
 ## 常见构建问题
 
 | 现象 | 先检查什么 |
 | --- | --- |
-| 找不到 `top.wcpe.taboolib` 插件 | 核对 `settings.gradle.kts` 的插件仓库、插件 ID 和版本 `3.0.2`。子项目的普通依赖仓库不能代替插件仓库。 |
-| 找不到 `top.wcpe.taboolib:common` | 核对框架版本 `6.4.7` 和项目的仓库集中管理规则。若统一管理仓库，请允许 [WCPE 框架仓库](https://maven.wcpe.top/repository/maven-tabooproject-release/) 解析 `top.wcpe.taboolib`。 |
+| 找不到 `top.wcpe.taboolib` 插件 | 核对 `settings.gradle.kts` 的插件仓库、插件 ID 和版本 `3.1.0`。子项目的普通依赖仓库不能代替插件仓库。 |
+| 找不到 `top.wcpe.taboolib:common` | 核对框架版本 `6.5.1` 和项目的仓库集中管理规则。若统一管理仓库，请允许 [WCPE 框架仓库](https://maven.wcpe.top/repository/maven-tabooproject-release/) 解析 `top.wcpe.taboolib`。 |
 | 找不到 `ink.ptms.core` 的指定 JAR | 确认 [TabooProject 发布仓库](https://repo.tabooproject.org/repository/releases/) 优先解析该组，避免只有 POM 的镜像提前接管。 |
 | 多模块产物缺少启动类或描述文件 | 保持最终装配模块的 `subproject = false`，核对是否误用了库模块的 JAR。 |
 

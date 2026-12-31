@@ -518,7 +518,7 @@ export TABOOLIB_CACHE_ROOT="$PWD/.tmp/e2e-cache"
 
 实机探针由测试插件持有，不进入正式模块及共享提供者。仅直连协议 763、767 使用机器人。每个场景读取 mc-testkit 写入的独立结果，不从控制台推断结论。详细命令、版本范围与本地缓存设置见实机工程说明。
 
-共享模式使用独立工程 `e2e/shared-provider`，在仓库根目录运行 `./gradlew -p e2e/shared-provider jar` 构建五个测试插件。按[共享提供者说明](../e2e/shared-provider/README.md)运行 `sharedProviderE2e`，分别验证冷启动和缓存重启。Paper 和 Folia 使用 mc-testkit 的 mcbot 客户端验证双向 Kether、NMS、菜单交互和在线停用。BungeeCord、Velocity 和 AfyBroker 使用同一对代理测试插件。驱动按插件回执和实际交互结果判定，控制台日志用于排障。
+共享模式使用独立工程 `e2e/shared-provider`，在仓库根目录运行 `./gradlew -p e2e/shared-provider jar` 构建五个测试插件。按[共享提供者说明](https://github.com/wcpe/taboolib/blob/main/e2e/shared-provider/README.md)运行 `sharedProviderE2e`，分别验证冷启动和缓存重启。Paper 和 Folia 使用 mc-testkit 的 mcbot 客户端验证双向 Kether、NMS、菜单交互和在线停用。BungeeCord、Velocity 和 AfyBroker 使用同一对代理测试插件。驱动按插件回执和实际交互结果判定，控制台日志用于排障。
 
 ### 8.3 文档站
 

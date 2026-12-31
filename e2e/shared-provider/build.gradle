@@ -1,16 +1,21 @@
 import org.apache.tools.ant.filters.ReplaceTokens
 
 plugins {
+    id 'java'
     id 'org.jetbrains.kotlin.jvm' version '2.3.21' apply false
-    id 'top.wcpe.taboolib' version '3.0.2' apply false
+    id 'top.wcpe.taboolib' version '3.1.0' apply false
 }
+
+def fixtureVersion = providers.gradleProperty('frameworkVersion').getOrElse('6.5.0')
 
 subprojects { probe ->
     repositories {
         if (providers.gradleProperty('fixtureRepo').isPresent()) {
             maven { url = uri(providers.gradleProperty('fixtureRepo').get()) }
         }
-        maven { url = uri('https://maven.wcpe.top/repository/maven-tabooproject-release/') }
+        maven { url = uri('https://maven.wcpe.top/repository/maven-tabooproject-release/')
+            content { includeGroup 'org.tabooproject.reflex'; includeGroup 'top.wcpe.taboolib' }
+        }
         maven { url = uri('https://repo.tabooproject.org/repository/releases') }
         maven { url = uri('https://libraries.minecraft.net/'); content { includeGroup 'com.mojang' } }
         mavenCentral()
@@ -26,7 +31,7 @@ subprojects { probe ->
     def proxy = probe.name.startsWith('Proxy')
     def proxyKether = proxy && providers.gradleProperty('proxyKether').getOrElse('false').toBoolean()
     def extended = probe.name == 'Alpha' && providers.gradleProperty('extended').getOrElse('true').toBoolean()
-    def frameworkVersion = providers.gradleProperty('frameworkVersion').getOrElse('6.4.7')
+    def frameworkVersion = fixtureVersion
     def pluginName = proxy ? probe.name : "Shared${probe.name}".toString()
     taboolib {
         description { name(pluginName) }
@@ -90,7 +95,7 @@ subprojects { probe ->
             from rootProject.file(proxy ? 'proxy' : 'shared')
             // 生产模块不再携带实机测试。消费者按声明的模块编译同一份探针。
             if (!proxy) {
-                from(rootProject.file('../../e2e/probes/src/main/kotlin')) {
+                from(rootProject.file('../probes/src/main/kotlin')) {
                     if (!extended) {
                         exclude 'taboolib/module/ai/**', 'taboolib/module/incision/**', '**/TestDataSerializer.kt'
                     }
@@ -105,4 +110,38 @@ subprojects { probe ->
     java { sourceCompatibility = '17'; targetCompatibility = '17' }
     kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
     tasks.jar { archiveBaseName.set(pluginName) }
+}
+
+// 独立工程仅组装测试插件，启动真实服务端须显式执行 sharedProviderE2e。
+repositories {
+    maven { url = uri('https://repo.wcpe.top/repository/maven-public/'); content { includeModule 'top.wcpe.mc', 'mc-testkit' } }
+    mavenCentral()
+}
+dependencies {
+    implementation('top.wcpe.mc:mc-testkit:0.28.0') { transitive = false }
+    implementation gradleApi()
+    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.11.4'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+}
+test { useJUnitPlatform() }
+tasks.register('sharedProviderE2e', JavaExec) {
+    group = 'verification'
+    description = '共享插件的冷启动、缓存重启、停用和机器人重连回归'
+    dependsOn test
+    if (!project.hasProperty('pluginsDir')) {
+        dependsOn subprojects.collect { it.tasks.named('jar') }
+        systemProperty 'expectedFrameworkVersion', fixtureVersion
+    }
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'suite.runner.SharedDriver'
+    systemProperty 'runRoot', file('../../.tmp/shared-provider-test')
+    systemProperty 'botCache', new File(gradle.gradleUserHomeDir, 'caches/mc-testkit-jars')
+    systemProperty 'offline', gradle.startParameter.offline
+    ['serverJar', 'seed', 'serverJava', 'modules', 'providerJar', 'mcbotBin', 'pluginsDir'].each { key ->
+        if (project.hasProperty(key)) systemProperty key, file(project.property(key))
+    }
+    ['platform', 'playerVersion', 'serverVersion', 'rounds', 'timeout', 'live', 'mixed'].each { key ->
+        if (project.hasProperty(key)) systemProperty key, project.property(key)
+    }
 }

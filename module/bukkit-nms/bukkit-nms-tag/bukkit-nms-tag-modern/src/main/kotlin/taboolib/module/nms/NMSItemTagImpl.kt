@@ -408,6 +408,8 @@ class ItemTag12005 : ItemTag {
         val newItem = item.setItemTag(this, onlyCustom)
         item.type = newItem.type
         item.amount = newItem.amount
+        // 保持物品回写顺序，旧版实现仍依赖耐久值与元数据的同步。
+        @Suppress("DEPRECATION")
         item.durability = newItem.durability
         item.itemMeta = newItem.itemMeta
         return item

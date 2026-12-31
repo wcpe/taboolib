@@ -117,6 +117,8 @@ interface XBase<XForm : XBase<XForm, BukkitForm>?, BukkitForm> {
      */
     @Contract(pure = true)
     fun or(other: XForm): XForm {
+        // XForm 是实现类自身，泛型擦除后无法在运行时再次检查这个约束。
+        @Suppress("UNCHECKED_CAST")
         return if (this.isSupported) this as XForm else other
     }
 
@@ -129,12 +131,10 @@ interface XBase<XForm : XBase<XForm, BukkitForm>?, BukkitForm> {
          * @see XRegistry.getOrRegisterMetadata
          */
         get() {
-            val registry =
-                XRegistry.registryOf(javaClass as Class<out XForm>)
-            return registry!!.getOrRegisterMetadata(
-                this as XForm,
-                registry.getBackingField(this as XForm),
-                false
-            )
+            // 使用同一个自身类型查找注册表和字段，避免重复转换。
+            @Suppress("UNCHECKED_CAST")
+            val form = this as XForm
+            val registry = XRegistry.registryOf(form!!.javaClass)!!
+            return registry.getOrRegisterMetadata(form, registry.getBackingField(form), false)
         }
 }

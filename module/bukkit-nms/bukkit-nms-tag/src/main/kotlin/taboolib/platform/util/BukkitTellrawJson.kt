@@ -6,7 +6,6 @@ import org.tabooproject.reflex.Reflex.Companion.getProperty
 import org.tabooproject.reflex.Reflex.Companion.invokeMethod
 import taboolib.common.util.unsafeLazy
 import taboolib.module.chat.ComponentText
-import taboolib.module.chat.RawMessage
 import taboolib.module.nms.NMSItemTag
 
 fun ItemStack.toNMSKeyAndItemData(): Pair<String, String> {
@@ -41,7 +40,9 @@ fun ComponentText.hoverItem(itemStack: ItemStack): ComponentText {
     return hoverItem(key, data)
 }
 
-fun RawMessage.hoverItem(itemStack: ItemStack): RawMessage {
+// 保留旧版消息类型的扩展签名，已编译插件仍会调用。
+@Suppress("DEPRECATION")
+fun taboolib.module.chat.RawMessage.hoverItem(itemStack: ItemStack): taboolib.module.chat.RawMessage {
     val (key, data) = itemStack.toNMSKeyAndItemData()
     return hoverItem(key, data)
 }

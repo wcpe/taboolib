@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
  * 续体（future 完成方/后续动作执行线程）仍在该实体的归属区域，而不是全局车道。
  * 回归特征：旧实现在区域线程把 wait 投到全局车道，isOwnedByCurrentThread(实体)=false。
  *
- * 用非玩家实体（僵尸）做脚本 sender：wait 续体发生在哪个线程由 future.thenApply 的
+ * 用在线玩家做脚本 sender：wait 续体发生在哪个线程由 future.thenApply 的
  * 同步延续捕获——CompletableFuture 的同步延续在完成线程内就地执行，
  * 因此 thenApply 里的所有权断言等价于「wait 任务体所在车道」。
  */
@@ -30,8 +30,9 @@ class TestFoliaKetherWait : Test() {
         }
         val scheduler = schedulerService
             ?: return listOf(Failure.of("Kether wait 归属续体探针", "PlatformScheduler 服务缺失"))
-        val world = Bukkit.getWorlds().firstOrNull()
-            ?: return listOf(Failure.of("Kether wait 归属续体探针", "无已加载世界"))
+        if (Bukkit.getWorlds().isEmpty()) {
+            return listOf(Failure.of("Kether wait 归属续体探针", "无已加载世界"))
+        }
         val results = ArrayList<Result>()
 
         results += probe("wait 续体在 sender 实体归属线程执行") {

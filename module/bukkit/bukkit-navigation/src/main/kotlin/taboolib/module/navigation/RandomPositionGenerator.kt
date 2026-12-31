@@ -150,7 +150,7 @@ object RandomPositionGenerator {
                 }
             }
             val blockType = world.getBlockAt(result.toLocation(world)).type
-            if (onWater || blockType?.isWater() == true) {
+            if (onWater || blockType.isWater()) {
                 val type = navigation.getTypeAsWalkable(world, result)
                 if (nodeEntity.getPathfindingMalus(type) == 0.0f) {
                     val walk = nodeEntity.getWalkTargetValue(result)

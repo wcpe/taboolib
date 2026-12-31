@@ -57,7 +57,6 @@ class NMSScoreboardImpl26 : NMSScoreboard() {
     }
 
     override fun changeContent(player: Player, content: List<String>, lastContent: Map<Int, String>): Boolean {
-        val objectiveName = getObjectiveName(player)
         if (content.isEmpty()) {
             player.sendPacket(ClientboundSetObjectivePacket(createObjective(player, "ScoreBoard"), 1))
             return true

@@ -1,6 +1,5 @@
 package taboolib.module.nms
 
-import com.google.gson.JsonParser
 import taboolib.common.PrimitiveIO
 import taboolib.common.env.RuntimeEnv
 import taboolib.common.io.newFile
@@ -296,7 +295,7 @@ class Mapping(
             var reobfFile = ""
             var reobfHash = ""
             val version = if (MinecraftVersion.isUniversal) MinecraftVersion.runningVersion else "1.17"
-            JsonParser().parse(mappingJson!!.decodeToString()).asJsonArray.forEach {
+            parseNmsJson(mappingJson!!.decodeToString()).asJsonArray.forEach {
                 val obj = it.asJsonObject
                 if (version == obj["version"].asString) {
                     val reobf = obj["reobf"].asJsonObject
@@ -592,7 +591,7 @@ class SpigotMapping(val combined: String, val fields: String) {
             // 获取当前运行版本
             val version = if (MinecraftVersion.isUniversal) MinecraftVersion.runningVersion else "1.17"
             // 解析文件
-            JsonParser().parse(Mapping.mappingJson!!.decodeToString()).asJsonArray.forEach {
+            parseNmsJson(Mapping.mappingJson!!.decodeToString()).asJsonArray.forEach {
                 val obj = it.asJsonObject
                 if (version == obj["version"].asString) {
                     // 解析 Json

@@ -7,7 +7,6 @@ import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
-import org.bukkit.inventory.PlayerInventory
 import taboolib.module.ui.ClickType.*
 import taboolib.platform.util.giveItem
 import taboolib.platform.util.isAir
@@ -165,7 +164,7 @@ fun ClickEvent.conditionSlot(rawSlot: Int, condition: (put: ItemStack?, out: Ite
                 }
                 HOTBAR_SWAP, HOTBAR_MOVE_AND_READD -> {
                     if (rawSlot == event.rawSlot) {
-                        val playerInv = event.whoClicked.inventory as PlayerInventory
+                        val playerInv = event.whoClicked.inventory
                         // 获取快捷栏或副手物品（F键的 hotbarButton 为 -1）
                         val put = if (event.hotbarButton == OFFHAND_HOTBAR_BUTTON) {
                             playerInv.itemInOffHand
@@ -267,7 +266,7 @@ fun ClickEvent.amountCondition(rawSlot: Int, amount: Int, failedCallback: () -> 
                 }
                 HOTBAR_SWAP, HOTBAR_MOVE_AND_READD -> {
                     if (rawSlot == event.rawSlot) {
-                        val playerInv = event.whoClicked.inventory as PlayerInventory
+                        val playerInv = event.whoClicked.inventory
                         // F键的 hotbarButton 为 -1
                         val put = if (event.hotbarButton == OFFHAND_HOTBAR_BUTTON) {
                             playerInv.itemInOffHand

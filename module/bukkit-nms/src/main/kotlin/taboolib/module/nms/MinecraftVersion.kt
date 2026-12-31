@@ -197,7 +197,7 @@ object MinecraftVersion {
      * 是否支持 BundlePacket 数据包（1.19.4+）
      */
     val isBundlePacketSupported by unsafeLazy {
-        majorLegacy >= 11904
+        versionId >= 11904
     }
 
     /**

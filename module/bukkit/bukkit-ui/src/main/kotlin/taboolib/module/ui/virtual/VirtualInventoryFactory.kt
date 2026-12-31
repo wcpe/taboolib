@@ -13,7 +13,6 @@ import taboolib.common.platform.function.supplyEntityOwned
 import taboolib.module.nms.MinecraftVersion
 import taboolib.module.ui.ClickEvent
 import taboolib.module.ui.ClickType
-import taboolib.module.ui.type.Basic
 import taboolib.module.ui.type.Chest
 import taboolib.module.ui.type.impl.ChestImpl
 
@@ -38,8 +37,9 @@ fun HumanEntity.openVirtualInventory(inventory: VirtualInventory, updateId: Bool
     }.joinPreservingCause()
 }
 
-
-fun RemoteInventory.inject(menu: Basic) = inject(menu as ChestImpl)
+// 旧插件的字节码仍会按 Basic 参数签名查找此重载。
+@Suppress("DEPRECATION")
+fun RemoteInventory.inject(menu: taboolib.module.ui.type.Basic) = inject(menu as ChestImpl)
 
 fun RemoteInventory.inject(menu: Chest) = inject(menu as ChestImpl)
 

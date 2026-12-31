@@ -192,15 +192,16 @@ object ProtocolHandler : OpenListener {
         }
     }
 
+    // 订阅器根据形参类型注册启用与停用事件，两者都只需触发容器刷新。
     @SubscribeEvent
-    private fun onEnabled(e: PluginEnableEvent) {
+    private fun onEnabled(@Suppress("UNUSED_PARAMETER") e: PluginEnableEvent) {
         if (instance != null || fallbackInstance != null) {
             updateContainer()
         }
     }
 
     @SubscribeEvent
-    private fun onDisable(e: PluginDisableEvent) {
+    private fun onDisable(@Suppress("UNUSED_PARAMETER") e: PluginDisableEvent) {
         if (instance != null || fallbackInstance != null) {
             updateContainer()
         }

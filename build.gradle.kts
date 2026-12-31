@@ -1,5 +1,6 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompilerExecutionStrategy
 
@@ -138,6 +139,16 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
+        if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true") {
+            // 简洁模式只输出失败用例，详细模式沿用 Gradle 的标准流输出。
+            testLogging {
+                warn.events("failed")
+                listOf(warn, lifecycle, info).forEach {
+                    it.exceptionFormat = TestExceptionFormat.FULL
+                    it.stackTraceFilters.clear()
+                }
+            }
+        }
     }
 
     // 项目间依赖使用普通 jar，发布和 Provider 使用重定位后的 jar。两者不能写入同一路径。
@@ -247,7 +258,7 @@ fun PublishingExtension.applyToSub(subProject: Project) {
             // 构件
             artifact(subProject.tasks["kotlinSourcesJar"])
             artifact(subProject.tasks["shadowJar"])
-            println("> Apply \"$groupId:$artifactId:$version\"")
+            subProject.logger.info("> Apply \"$groupId:$artifactId:$version\"")
         }
     }
 }

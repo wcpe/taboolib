@@ -493,12 +493,14 @@ python3 provider/verify_artifacts.py
 
 ```bash
 ./gradlew ciUnitTest classes :provider:providerJar :module:incision:verifyNative \
-  --no-daemon --parallel --max-workers=6 --profile --info --console=plain --stacktrace
+  --no-daemon --parallel --max-workers=6 --profile --console=plain --full-stacktrace --warn
 ```
 
 - `classes` 保留全仓主源码编译检查。`verifyNative` 在独立 JVM 中验证 Incision 原生构件。工作流运行 `python3 provider/verify_artifacts.py`，核对四个平台的入口、配置、内嵌模块和默认资源。
 - 推送至 `main` 和手动运行测试时，工作流把 `ciUnitTest` 换成 `test`。各模块单测报告位于 `build/reports/tests/test/`，根工程的耗时报告位于 `build/reports/profile/`。CI 将报告打包为 `test-reports`。
 - NMS 依赖由 Gradle 按需解析。GitHub Actions 使用 `gradle/actions/setup-gradle` 复用依赖与构建缓存。主分支和同仓库 PR 默认可写，外部 PR 与发布工作流只读。
+- 默认显示警告和失败详情，保留构建及失败用例的完整异常栈。手动运行时勾选 `verbose`，或在重新运行时启用 GitHub 的调试日志（`runner.debug == '1'`），会将 `--warn` 换成 `--info --warning-mode=all`，显示任务、测试标准流和弃用明细。避免使用可能输出敏感信息的 Gradle `--debug`。
+- 运行摘要按步骤显示构建耗时、Provider 校验和报告上传状态。用例统计来自 JUnit XML，包含从缓存恢复的结果。构建中断时只统计已有报告，摘要不复制测试正文、路径或异常消息。
 - 手动运行测试时勾选 `prime_cache` 会跳过缓存恢复并在成功后预热当前分支。取消勾选后重跑同一提交，可对照冷、热缓存的下载与任务耗时。
 
 ### 8.2 真实服务端端到端测试

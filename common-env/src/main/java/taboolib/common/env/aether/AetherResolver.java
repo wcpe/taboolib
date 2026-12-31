@@ -2,11 +2,10 @@ package taboolib.common.env.aether;
 
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
-import me.lucko.jarrelocator.JarRelocator;
-import me.lucko.jarrelocator.Relocation;
 import org.apache.maven.repository.internal.MavenRepositorySystemUtils;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.RepositorySystem;
+import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.artifact.DefaultArtifact;
 import org.eclipse.aether.collection.CollectRequest;
 import org.eclipse.aether.connector.basic.BasicRepositoryConnectorFactory;
@@ -16,6 +15,8 @@ import org.eclipse.aether.graph.DependencyNode;
 import org.eclipse.aether.impl.DefaultServiceLocator;
 import org.eclipse.aether.repository.LocalRepository;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.repository.WorkspaceReader;
+import org.eclipse.aether.repository.WorkspaceRepository;
 import org.eclipse.aether.resolution.ArtifactRequest;
 import org.eclipse.aether.resolution.ArtifactResolutionException;
 import org.eclipse.aether.resolution.DependencyRequest;
@@ -29,14 +30,17 @@ import org.eclipse.aether.transport.http.HttpTransporterFactory;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import taboolib.common.ClassAppender;
+import taboolib.common.LocalArtifactCache;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.PrimitiveSettings;
-import taboolib.common.RelocationOutput;
+import taboolib.common.RuntimeCache;
+import taboolib.common.env.DependencyRelocator;
 import taboolib.common.env.DependencyScope;
 import taboolib.common.env.JarRelocation;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -58,22 +62,52 @@ public class AetherResolver {
     private final RepositorySystem repository;
     private final DefaultRepositorySystemSession session;
     private final List<RemoteRepository> repositories;
+    private final File sharedRepository;
 
     AetherResolver(RepositorySystem repository, DefaultRepositorySystemSession session, List<RemoteRepository> repositories) {
         this.repository = repository;
         this.session = session;
         this.repositories = repositories;
+        this.sharedRepository = null;
     }
 
     public AetherResolver(String repo) {
         this.repository = createRepositorySystem();
         this.session = MavenRepositorySystemUtils.newSession();
         this.session.setChecksumPolicy("fail");
-        this.session.setLocalRepositoryManager(this.repository.newLocalRepositoryManager(this.session, new LocalRepository("libraries")));
+        this.sharedRepository = RuntimeCache.isShared() ? new File(RuntimeCache.repository(repo), "aether") : null;
+        LocalRepository local = new LocalRepository(sharedRepository == null ? new File("libraries") : sharedRepository);
+        this.session.setLocalRepositoryManager(this.repository.newLocalRepositoryManager(this.session, local));
+        if (sharedRepository != null) {
+            // 构建工具仓库只作为只读工作区。解析器的下载、更新记录和失败标记仍写入自己的仓库。
+            this.session.setWorkspaceReader(new WorkspaceReader() {
+                private final WorkspaceRepository workspace = new WorkspaceRepository();
+
+                @Override
+                public WorkspaceRepository getRepository() {
+                    return workspace;
+                }
+
+                @Override
+                public File findArtifact(Artifact artifact) {
+                    if (artifact.isSnapshot()) {
+                        return null;
+                    }
+                    return LocalArtifactCache.find(session.getLocalRepositoryManager().getPathForLocalArtifact(artifact));
+                }
+
+                @Override
+                public List<String> findVersions(Artifact artifact) {
+                    // 不根据构建机的缓存猜测动态版本。
+                    return Collections.emptyList();
+                }
+            });
+        }
         this.session.setTransferListener(new AbstractTransferListener() {
             @Override
             public void transferStarted(@NotNull TransferEvent event) {
-                PrimitiveIO.println(t("正在下载 {0}", "Downloading {0}"), event.getResource().getRepositoryUrl() + event.getResource().getResourceName());
+                // 只显示文件名，仓库地址可能包含凭据或本机用户目录。
+                PrimitiveIO.println(t("正在下载 {0}", "Downloading {0}"), new File(event.getResource().getResourceName()).getName());
             }
         });
         this.session.setReadOnly();
@@ -123,6 +157,18 @@ public class AetherResolver {
 
     public List<File> resolve(@NotNull String library, List<DependencyScope> scope, boolean isTransitive, boolean ignoreOptional) {
         DefaultArtifact artifact = new DefaultArtifact(library);
+        if (sharedRepository == null) {
+            return resolveArtifacts(artifact, scope, isTransitive, ignoreOptional);
+        }
+        try {
+            // 不同根依赖的传递图可能写入同一文件，按解析器的可写仓库协调多个服务端。
+            return RuntimeCache.withLock(sharedRepository, () -> resolveArtifacts(artifact, scope, isTransitive, ignoreOptional));
+        } catch (IOException ex) {
+            throw new RuntimeException("依赖解析失败：" + library, PrimitiveIO.sanitizedFailure("无法访问缓存锁", ex));
+        }
+    }
+
+    private List<File> resolveArtifacts(DefaultArtifact artifact, List<DependencyScope> scope, boolean isTransitive, boolean ignoreOptional) {
         try {
             // 依赖过滤器在收集依赖图之后生效。单包请求直接解析构件，避免读取无关的父 POM。
             if (!isTransitive) {
@@ -133,7 +179,8 @@ public class AetherResolver {
             DependencyResult result = repository.resolveDependencies(session, request);
             return result.getArtifactResults().stream().map(it -> it.getArtifact().getFile()).collect(Collectors.toList());
         } catch (ArtifactResolutionException | DependencyResolutionException ex) {
-            throw new RuntimeException("依赖解析失败：" + library, ex);
+            // 解析器会将远端地址、认证信息和缓存路径放进异常链，不能原样交给上层打印。
+            throw new RuntimeException("依赖解析失败：" + artifact, PrimitiveIO.sanitizedFailure("仓库解析异常", ex));
         }
     }
 
@@ -163,40 +210,41 @@ public class AetherResolver {
         return resolverMap.computeIfAbsent(repository, AetherResolver::new);
     }
 
+    /** Gradle 在版本后多一层摘要目录，不能再按固定父目录层数识别不同版本的同一模块。 */
+    static String moduleId(File file) {
+        if (RuntimeCache.isShared()) {
+            Path root = new File(PrimitiveSettings.FILE_LIBS).toPath();
+            Path path = file.toPath().toAbsolutePath().normalize();
+            if (path.startsWith(root)) {
+                Path relative = root.relativize(path);
+                if (relative.getNameCount() >= 6 && relative.getName(1).toString().equals("aether")) {
+                    return LocalArtifactCache.mavenModuleId(root.resolve(relative.subpath(0, 2)).toFile(), file);
+                }
+            }
+            String module = LocalArtifactCache.moduleId(file);
+            if (module != null) return module;
+        } else {
+            String module = LocalArtifactCache.mavenModuleId(new File("libraries"), file);
+            if (module != null) return module;
+        }
+        return file.getAbsoluteFile().getParentFile().getParentFile().getPath();
+    }
+
     public static @Nullable ClassLoader inject(@NotNull File file, @Nullable List<JarRelocation> relocation, boolean isExternal) throws Throwable {
-        // 文件路径: group/name/version/file
-        // 两次获取父文件跳到 name 层, 避免重复加载同一个依赖 (的不同版本)
-        // 同时加入 relocation 规则的 hashCode, 使不同 relocate 规则的同一依赖可以分别加载
-        // 解决多个 TabooLib 插件使用不同 Kotlin/Coroutines 版本时的 NoClassDefFoundError
-        String id = file.getParentFile().getParentFile().getPath()
+        String id = moduleId(file)
                 + ":" + System.identityHashCode(ClassAppender.getClassLoader()) // 区分每个插件的目标类加载器
                 + ":" + (relocation != null ? relocation.hashCode() : 0); // 区分不同的重定向规则
         if (!injectedDependencies.add(id)) return null;
-        // 如果没有重定向规则，直接注入
-        if (relocation == null || relocation.isEmpty()) {
-            return ClassAppender.addPath(file.toPath(), PrimitiveSettings.IS_ISOLATED_MODE, isExternal);
-        } else {
-            // 获取重定向后的文件
-            String name = file.getName().substring(0, file.getName().lastIndexOf('.'));
-            File rel = new File(file.getParentFile(), name + "_r2_" + Math.abs(relocation.hashCode()) + ".jar");
-            // 如果文件不存在或者文件大小为 0，就执行重定向逻辑
-            if (!rel.exists() || rel.length() == 0) {
-                try (RelocationOutput output = new RelocationOutput(rel)) {
-                    // 获取重定向规则
-                    List<Relocation> rules = relocation.stream().map(JarRelocation::toRelocation).collect(Collectors.toList());
-                    new JarRelocator(file, output.file(), rules).run();
-                    output.commit();
-                } catch (Throwable e) {
-                    // 尚未注入，允许修复源文件后在同一加载器重试。
-                    injectedDependencies.remove(id);
-                    if (e instanceof IOException) {
-                        throw new IllegalStateException(String.format("Unable to relocate %s%n", file), e);
-                    }
-                    throw e;
-                }
+        try {
+            File jar = relocation == null || relocation.isEmpty() ? file : DependencyRelocator.relocate(file, relocation);
+            return ClassAppender.addPath(jar.toPath(), PrimitiveSettings.IS_ISOLATED_MODE, isExternal);
+        } catch (Throwable e) {
+            // 尚未注入，允许修复源文件后在同一加载器重试。
+            injectedDependencies.remove(id);
+            if (e instanceof IOException) {
+                throw new IllegalStateException("无法注入依赖 " + file.getName(), PrimitiveIO.sanitizedFailure("注入失败", e));
             }
-            // 注入重定向后的文件
-            return ClassAppender.addPath(rel.toPath(), PrimitiveSettings.IS_ISOLATED_MODE, isExternal);
+            throw e;
         }
     }
 }

@@ -1,7 +1,5 @@
 package taboolib.common.env.legacy;
 
-import me.lucko.jarrelocator.JarRelocator;
-import me.lucko.jarrelocator.Relocation;
 import org.jetbrains.annotations.Nullable;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -9,10 +7,12 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
 import taboolib.common.ClassAppender;
+import taboolib.common.LocalArtifactCache;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.PrimitiveSettings;
-import taboolib.common.RelocationOutput;
+import taboolib.common.RuntimeCache;
 import taboolib.common.TabooLib;
+import taboolib.common.env.DependencyRelocator;
 import taboolib.common.env.DependencyScope;
 import taboolib.common.env.JarRelocation;
 
@@ -22,11 +22,11 @@ import javax.xml.parsers.ParserConfigurationException;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
 import java.text.ParseException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
-import java.util.stream.Collectors;
 
 import static taboolib.common.PrimitiveIO.t;
 
@@ -63,6 +63,10 @@ public class DependencyDownloader extends AbstractXmlParser {
      * 本地依赖目录
      */
     private final File baseDir;
+
+    // 同一棵依赖树内保留实际来源，注入时不再按坐标推测文件位置。
+    private final Map<Dependency, File> resolvedJars = new ConcurrentHashMap<>();
+    private final Set<Dependency> visited = new HashSet<>();
 
     /**
      * 依赖范围
@@ -104,11 +108,54 @@ public class DependencyDownloader extends AbstractXmlParser {
         }
     }
 
-    /**
-     * 确保 {@link DependencyDownloader#baseDir} 存在
-     */
-    private void createBaseDir() {
-        baseDir.mkdirs();
+    private boolean useSharedCache() {
+        return RuntimeCache.isShared() && RuntimeCache.isDefaultLibrary(baseDir);
+    }
+
+    private File resolveFile(Collection<Repository> sources, Dependency dep, String ext) throws IOException {
+        File cached = LocalArtifactCache.find(dep.path(ext));
+        if (cached != null) {
+            return cached;
+        }
+        IOException failure = new IOException("无法解析依赖 " + dep);
+        for (Repository source : sources) {
+            try {
+                return source.resolve(dep, ext);
+            } catch (IOException e) {
+                failure.addSuppressed(PrimitiveIO.sanitizedFailure("仓库读取失败", e));
+            }
+        }
+        throw failure;
+    }
+
+    private synchronized Set<Dependency> loadShared(Collection<Repository> sources, Dependency dep) throws IOException {
+        if (excludes.contains(dep.getGroupId() + ":" + dep.getArtifactId())) {
+            return Collections.emptySet();
+        }
+        dep.checkVersion(sources, sources.iterator().next().cacheDirectory());
+        // 同一依赖图内只解析一次重复节点，根节点退出后允许重试和切换仓库。
+        boolean root = visited.isEmpty();
+        if (!visited.add(dep)) {
+            return Collections.emptySet();
+        }
+        try {
+            Set<Dependency> result = new LinkedHashSet<>();
+            if (dep.getType().equals("jar")) {
+                resolvedJars.put(dep, resolveFile(sources, dep, "jar"));
+                result.add(dep);
+            }
+            if (isTransitive) {
+                File pom = resolveFile(sources, dep, "pom");
+                try (InputStream input = Files.newInputStream(pom.toPath())) {
+                    result.addAll(loadDependencyFromInputStream(input));
+                }
+            }
+            return result;
+        } finally {
+            if (root) {
+                visited.clear();
+            }
+        }
     }
 
     /**
@@ -116,67 +163,59 @@ public class DependencyDownloader extends AbstractXmlParser {
      */
     public void injectClasspath(Set<Dependency> dependencies) throws Throwable {
         for (Dependency dep : dependencies) {
+            // 非传递依赖可能直接进入注入流程，先确定版本再按坐标定位和去重。
+            if (dep.getVersion() == null) {
+                if (repositories.isEmpty()) {
+                    throw new IOException("未配置依赖仓库 " + dep);
+                }
+                dep.checkVersion(repositories, useSharedCache() ? repositories.iterator().next().cacheDirectory() : baseDir);
+            }
             // 如果已经注入过了，就跳过
             Set<ClassLoader> injectedDependencyClassLoaders = injectedDependencies.get(dep);
             if (injectedDependencyClassLoaders != null && injectedDependencyClassLoaders.contains(ClassAppender.getClassLoader())) {
                 continue;
             }
-            // 获取依赖项的文件
-            File file = dep.findFile(baseDir, "jar");
-            // 如果文件存在
-            if (file.exists()) {
-                // 提示信息
-                PrimitiveIO.println(t("加载依赖 {0}:{1}:{2}", "Loading library {0}:{1}:{2}"),
-                        dep.getGroupId(),
-                        dep.getArtifactId(),
-                        dep.getVersion()
-                );
-                // 如果没有重定向规则，直接注入
-                if (relocation.isEmpty()) {
-                    ClassLoader loader = ClassAppender.addPath(file.toPath(), PrimitiveSettings.IS_ISOLATED_MODE, dep.isExternal());
-                    injectedDependencies.computeIfAbsent(dep, dependency -> new HashSet<>()).add(loader);
-                } else {
-                    // 获取重定向后的文件
-                    String name = file.getName().substring(0, file.getName().lastIndexOf('.'));
-                    File rel = new File(file.getParentFile(), name + "_r2_" + Math.abs(relocation.hashCode()) + ".jar");
-                    // 如果文件不存在或者文件大小为 0，就执行重定向逻辑
-                    if (!rel.exists() || rel.length() == 0) {
-                        try (RelocationOutput output = new RelocationOutput(rel)) {
-                            // 提示信息
-                            PrimitiveIO.println(t("正在重定向 ...", "Relocating ..."));
-                            // 获取重定向规则
-                            List<Relocation> rules = relocation.stream().map(JarRelocation::toRelocation).collect(Collectors.toList());
-                            new JarRelocator(file, output.file(), rules).run();
-                            output.commit();
-                        } catch (IOException e) {
-                            throw new IllegalStateException(String.format("Unable to relocate %s%n", dep), e);
-                        }
+            File file;
+            try {
+                if (useSharedCache()) {
+                    file = resolvedJars.get(dep);
+                    if (file == null || !file.isFile()) {
+                        file = resolveFile(repositories, dep, "jar");
                     }
-                    // 注入重定向后的文件
-                    ClassLoader loader = ClassAppender.addPath(rel.toPath(), PrimitiveSettings.IS_ISOLATED_MODE, dep.isExternal());
-                    injectedDependencies.computeIfAbsent(dep, dependency -> new HashSet<>()).add(loader);
+                } else {
+                    file = dep.findFile(baseDir, "jar");
+                    if (!file.exists()) {
+                        loadDependency(repositories, dep);
+                    }
                 }
-            } else {
+            } catch (IOException e) {
+                TabooLib.setStopped(true);
+                throw new IllegalStateException("无法加载依赖 " + dep, e);
+            }
+            PrimitiveIO.println(t("加载依赖 {0}:{1}:{2}", "Loading library {0}:{1}:{2}"),
+                    dep.getGroupId(), dep.getArtifactId(), dep.getVersion());
+            if (!relocation.isEmpty()) {
                 try {
-                    // 下载依赖项
-                    loadDependency(repositories, dep);
-                    // 重新注入
-                    injectClasspath(Collections.singleton(dep));
+                    file = DependencyRelocator.relocate(file, relocation);
                 } catch (IOException e) {
-                    TabooLib.setStopped(true);
-                    throw new IllegalStateException("Unable to load dependency: " + dep, e);
+                    throw new IllegalStateException("无法重定位依赖 " + dep, PrimitiveIO.sanitizedFailure("重定位失败", e));
                 }
             }
+            ClassLoader loader = ClassAppender.addPath(file.toPath(), PrimitiveSettings.IS_ISOLATED_MODE, dep.isExternal());
+            injectedDependencies.computeIfAbsent(dep, dependency -> ConcurrentHashMap.newKeySet()).add(loader);
         }
     }
 
     /**
-     * 下载一个依赖项以及它的所有依赖项，并将它们存储在 {@link DependencyDownloader#baseDir} 中。
+     * 解析单个依赖及其传递依赖，允许复用构建工具已有的文件。
      */
     public Set<Dependency> loadDependency(Collection<Repository> repositories, Dependency dependency) throws IOException {
         // 未指定仓库
         if (repositories.isEmpty()) {
             throw new IllegalArgumentException("No repositories specified");
+        }
+        if (useSharedCache()) {
+            return loadShared(repositories, dependency);
         }
         // 检查依赖版本
         dependency.checkVersion(repositories, baseDir);
@@ -219,7 +258,7 @@ public class DependencyDownloader extends AbstractXmlParser {
                 e = null;
                 break;
             } catch (Exception ex) {
-                e = new IOException(String.format("Unable to find download for %s (%s)", dependency, repo.getUrl()), ex);
+                e = PrimitiveIO.sanitizedFailure("无法下载依赖 " + dependency, ex);
             }
         }
         // 如果存在异常，则抛出
@@ -230,10 +269,12 @@ public class DependencyDownloader extends AbstractXmlParser {
     }
 
     /**
-     * 下载一个依赖项列表以及它们的所有依赖项，并将它们存储在 {@link DependencyDownloader#baseDir} 中。
+     * 解析依赖列表及其传递依赖。
      */
     public Set<Dependency> loadDependency(List<Repository> repositories, List<Dependency> dependencies) throws IOException {
-        createBaseDir();
+        if (!useSharedCache()) {
+            baseDir.mkdirs();
+        }
         Set<Dependency> downloaded = new HashSet<>();
         for (Dependency dep : dependencies) {
             downloaded.addAll(loadDependency(repositories, dep));
@@ -302,6 +343,7 @@ public class DependencyDownloader extends AbstractXmlParser {
     public Set<Dependency> loadDependencyFromInputStream(InputStream pom, List<DependencyScope> scopes) throws IOException {
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             factory.setFeature("http://xml.org/sax/features/validation", false);
             factory.setFeature("http://apache.org/xml/features/nonvalidating/load-dtd-grammar", false);
             factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);

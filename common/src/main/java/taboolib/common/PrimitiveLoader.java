@@ -15,6 +15,7 @@ import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -209,20 +210,19 @@ public class PrimitiveLoader {
             java.net.URLClassLoader shared = SharedLibrarySpace.join(parent);
             List<String[]> rules = rule();
             for (String[] i : deps()) {
-                File envFile = new File(getLibraryFile(), String.format("%s/%s/%s/%s-%s.jar",
-                        i[0].replace('.', '/'), i[1], i[2], i[1], i[2]));
-                if (!envFile.isFile()) {
+                File envFile = locateLibraryJar(i[0], i[1], i[2]);
+                if (envFile == null) {
                     continue;
                 }
                 String baseName = envFile.getName().substring(0, envFile.getName().lastIndexOf('.'));
                 String hash = relocateCacheHash(envFile, rules);
-                File relocated = new File(getCacheFile(), baseName + "-" + hash.substring(0, 8) + ".jar");
+                File relocated = relocationFile(baseName + "-", hash);
                 if (relocated.isFile()) {
                     ClassAppender.addPath(relocated.toPath(), shared);
                 }
             }
         } catch (Throwable ex) {
-            PrimitiveIO.debug("共享基础依赖注入失败：{0}", ex.toString());
+            PrimitiveIO.debug("共享基础依赖注入失败：{0}", ex.getClass().getSimpleName());
         }
     }
 
@@ -274,8 +274,7 @@ public class PrimitiveLoader {
             // 先确保本插件请求版本的 jar 已下载（否则无法计算指纹，且首启无法收敛）
             File requestedJar = locateLibraryJar(TABOOPROJECT_GROUP + ".reflex", "reflex", ReflexVersion.VERSION);
             if (requestedJar == null) {
-                downloadJar(REPO_REFLEX_LIST, TABOOPROJECT_GROUP + ".reflex", "reflex", ReflexVersion.VERSION);
-                requestedJar = locateLibraryJar(TABOOPROJECT_GROUP + ".reflex", "reflex", ReflexVersion.VERSION);
+                requestedJar = downloadJar(REPO_REFLEX_LIST, TABOOPROJECT_GROUP + ".reflex", "reflex", ReflexVersion.VERSION);
             }
             if (requestedJar == null) {
                 // 仍拿不到 jar（离线首启）：保守地按自身版本命名空间，不做合并
@@ -301,7 +300,7 @@ public class PrimitiveLoader {
             }
             return ctx;
         } catch (Throwable ex) {
-            PrimitiveIO.debug("反射库版本协商失败，回退每插件隔离：{0}", ex.toString());
+            PrimitiveIO.debug("反射库版本协商失败，回退每插件隔离：{0}", ex.getClass().getSimpleName());
             return null;
         }
     }
@@ -323,8 +322,28 @@ public class PrimitiveLoader {
      * 在本地库目录中定位指定构件的 jar。
      */
     static File locateLibraryJar(String group, String name, String version) {
-        File jar = new File(getLibraryFile(), libraryPath(group, name, version, null));
-        return jar.isFile() ? jar : null;
+        String path = libraryPath(group, name, version, null);
+        if (!RuntimeCache.isShared()) {
+            File jar = new File(getLibraryFile(), path);
+            return jar.isFile() ? jar : null;
+        }
+        String[] repos = group.equals(TABOOLIB_GROUP) ? REPO_TABOOLIB_LIST
+                : group.equals(TABOOPROJECT_GROUP + ".reflex") ? REPO_REFLEX_LIST : new String[]{REPO_CENTRAL};
+        return cachedJar(repos, path);
+    }
+
+    private static File cachedJar(String[] repos, String path) {
+        File external = LocalArtifactCache.find(path);
+        if (external != null) {
+            return external;
+        }
+        for (String repo : repos) {
+            File jar = RuntimeCache.resolve(RuntimeCache.repository(repo), path);
+            if (PrimitiveIO.validation(jar, new File(jar.getPath() + ".sha1"))) {
+                return jar;
+            }
+        }
+        return null;
     }
 
     /**
@@ -332,7 +351,8 @@ public class PrimitiveLoader {
      */
     static List<ReflexVersionNegotiator.Candidate> collectReflexCandidates() {
         List<ReflexVersionNegotiator.Candidate> out = new ArrayList<>();
-        File base = new File(getLibraryFile(), "org/tabooproject/reflex/reflex");
+        // 其他服务端预热过的版本不能改变当前服的版本协商。只从实例目录收集额外候选。
+        File base = new File(RuntimeCache.isShared() ? new File("libraries") : getLibraryFile(), "org/tabooproject/reflex/reflex");
         File[] versions = base.listFiles();
         if (versions == null) {
             return out;
@@ -340,8 +360,8 @@ public class PrimitiveLoader {
         for (File dir : versions) {
             if (!dir.isDirectory()) continue;
             String version = dir.getName();
-            File jar = new File(dir, "reflex-" + version + ".jar");
-            if (jar.isFile() && jar.length() > 0) {
+            File jar = locateLibraryJar(TABOOPROJECT_GROUP + ".reflex", "reflex", version);
+            if (jar != null && jar.length() > 0) {
                 out.add(new ReflexVersionNegotiator.Candidate(version, jar));
             }
         }
@@ -430,7 +450,7 @@ public class PrimitiveLoader {
             ClassAppender.addPath(relocated.toPath(), shared);
             return true;
         } catch (Throwable ex) {
-            PrimitiveIO.debug("共享空间注入失败（{0}）：{1}", name, ex.toString());
+            PrimitiveIO.debug("共享空间注入失败（{0}）：{1}", name, ex.getClass().getSimpleName());
             return false;
         }
     }
@@ -451,23 +471,45 @@ public class PrimitiveLoader {
      * 只下载 jar（不加载）。返回下载后的本地文件，失败返回 null。
      */
     static File downloadJar(String[] repos, String group, String name, String version) {
-        String resolvedFileName = null;
-        if (version.endsWith("-SNAPSHOT")) {
-            for (String repo : repos) {
-                resolvedFileName = resolveSnapshotFileName(repo, group, name, version);
-                if (resolvedFileName != null) break;
+        return resolveJar(repos, group, name, version, false);
+    }
+
+    private static File resolveJar(String[] repos, String group, String name, String version, boolean force) {
+        String path = libraryPath(group, name, version, null);
+        boolean snapshot = version.endsWith("-SNAPSHOT");
+        if (RuntimeCache.isShared() && !snapshot) {
+            // 本地发布的开发包也直接读取，重定位缓存键包含实时的源内容指纹。
+            File cached = force ? LocalArtifactCache.find(path) : cachedJar(repos, path);
+            if (cached != null) return cached;
+        }
+        for (String repo : repos) {
+            // 每个仓库的快照时间戳可能不同，不能把首个仓库的文件名用于后续仓库。
+            String resolved = snapshot ? resolveSnapshotFileName(repo, group, name, version) : null;
+            File directory = RuntimeCache.isShared() ? RuntimeCache.repository(repo) : getLibraryFile();
+            File jar = RuntimeCache.resolve(directory, libraryPath(group, name, version, resolved));
+            File checksum = new File(jar.getPath() + ".sha1");
+            try {
+                boolean ready = RuntimeCache.withLock(jar, () -> {
+                    if (!force && PrimitiveIO.validation(jar, checksum)) return true;
+                    PrimitiveIO.println(t("正在下载依赖 {0}:{1}:{2}", "Downloading library {0}:{1}:{2}"), group, name, version);
+                    Files.createDirectories(jar.getParentFile().toPath());
+                    try (RelocationOutput data = new RelocationOutput(jar); RelocationOutput hash = new RelocationOutput(checksum)) {
+                        if (!tryDownload(repo, group, name, version, resolved, data.file(), hash.file())) return false;
+                        data.commit();
+                        hash.commit();
+                        return true;
+                    }
+                });
+                if (ready) return jar;
+            } catch (IOException ex) {
+                throw new IllegalStateException(PrimitiveIO.sanitizedFailure("无法写入框架依赖缓存 " + jar.getName(), ex));
             }
         }
-        File envFile = new File(getLibraryFile(), libraryPath(group, name, version, resolvedFileName));
-        File shaFile = new File(envFile.getPath() + ".sha1");
-        if (!PrimitiveIO.validation(envFile, shaFile)) {
-            for (String repo : repos) {
-                if (tryDownload(repo, group, name, version, resolvedFileName, envFile, shaFile)) {
-                    break;
-                }
-            }
-        }
-        return PrimitiveIO.validation(envFile, shaFile) ? envFile : null;
+        return null;
+    }
+
+    static File relocationFile(String prefix, String hash) {
+        return new File(getCacheFile(), prefix + (RuntimeCache.isShared() ? hash : hash.substring(0, 8)) + ".jar");
     }
 
     /**
@@ -480,9 +522,8 @@ public class PrimitiveLoader {
         try {
             // 与 loadFile 保持一致：叶子库中引用 kotlin.* / kotlinx.coroutines.* 的类也要随 Kotlin 重定位改包，
             // 否则 Kotlin 重定位（kotlin.* → kotlin{ver}.*）后引用方仍指向旧包名会 ClassNotFoundException。
-            List<String[]> rules = relocate;
+            List<String[]> rules = new ArrayList<>(relocate);
             if (!SKIP_KOTLIN_RELOCATE) {
-                rules = new ArrayList<>(relocate);
                 String kt = "!kotlin".substring(1);
                 String ktc = "!kotlinx.coroutines".substring(1);
                 rules.add(new String[]{kt + ".", PrimitiveSettings.getRelocatedKotlinVersion() + "."});
@@ -492,20 +533,11 @@ public class PrimitiveLoader {
             for (String[] r : rules) {
                 rel.add(new Relocation(r[0], r[1]));
             }
-            String hash = relocateCacheHash(file, rules);
             String baseName = file.getName().substring(0, file.getName().lastIndexOf('.'));
-            File jar = new File(getCacheFile(), baseName + "-shared-" + hash.substring(0, 8) + ".jar");
-            if (!isCacheUsable(jar, hash)) {
-                jar.getParentFile().mkdirs();
-                try (RelocationOutput output = new RelocationOutput(jar)) {
-                    new JarRelocator(file, output.file(), rel).run();
-                    output.commit();
-                }
-                writeCacheMarker(jar, hash);
-            }
-            return jar;
+            return RuntimeCache.relocate(baseName + "-shared-", () -> relocateCacheHash(file, rules), false,
+                    out -> new JarRelocator(file, out, rel).run());
         } catch (Throwable ex) {
-            PrimitiveIO.debug("共享重定向失败（{0}）：{1}", file.getName(), ex.toString());
+            PrimitiveIO.debug("共享重定向失败（{0}）：{1}", file.getName(), ex.getClass().getSimpleName());
             return null;
         }
     }
@@ -536,52 +568,17 @@ public class PrimitiveLoader {
      */
     static boolean load(String[] repos, String group, String name, String version, boolean isIsolated, boolean isExternal, List<String[]> relocate) {
         if (name.isEmpty()) return false;
-        boolean downloaded = false;
-        // SNAPSHOT 版本需要先查询 maven-metadata.xml 获取实际带时间戳的文件名
-        // 逐个仓库尝试解析，只要某个仓库能给出实际文件名即可（各仓库的时间戳可能不同）
-        String resolvedFileName = null;
-        if (version.endsWith("-SNAPSHOT")) {
-            for (String repo : repos) {
-                resolvedFileName = resolveSnapshotFileName(repo, group, name, version);
-                if (resolvedFileName != null) {
-                    break;
-                }
-            }
+        boolean force = IS_FORCE_DOWNLOAD_IN_DEV_MODE && IS_DEV_MODE && group.equals(TABOOLIB_GROUP);
+        File envFile = resolveJar(repos, group, name, version, force);
+        if (envFile == null) {
+            PrimitiveIO.println(t("无法下载 {0}-{1}.jar", "Failed to download {0}-{1}.jar"), name, version);
+            return false;
         }
-        // 本地保存文件名：SNAPSHOT 使用带时间戳的文件名，否则使用标准格式
-        File envFile = new File(getLibraryFile(), libraryPath(group, name, version, resolvedFileName));
-        File shaFile = new File(envFile.getPath() + ".sha1");
-        // 检查文件有效性
-        if (!PrimitiveIO.validation(envFile, shaFile) || (IS_FORCE_DOWNLOAD_IN_DEV_MODE && IS_DEV_MODE && group.equals(TABOOLIB_GROUP))) {
-            PrimitiveIO.println(t("正在下载依赖 {0}:{1}:{2}", "Downloading library {0}:{1}:{2}"),
-                    group,
-                    name,
-                    version
-            );
-            // 依次尝试候选仓库，任意一个成功即停止
-            boolean success = false;
-            for (String repo : repos) {
-                if (tryDownload(repo, group, name, version, resolvedFileName, envFile, shaFile)) {
-                    success = true;
-                    break;
-                }
-            }
-            if (!success) {
-                PrimitiveIO.println(t("无法下载 {0}-{1}.jar", "Failed to download {0}-{1}.jar"), name, version);
-                return false;
-            }
-            downloaded = true;
-            // 检查合法性
-            if (!PrimitiveIO.validation(envFile, shaFile)) {
-                PrimitiveIO.println(t("无法下载 {0}-{1}.jar", "Failed to download {0}-{1}.jar"), name, version);
-                return false;
-            }
-        }
-        // 加载
         try {
-            loadFile(envFile, isIsolated, isExternal, relocate, downloaded);
+            loadFile(envFile, isIsolated, isExternal, relocate, false);
         } catch (Throwable ex) {
-            throw new RuntimeException(t("无法加载 " + envFile, "Failed to load " + envFile), ex);
+            throw new RuntimeException("无法加载 " + envFile.getName(),
+                    ex instanceof IOException ? PrimitiveIO.sanitizedFailure("无法读取依赖", ex) : ex);
         }
         return true;
     }
@@ -608,24 +605,24 @@ public class PrimitiveLoader {
                         generateSha1File(envFile, shaFile);
                     }
                 } else {
-                    throw new IOException("无法下载 " + url + ".sha1");
+                    throw new IOException("无法下载构件校验文件");
                 }
             }
             // 立即校验：部分仓库（如 repo.tabooproject.org）对缺失构件返回 HTML 200 而非 404，
             // 不抛异常的「成功下载」实际是污染页——必须在校验失败时按下载失败处理，否则会跳过后续可用仓库。
             if (!PrimitiveIO.validation(envFile, shaFile)) {
-                throw new IOException("下载内容校验失败（可能为仓库污染响应）: " + url);
+                throw new IOException("下载内容校验失败");
             }
             return true;
         } catch (IOException e) {
             // 该仓库不可用时不再抛出，交由调用方回退到下一个仓库
-            PrimitiveIO.debug("仓库 {0} 下载 {1}:{2}:{3} 失败，尝试下一个仓库。", repo, group, name, version);
+            PrimitiveIO.debug("下载 {0}:{1}:{2} 失败（{3}），尝试下一个仓库。", group, name, version, e.getClass().getSimpleName());
             // 清理可能已写入的半成品，避免污染校验与后续加载
             if (envFile.exists() && !envFile.delete()) {
-                PrimitiveIO.debug("无法删除残留文件 {0}", envFile.getAbsolutePath());
+                PrimitiveIO.debug("无法删除残留文件 {0}", envFile.getName());
             }
             if (shaFile.exists() && !shaFile.delete()) {
-                PrimitiveIO.debug("无法删除残留文件 {0}", shaFile.getAbsolutePath());
+                PrimitiveIO.debug("无法删除残留文件 {0}", shaFile.getName());
             }
             return false;
         }
@@ -856,7 +853,7 @@ public class PrimitiveLoader {
                 }
             }
         } catch (Throwable ex) {
-            PrimitiveIO.debug("读取模块探针类失败（{0}）：{1}", jarFile.getName(), ex.toString());
+            PrimitiveIO.debug("读取模块探针类失败（{0}）：{1}", jarFile.getName(), ex.getClass().getSimpleName());
         }
         return probes;
     }
@@ -934,20 +931,13 @@ public class PrimitiveLoader {
                 rel.add(new Relocation(ktc + ".", PrimitiveSettings.getRelocatedKotlinCoroutinesVersion() + "."));
             }
             // 计算缓存文件
-            String hash = relocateCacheHash(file, relocate);
             String name = file.getName().substring(0, file.getName().lastIndexOf('.'));
-            jar = new File(getCacheFile(), name + "-" + hash.substring(0, 8) + ".jar");
-            // 缓存不可用时重建
-            if (!isCacheUsable(jar, hash) || (IS_FORCE_DOWNLOAD_IN_DEV_MODE && IS_DEV_MODE) || forceRelocate) {
-                jar.getParentFile().mkdirs();
-                try (RelocationOutput output = new RelocationOutput(jar)) {
-                    new JarRelocator(file, output.file(), rel).run();
-                    output.commit();
-                } catch (Throwable e) {
-                    throw new RuntimeException(t("无法重定向 " + file, "Failed to relocate " + file), e);
-                }
-                // 写入标记：内容指纹与重定向规则指纹，供后续启动校验
-                writeCacheMarker(jar, hash);
+            try {
+                boolean force = forceRelocate || (!RuntimeCache.isShared() && IS_FORCE_DOWNLOAD_IN_DEV_MODE && IS_DEV_MODE);
+                jar = RuntimeCache.relocate(name + "-", () -> relocateCacheHash(file, relocate), force,
+                        out -> new JarRelocator(file, out, rel).run());
+            } catch (IOException e) {
+                throw new RuntimeException(PrimitiveIO.sanitizedFailure("无法重定位 " + file.getName(), e));
             }
         }
         ClassLoader loader = ClassAppender.addPath(jar.toPath(), isIsolated, isExternal);
@@ -979,7 +969,9 @@ public class PrimitiveLoader {
      * 获取缓存路径
      */
     public static File getCacheFile() {
-        File file = new File("cache/taboolib/" + projectPackageName);
+        File file = RuntimeCache.isShared()
+                ? new File(CACHE_ROOT, "relocated/v1/" + projectPackageName)
+                : new File("cache/taboolib/" + projectPackageName);
         if (!file.exists()) {
             file.mkdirs();
         }
@@ -1007,10 +999,12 @@ public class PrimitiveLoader {
         try {
             String metadataUrl = String.format("%s/%s/%s/%s/maven-metadata.xml",
                     repo, group.replace(".", "/"), name, version);
-            java.io.InputStream ins = new URL(metadataUrl).openStream();
             javax.xml.parsers.DocumentBuilderFactory factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
-            javax.xml.parsers.DocumentBuilder builder = factory.newDocumentBuilder();
-            org.w3c.dom.Document doc = builder.parse(ins);
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            org.w3c.dom.Document doc;
+            try (InputStream ins = new URL(metadataUrl).openStream()) {
+                doc = factory.newDocumentBuilder().parse(ins);
+            }
             org.w3c.dom.NodeList timestampNodes = doc.getElementsByTagName("timestamp");
             org.w3c.dom.NodeList buildNumberNodes = doc.getElementsByTagName("buildNumber");
             if (timestampNodes.getLength() > 0 && buildNumberNodes.getLength() > 0) {
@@ -1072,8 +1066,8 @@ public class PrimitiveLoader {
             sb.append(PrimitiveIO.getHash(file));
         } catch (IllegalStateException ex) {
             throw new IllegalStateException(t(
-                    "无法计算源文件内容指纹（重定位缓存键需要）: " + file.getAbsolutePath(),
-                    "Cannot compute source file fingerprint (required for relocation cache key): " + file.getAbsolutePath()
+                    "无法计算源文件内容指纹（重定位缓存键需要）: " + file.getName(),
+                    "Cannot compute source file fingerprint (required for relocation cache key): " + file.getName()
             ), ex);
         }
         sb.append('|');
@@ -1127,8 +1121,9 @@ public class PrimitiveLoader {
         try {
             File marker = cacheMarkerFile(jar);
             marker.getParentFile().mkdirs();
-            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(marker)) {
-                fos.write(cacheMarkerContent(jar, ruleHash).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            try (RelocationOutput output = new RelocationOutput(marker)) {
+                Files.write(output.file().toPath(), cacheMarkerContent(jar, ruleHash).getBytes(StandardCharsets.UTF_8));
+                output.commit();
             }
         } catch (IOException e) {
             PrimitiveIO.debug("无法写入重定位缓存标记 {0}，下次启动将重建该缓存。", jar.getName());

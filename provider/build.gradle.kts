@@ -440,6 +440,7 @@ tasks.test {
     val artifact = providerJar.flatMap { it.outputJar }
     inputs.file(artifact)
     systemProperty("taboolib.provider.jar", artifact.get().asFile.absolutePath)
+    systemProperty("taboolib.cache.root", temporaryDir.resolve("runtime").absolutePath)
 }
 
 // 提供者使用独立坐标发布，避免与普通框架模块的发布构件混淆。

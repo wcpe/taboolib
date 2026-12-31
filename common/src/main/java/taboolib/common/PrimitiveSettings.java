@@ -182,7 +182,10 @@ public class PrimitiveSettings {
     /**
      * libs 位置
      */
-    public static final String FILE_LIBS = RUNTIME_PROPERTIES.getProperty("file-libs", "libraries");
+    private static final String INSTANCE_LIBS = RUNTIME_PROPERTIES.getProperty("file-libs", "libraries");
+    // 引导器可以由隔离加载器定义，跨加载器访问必须公开。
+    public static final File CACHE_ROOT = RuntimeCache.selectRoot(INSTANCE_LIBS);
+    public static final String FILE_LIBS = CACHE_ROOT == null ? INSTANCE_LIBS : new File(CACHE_ROOT, "repository").getPath();
 
     /**
      * assets 位置

@@ -30,11 +30,19 @@ jobs:
         with:
           sparse-checkout: website
           persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: 安装主线锁定的归档解析工具
+        working-directory: website/scripts
+        run: |
+          corepack enable pnpm
+          pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts
       - name: 排除旧版本和已处理的 PR
         id: latest
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 website/starter_sync.py check
+        run: node website/scripts/starter-sync.mjs check
 
   propose:
     name: 提交文档站依赖更新草稿
@@ -59,9 +67,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - name: 安装主线锁定的归档解析工具
+        working-directory: website/scripts
+        run: pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts
       - name: 校验发布包并刷新锁文件
-        run: python3 website/starter_sync.py update
+        run: node website/scripts/starter-sync.mjs update
       - name: 创建草稿 PR
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 website/starter_sync.py propose
+        run: node website/scripts/starter-sync.mjs propose

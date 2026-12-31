@@ -1,5 +1,7 @@
 # 开发第一个 Bukkit 插件
 
+想先跑起来？可以[用生成器创建插件](starter.md)，直接下载带示例命令和测试的工程。本文从空项目开始，使用一组固定的正式版演示手动接入。生成器会随正式版更新，部署共享工程时以下载工程里指定的 Provider 版本为准。
+
 这个示例会生成 `Greeting-1.0.0.jar`。把它与 TabooLib Provider 一起装到 Paper 测试服，启动时可以看到业务插件自己的问候消息。只负责装服的读者可以直接阅读 [Provider 部署指南](provider.md)。
 
 ## 选择版本
@@ -70,7 +72,7 @@ taboolib {
 }
 ```
 
-`Basic` 安装配置和任务链模块，`Bukkit` 安装平台入口及实现。其余功能按需添加，例如在 `env` 里加 `install(BukkitUI)`。可用入口见 [3.1.0 模块定义](https://github.com/wcpe/taboolib-gradle-plugin/blob/v3.1.0/src/main/kotlin/io/izzel/taboolib/gradle/ModuleName.kt)。
+`Basic` 安装配置和任务链模块，`Bukkit` 安装平台入口及实现。其余功能按需添加，例如在 `env` 里加 `install(BukkitUI)`。从[模块选型与安装](modules.md)查找业务场景对应的组合，完整常量见 [3.1.0 模块定义](https://github.com/wcpe/taboolib-gradle-plugin/blob/v3.1.0/src/main/kotlin/io/izzel/taboolib/gradle/ModuleName.kt)。
 
 [构建插件](https://github.com/wcpe/taboolib-gradle-plugin/blob/v3.1.0/src/main/groovy/io/izzel/taboolib/gradle/TabooLibPlugin.groovy) 会注册 TabooProject 上游仓库和只解析框架分组的 WCPE 仓库。它还会引入 Mojang 的 DataFixerUpper，所以示例保留了 Minecraft 库。若业务代码直接导入 `org.bukkit.*` 或 Paper 专有 API，再按目标服务器版本添加对应 API 的 `compileOnly` 依赖。
 
@@ -109,6 +111,7 @@ unzip -p build/libs/Greeting-1.0.0.jar META-INF/taboolib/version.properties
 3. 在使用 Java 21 的 Paper 测试服停服后，将业务 JAR 和 [TabooLibProvider-6.5.1.jar](https://github.com/wcpe/taboolib/releases/download/v6.5.1/TabooLibProvider-6.5.1.jar) 放入同一个 `plugins/`。首次启动保留网络访问权限，并确保运行账号能写入[依赖缓存](provider.md#在开发机上复用依赖)。
 4. 启动服务器，确认 `TabooLib` 和 `Greeting` 均已启用，控制台出现 `Greeting 已启用`。再完整重启一次，确认插件仍正常加载。
 
+接下来可以[注册命令和事件监听](commands-events.md)，再把问候语放进[配置文件](configuration.md)或[语言文件](chat-i18n.md)。如果需要定时或异步执行，先了解[调度和线程归属](scheduling.md)。
 ## 改为独立包
 
 当服务器无法安装前置插件时，将上面 `taboolib` 中的整个 `env` 块替换为以下内容，其他配置保持不变。

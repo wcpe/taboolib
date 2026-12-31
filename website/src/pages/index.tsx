@@ -18,9 +18,9 @@ const guides = [
     icon: 'M3 4h18v6H3zM3 14h18v6H3zM7 7h1m-1 10h1',
   },
   {
-    title: '了解框架架构',
-    detail: '从模块加载到 Folia 线程调度，了解平台适配的工作原理。',
-    to: '/docs/architecture/',
+    title: '按功能选择模块',
+    detail: '查找安装组合和用法示例，从命令、菜单到数据库与跨服通信。',
+    to: '/docs/modules/',
     icon: 'm12 2 10 5-10 5L2 7zm-10 10 10 5 10-5M2 17l10 5 10-5',
   },
 ]

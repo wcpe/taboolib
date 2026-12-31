@@ -2,7 +2,8 @@ import React, {useMemo, useState} from 'react'
 import Layout from '@theme/Layout'
 import Head from '@docusaurus/Head'
 import Link from '@docusaurus/Link'
-import {createZip, filesFor, validate, versions, type Project} from '@wcpe/taboolib-starter'
+import starterVersionsData from '../../static/starter-versions.json'
+import {createZip, filesFor, validate, versions, type Project, type VersionOverrides} from '@wcpe/taboolib-starter'
 import styles from './starter.module.css'
 
 const initial: Project = {
@@ -36,9 +37,19 @@ const modes = [
   {key: 'embedded', title: '内嵌模式', hint: '框架随插件打包，无需前置'},
 ] as const
 
-function ProjectPreview({config, valid}: {config: Project; valid: boolean}) {
+type StarterVersions = Required<VersionOverrides>
+const versionKeys = ['taboolib', 'plugin', 'ioc', 'iocPlugin'] as const
+function parseStarterVersions(value: unknown): StarterVersions {
+  if (!value || typeof value !== 'object') throw new Error('版本配置格式错误')
+  const record = value as Record<string, unknown>
+  if (!versionKeys.every(key => typeof record[key] === 'string' && record[key])) throw new Error('版本配置不完整')
+  return Object.fromEntries(versionKeys.map(key => [key, record[key]])) as StarterVersions
+}
+const starterVersions = parseStarterVersions(starterVersionsData)
+
+function ProjectPreview({config, valid, starterVersions}: {config: Project; valid: boolean; starterVersions: StarterVersions}) {
   const [view, setView] = useState<'tree' | 'script'>('tree')
-  const data = useMemo(() => valid ? filesFor(config) : null, [config, valid])
+  const data = useMemo(() => valid ? filesFor(config, starterVersions) : null, [config, valid, starterVersions])
   const entries = data ? Object.keys(data) : []
   const packagePath = config.packageName.replaceAll('.', '/')
   const rows = [
@@ -89,7 +100,7 @@ export default function Starter() {
     event.preventDefault()
     if (!valid) return
     try {
-      const zip = createZip(config)
+      const zip = createZip(config, starterVersions)
       const url = URL.createObjectURL(new Blob([zip], {type: 'application/zip'}))
       const link = document.createElement('a')
       link.href = url
@@ -104,8 +115,8 @@ export default function Starter() {
     }
   }
   const shared = config.mode === 'shared'
-  const dependencies = [['TabooLib', versions.taboolib], ['Gradle 插件', versions.plugin]]
-  if (config.ioc) dependencies.push(['IoC', versions.ioc], ['IoC Gradle 插件', versions.iocPlugin])
+  const dependencies = [['TabooLib', starterVersions.taboolib], ['Gradle 插件', starterVersions.plugin]]
+  if (config.ioc) dependencies.push(['IoC', starterVersions.ioc], ['IoC Gradle 插件', starterVersions.iocPlugin])
   return <Layout>
     <Head>
       <title>创建插件 · TabooLib Starter</title>
@@ -118,7 +129,7 @@ export default function Starter() {
             <h1>创建插件</h1>
             <p>配置你的 Bukkit / Paper 插件，下载可直接在 IntelliJ IDEA 中打开的 Kotlin 工程。</p>
           </div>
-          <Link to="/docs/getting-started/"><Icon name="book" />入门指南<Icon name="arrow" /></Link>
+          <Link to="/docs/starter/"><Icon name="book" />入门指南<Icon name="arrow" /></Link>
         </header>
         <form onSubmit={download} className={styles.columns} noValidate>
           <div className={styles.form}>
@@ -165,7 +176,7 @@ export default function Starter() {
             </section>
           </div>
           <aside className={styles.summary} aria-label="工程预览">
-            <ProjectPreview config={config} valid={valid} />
+            <ProjectPreview config={config} valid={valid} starterVersions={starterVersions} />
             <div className={styles.dependencies}>
               <div className={styles.heading}>
                 <h2>依赖版本</h2>
@@ -174,7 +185,7 @@ export default function Starter() {
               <dl>{dependencies.map(([name, version]) => <div key={name}><dt>{name}</dt><dd>{version}</dd></div>)}</dl>
               <div className={styles.notice}>
                 <Icon name={shared ? 'shared' : 'embedded'} />
-                {shared ? <span>需安装 <a href={'https://github.com/wcpe/taboolib/releases/download/v'+versions.taboolib+'/TabooLibProvider-'+versions.taboolib+'.jar'}>Provider {versions.taboolib}</a>，同服只需一份。</span> :
+                {shared ? <span>需安装 <a href={'https://github.com/wcpe/taboolib/releases/download/v'+starterVersions.taboolib+'/TabooLibProvider-'+starterVersions.taboolib+'.jar'}>Provider {starterVersions.taboolib}</a>，同服只需一份。</span> :
                   <span>无需安装 Provider，首次启动可能下载运行库。</span>}
               </div>
               <button type="submit" className={styles.submit} disabled={!valid}><Icon name="download" />下载工程 ZIP</button>

@@ -1,0 +1,68 @@
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -17,8 +17,9 @@
+     mode: 'embedded' | 'shared';
+     ioc: boolean;
+ }
++export type VersionOverrides = Partial<Record<'taboolib' | 'plugin' | 'ioc' | 'iocPlugin', string>>;
+ export declare const presets: readonly ["embedded", "embedded-ioc", "shared", "shared-ioc"];
+ export declare function preset(id: typeof presets[number]): Project;
+ export declare function validate(project: Project): Partial<Record<keyof Project, string>>;
+-export declare function filesFor(project: Project): Record<string, string | Uint8Array>;
+-export declare function createZip(project: Project): Uint8Array;
++export declare function filesFor(project: Project, overrides?: VersionOverrides): Record<string, string | Uint8Array>;
++export declare function createZip(project: Project, overrides?: VersionOverrides): Uint8Array;
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -18,6 +18,21 @@
+     const name = 'Greeting' + suffix;
+     return { name, packageName: 'dev.example.' + name.toLowerCase(), version: '1.0.0',
+         author: 'WCPE', command: 'hello' + suffix.toLowerCase(), mode, ioc };
++}
++const overrideKeys = ['taboolib', 'plugin', 'ioc', 'iocPlugin'];
++function resolveVersions(overrides) {
++    const resolved = { ...versions };
++    if (overrides === undefined)
++        return resolved;
++    for (const key of Object.keys(overrides)) {
++        if (!overrideKeys.includes(key))
++            throw new Error('不支持的版本覆盖键 ' + key);
++        const value = overrides[key];
++        if (typeof value !== 'string' || value.length === 0)
++            throw new Error('版本覆盖值必须是非空字符串：' + key);
++        resolved[key] = value;
++    }
++    return resolved;
+ }
+ const reserved = new Set(('as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while abstract assert boolean byte case catch char const default double enum extends final finally float goto implements import instanceof int long native new private protected public short static strictfp switch synchronized throws transient void volatile').split(' '));
+ const device = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+@@ -54,13 +69,13 @@
+         errors.ioc = '请选择是否使用 IoC';
+     return errors;
+ }
+-export function filesFor(project) {
++export function filesFor(project, overrides) {
+     const errors = Object.values(validate(project));
+     if (errors.length)
+         throw new Error(errors.join('。'));
+     const shared = project.mode === 'shared';
+     const fields = {
+-        ...versions,
++        ...resolveVersions(overrides),
+         name: project.name, version: project.version, author: project.author,
+         packageName: project.packageName, packagePath: project.packageName.replaceAll('.', '/'),
+         command: project.command, shared: String(shared), embedded: String(!shared),
+@@ -88,9 +103,9 @@
+     }
+     return files;
+ }
+-export function createZip(project) {
++export function createZip(project, overrides) {
+     const entries = {};
+-    for (const [file, content] of Object.entries(filesFor(project))) {
++    for (const [file, content] of Object.entries(filesFor(project, overrides))) {
+         const data = typeof content === 'string' ? strToU8(content) : content;
+         // Unix 解压时保留 Wrapper 执行位。使用本地时间固定 ZIP 的日期字段。
+         entries[project.name + '/' + file] = [data, {

@@ -2,6 +2,22 @@
 
 `database-ioc` 用 `@Component` 注册由容器管理的对象（Bean），用 `@Resource` 注入依赖。在 Bukkit 上，可以为每位玩家创建独立的服务和数据对象，由容器负责加载、定期保存和退出清理。只需要读写简单键值时，也可以使用[玩家键值数据库](../database-player/README.md)。
 
+## 业务工程安装与前提
+
+玩家作用域 IoC 需要配置模块；本文的 `PlayerData` 持久化还需要对象容器和数据库，推荐在 `IOC` 预设上追加 `PtcObject`：
+
+```kotlin
+install(IOC, PtcObject, Bukkit)
+```
+
+只使用单例或原型组件时，`install(IOC, Bukkit)` 即可。等价的原始模块名组合为：
+
+```kotlin
+install(arrayOf("database-ioc", "database-ptc-object", "database", "basic-configuration"), Bukkit)
+```
+
+这里的 IoC 是 TabooLib 自带的 `@Component`/`@Resource` 容器，不是 Spring、Koin 或 Guice；不要同时安装 `database-ptc` 与 `database-ptc-object`。Bukkit/Paper/Folia 业务还需要对应平台 API。详见[模块选型与安装](../../../docs/modules.md)、[数据库指南](../../../docs/database.md)和[配置指南](../../../docs/configuration.md)。
+
 ## 选择作用域
 
 | 作用域 | 创建时机 | 获取方式 | 清理时机 |

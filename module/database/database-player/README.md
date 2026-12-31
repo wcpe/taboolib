@@ -2,6 +2,22 @@
 
 `database-player` 提供 [PlayerDatabase](https://github.com/wcpe/taboolib/blob/main/module/database/database-player/src/main/kotlin/taboolib/expansion/PlayerDatabase.kt) 抽象类。每个实例有自己的数据库连接配置和玩家容器缓存。适合按玩家 UUID 存取任务进度、偏好等简单键值。需要将多个字段映射到玩家数据类时，可以参考[玩家作用域与依赖注入](../database-ioc/README.md)。
 
+## 业务工程安装与前提
+
+玩家键值数据库需要 `database-player`、基础 `database` 和配置模块；推荐直接使用 DSL 预设：
+
+```kotlin
+install(DatabasePlayer, Bukkit)
+```
+
+也可以按原始模块名组合：
+
+```kotlin
+install(arrayOf("database-player", "database", "basic-configuration"), Bukkit)
+```
+
+Bukkit/Paper/Folia 业务还需要对应平台 API；`database.enable = true` 时要准备可访问的 MySQL 连接，关闭时使用插件数据目录中的 SQLite 文件。不要把仓库内部的 `compileOnly(project(...))` 当成业务安装方式。详见[模块选型与安装](../../../docs/modules.md)、[数据库指南](../../../docs/database.md)和[配置指南](../../../docs/configuration.md)。
+
 ## 配置存储方式
 
 将以下配置放入插件的 `src/main/resources/config.yml`。示例默认使用 SQLite，切换到 MySQL 时再填写本地连接参数并启用 `database.enable`。请勿把真实密码提交到仓库。

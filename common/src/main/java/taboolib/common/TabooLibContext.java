@@ -89,6 +89,9 @@ public final class TabooLibContext {
     private volatile String name;
     private volatile boolean claimed;
 
+    // 名称与版本一起发布。诊断不能使用上下文临时名（可能是本地文件名）。
+    private volatile Map.Entry<String, String> consumerInfo;
+
     /** 插件源文件（类扫描 / 缓存标识用）；null 时回落到 TabooLib 类自身的位置 */
     private volatile File sourceFile;
 
@@ -236,6 +239,27 @@ public final class TabooLibContext {
     /** 同一份框架的首个入口负责引导，此后认领独立生命周期的入口为共享消费者。 */
     public boolean isSharedConsumer() {
         return claimed && this != first;
+    }
+
+    /** 仅在共享消费者加载时读取自己的版本声明。缺失时不猜测，也不影响兼容性。 */
+    public void recordConsumer(String pluginName) {
+        if (!isSharedConsumer() || released) return;
+        java.util.Properties versions = SharedFrameworkCheck.readJarEntry(sourceFile, "META-INF/taboolib/version.properties");
+        String declared = versions == null ? null : versions.getProperty(PrimitiveSettings.ID);
+        consumerInfo = new java.util.AbstractMap.SimpleImmutableEntry<>(pluginName, declared);
+    }
+
+    /** 不调用 current 或 of，不持有插件、加载器或旧上下文的引用。 */
+    static List<Map.Entry<String, String>> consumers() {
+        List<Map.Entry<String, String>> entries = new ArrayList<>();
+        REGISTRY.forEach((key, context) -> {
+            Map.Entry<String, String> info = context.consumerInfo;
+            if (info != null && !context.released && !context.stopped && context.currentLifeCycle != LifeCycle.DISABLE
+                    && REGISTRY.get(key) == context) {
+                entries.add(info);
+            }
+        });
+        return entries;
     }
 
     public static boolean isSharedFramework() {

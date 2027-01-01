@@ -86,6 +86,9 @@ class ProviderModulesTest {
                     ensure.invoke(null, "test-module", plugin, consumer);
                 }
                 assertEquals(1, probes.get());
+                Method snapshot = ensure.getDeclaringClass().getDeclaredMethod("supplementedSnapshot");
+                snapshot.setAccessible(true);
+                assertEquals(java.util.Collections.emptySet(), snapshot.invoke(null), "探针可见不等于实际补全");
             }
         }
     }

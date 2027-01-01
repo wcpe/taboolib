@@ -25,6 +25,7 @@ dependencies {
 }
 
 tasks.test {
+    systemProperty("test.runtime.classpath", classpath.asPath)
     systemProperty("taboolib.cache.mode", "shared")
     systemProperty("taboolib.cache.root", temporaryDir.resolve("runtime").absolutePath)
     systemProperty("maven.repo.local", temporaryDir.resolve("maven").absolutePath)

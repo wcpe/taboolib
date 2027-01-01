@@ -30,13 +30,14 @@ import org.eclipse.aether.transport.http.HttpTransporterFactory;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import taboolib.common.ClassAppender;
+import taboolib.common.DependencySource;
 import taboolib.common.LocalArtifactCache;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.PrimitiveSettings;
 import taboolib.common.RuntimeCache;
 import taboolib.common.env.DependencyRelocator;
-import taboolib.common.env.DependencyStatistics;
 import taboolib.common.env.DependencyScope;
+import taboolib.common.env.DependencyStatistics;
 import taboolib.common.env.JarRelocation;
 
 import java.io.File;
@@ -76,10 +77,11 @@ public class AetherResolver {
         this.repository = createRepositorySystem();
         this.session = MavenRepositorySystemUtils.newSession();
         this.session.setChecksumPolicy("fail");
+        if (DependencySource.offline()) this.session.setOffline(true);
         this.sharedRepository = RuntimeCache.isShared() ? new File(RuntimeCache.repository(repo), "aether") : null;
-        LocalRepository local = new LocalRepository(sharedRepository == null ? new File("libraries") : sharedRepository);
+        LocalRepository local = new LocalRepository(sharedRepository == null ? instanceRepository() : sharedRepository);
         this.session.setLocalRepositoryManager(this.repository.newLocalRepositoryManager(this.session, local));
-        if (sharedRepository != null) {
+        if (sharedRepository != null || DependencySource.offline()) {
             // 构建工具仓库只作为只读工作区。解析器的下载、更新记录和失败标记仍写入自己的仓库。
             this.session.setWorkspaceReader(new WorkspaceReader() {
                 private final WorkspaceRepository workspace = new WorkspaceRepository();
@@ -91,6 +93,14 @@ public class AetherResolver {
 
                 @Override
                 public File findArtifact(Artifact artifact) {
+                    if (DependencySource.offline()) {
+                        String path = session.getLocalRepositoryManager().getPathForLocalArtifact(artifact);
+                        File file = sharedRepository == null ? null : LocalArtifactCache.find(path);
+                        if (file == null) file = LocalArtifactCache.findIn(local.getBasedir(), path);
+                        // 不允许解析器在 POM 缺失时把传递图静默降为单包，也不再尝试未校验的本地文件。
+                        if (file == null || artifact.isSnapshot()) throw DependencySource.missing(artifact.toString());
+                        return file;
+                    }
                     if (artifact.isSnapshot()) {
                         return null;
                     }
@@ -166,7 +176,7 @@ public class AetherResolver {
 
     public List<File> resolve(@NotNull String library, List<DependencyScope> scope, boolean isTransitive, boolean ignoreOptional) {
         DefaultArtifact artifact = new DefaultArtifact(library);
-        if (sharedRepository == null) {
+        if (sharedRepository == null || DependencySource.offline()) {
             return resolveArtifacts(artifact, scope, isTransitive, ignoreOptional);
         }
         try {
@@ -188,6 +198,7 @@ public class AetherResolver {
             DependencyResult result = repository.resolveDependencies(session, request);
             return result.getArtifactResults().stream().map(it -> it.getArtifact().getFile()).collect(Collectors.toList());
         } catch (ArtifactResolutionException | DependencyResolutionException ex) {
+            if (DependencySource.offline()) throw DependencySource.missing(artifact.toString());
             // 解析器会将远端地址、认证信息和缓存路径放进异常链，不能原样交给上层打印。
             throw new RuntimeException("依赖解析失败：" + artifact, PrimitiveIO.sanitizedFailure("仓库解析异常", ex));
         }
@@ -219,6 +230,11 @@ public class AetherResolver {
         return resolverMap.computeIfAbsent(repository, AetherResolver::new);
     }
 
+    private static File instanceRepository() {
+        // 默认模式延续原解析器路径，显式策略遵循实例配置的预热目录。
+        return new File(DependencySource.CURRENT == DependencySource.DEFAULT ? "libraries" : PrimitiveSettings.FILE_LIBS);
+    }
+
     /** Gradle 在版本后多一层摘要目录，不能再按固定父目录层数识别不同版本的同一模块。 */
     static String moduleId(File file) {
         if (RuntimeCache.isShared()) {
@@ -233,7 +249,7 @@ public class AetherResolver {
             String module = LocalArtifactCache.moduleId(file);
             if (module != null) return module;
         } else {
-            String module = LocalArtifactCache.mavenModuleId(new File("libraries"), file);
+            String module = LocalArtifactCache.mavenModuleId(instanceRepository(), file);
             if (module != null) return module;
         }
         return file.getAbsoluteFile().getParentFile().getParentFile().getPath();

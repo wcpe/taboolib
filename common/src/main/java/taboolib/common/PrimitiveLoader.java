@@ -324,6 +324,7 @@ public class PrimitiveLoader {
     static File locateLibraryJar(String group, String name, String version) {
         String path = libraryPath(group, name, version, null);
         if (!RuntimeCache.isShared()) {
+            if (DependencySource.offline()) return LocalArtifactCache.findIn(new File(FILE_LIBS), path);
             File jar = new File(getLibraryFile(), path);
             return jar.isFile() ? jar : null;
         }
@@ -339,7 +340,9 @@ public class PrimitiveLoader {
         }
         for (String repo : repos) {
             File jar = RuntimeCache.resolve(RuntimeCache.repository(repo), path);
-            if (PrimitiveIO.validation(jar, new File(jar.getPath() + ".sha1"))) {
+            if (DependencySource.offline()) {
+                if (new File(jar.getPath() + ".sha1").isFile() && LocalArtifactCache.findIn(RuntimeCache.repository(repo), path) != null) return jar;
+            } else if (PrimitiveIO.validation(jar, new File(jar.getPath() + ".sha1"))) {
                 return jar;
             }
         }
@@ -396,7 +399,11 @@ public class PrimitiveLoader {
             PrimitiveIO.debug("共享空间已登记 {0} 但当前插件无法解析，回退为本插件注入。", ctx.fullNamespace);
         }
         // 2. 注入目标版本（可能为合并后的高版本）
-        boolean okReflex = injectLeaf(relocate, "reflex", ctx.targetVersion, isolated);
+        // 离线时先核对协商版本的整对构件，避免只注入其中一个就被缺包异常打断回退。
+        boolean available = !DependencySource.offline() || ctx.targetVersion.equals(ReflexVersion.VERSION)
+                || (locateLibraryJar(TABOOPROJECT_GROUP + ".reflex", "reflex", ctx.targetVersion) != null
+                && locateLibraryJar(TABOOPROJECT_GROUP + ".reflex", "analyser", ctx.targetVersion) != null);
+        boolean okReflex = available && injectLeaf(relocate, "reflex", ctx.targetVersion, isolated);
         boolean okAnalyser = okReflex && injectLeaf(relocate, "analyser", ctx.targetVersion, isolated);
         if (okReflex && okAnalyser) {
             SharedLibrarySpace.markInjected(registryKey);
@@ -434,9 +441,11 @@ public class PrimitiveLoader {
             // 非隔离模式：注入插件自己的类加载器，跨插件共享由服务端插件加载器组完成
             return load(REPO_REFLEX_LIST, group, name, version, false, true, relocate);
         }
+        // 离线缺包的提示需要传到调用方，不能在隔离加载失败时被吞掉。
+        File offlineJar = DependencySource.offline() ? downloadJar(REPO_REFLEX_LIST, group, name, version) : null;
         // 隔离模式：注入进程级共享加载器，IsolatedClassLoader 经共享查找兜底解析
         try {
-            File jarFile = downloadJar(REPO_REFLEX_LIST, group, name, version);
+            File jarFile = offlineJar != null ? offlineJar : downloadJar(REPO_REFLEX_LIST, group, name, version);
             if (jarFile == null) {
                 return false;
             }
@@ -477,6 +486,11 @@ public class PrimitiveLoader {
 
     private static File resolveJar(String[] repos, String group, String name, String version, boolean force) {
         String path = libraryPath(group, name, version, null);
+        if (DependencySource.offline()) {
+            File local = RuntimeCache.isShared() ? cachedJar(repos, path) : LocalArtifactCache.findIn(new File(FILE_LIBS), path);
+            if (local == null) throw DependencySource.missing(group + ":" + name + ":" + version);
+            return local;
+        }
         boolean snapshot = version.endsWith("-SNAPSHOT");
         if (RuntimeCache.isShared() && !snapshot) {
             // 本地发布的开发包也直接读取，重定位缓存键包含实时的源内容指纹。

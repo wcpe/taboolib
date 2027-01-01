@@ -4,6 +4,11 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import taboolib.common.classloader.IsolatedClassLoader;
+import taboolib.common.env.DependencyScope;
+import taboolib.common.env.aether.AetherResolver;
+import taboolib.common.env.legacy.Dependency;
+import taboolib.common.env.legacy.DependencyDownloader;
+import taboolib.common.env.legacy.Repository;
 
 import java.io.File;
 import java.io.IOException;
@@ -57,9 +62,11 @@ class RuntimeCacheProcessTest {
         }
         // 直接继承终端会绕过 Gradle 的测试日志级别。每个进程独立写文件，避免并发时管道写满。
         Path log = server.resolve("probe.log");
+        boolean runtime = overrides.containsKey("PROBE_RUNTIME");
+        String classpath = runtime ? System.getProperty("test.runtime.classpath") : String.join(File.pathSeparator, entries);
         ProcessBuilder process = new ProcessBuilder(new File(System.getProperty("java.home"), "bin/java").getPath(),
-                "-Xmx64m", "-Duser.home=" + home, "-Djava.io.tmpdir=" + server, "-cp", String.join(File.pathSeparator, entries),
-                Probe.class.getName(), remote).directory(server.toFile())
+                "-Xmx64m", "-Duser.home=" + home, "-Djava.io.tmpdir=" + server, "-cp", classpath,
+                (runtime ? RuntimeProbe.class : Probe.class).getName(), remote).directory(server.toFile())
                 .redirectErrorStream(true).redirectOutput(log.toFile());
         // 不继承宿主机的构建工具路径、凭据或给子 JVM 注入参数的环境变量。
         Map<String, String> env = process.environment();
@@ -309,6 +316,157 @@ class RuntimeCacheProcessTest {
         }
     }
 
+    @Test
+    void 配置优先级明确且拼写错误不会回落到开发来源() {
+        assertEquals(DependencySource.DEFAULT, DependencySource.select(null, null));
+        assertEquals(DependencySource.PRODUCTION, DependencySource.select(" production ", "offline"));
+        assertEquals(DependencySource.OFFLINE, DependencySource.select(" ", "OFFLINE"));
+        assertThrows(IllegalArgumentException.class, () -> DependencySource.select("unknown", null));
+    }
+
+    @Test
+    void 生产策略排除构建工具并允许共享预热和只读实例预热() throws Exception {
+        Path root = home.resolve("shared");
+        Path repo = home.resolve("remote");
+        jar(repo.resolve(PATH), 1);
+        Files.write(repo.resolve(PATH + ".sha1"), PrimitiveIO.getHash(repo.resolve(PATH).toFile()).getBytes(StandardCharsets.US_ASCII));
+        jar(home.resolve(".m2/repository").resolve(PATH), 2);
+        gradleJar(home.resolve(".gradle"));
+        String url = repo.toUri().toString();
+        Map<String, String> policy = Collections.singletonMap("TABOOLIB_DEPENDENCY_SOURCE", "production");
+        Process first = start("first", url, root, false, policy);
+        Process peer = start("peer", url, root, false, policy);
+        try {
+            await(first);
+            await(peer);
+        } finally {
+            first.destroyForcibly();
+            peer.destroyForcibly();
+        }
+        assertEquals(result("first"), result("peer"));
+        assertTrue(result("first").get(0).startsWith(root.toString()));
+        Files.delete(repo.resolve(PATH));
+        await(start("second", url, root, false, Collections.singletonMap("TABOOLIB_DEPENDENCY_SOURCE", "offline")));
+        assertEquals(result("first"), result("second"));
+        Path seed = home.resolve("seed/libraries").resolve(PATH);
+        jar(seed, 3);
+        boolean posix = Files.getFileStore(seed).supportsFileAttributeView("posix");
+        if (posix) Files.setPosixFilePermissions(seed.getParent(), java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            await(start("seed", url, root, false, policy));
+            assertEquals(seed.toString(), result("seed").get(0));
+        } finally {
+            if (posix) Files.setPosixFilePermissions(seed.getParent(), java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+        assertFalse(Files.exists(seed.resolveSibling("demo-1.jar.sha1")));
+        Files.write(seed, new byte[]{1});
+        await(start("seed", url, root, false, policy));
+        assertEquals(result("first"), result("seed"));
+    }
+
+    @Test
+    void 离线缺失不请求远端且仅报告坐标和预热操作() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger requests = new AtomicInteger();
+        server.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/private";
+            for (boolean instance : new boolean[]{true, false}) {
+                String dir = "missing-" + instance;
+                Map<String, String> env = new HashMap<>();
+                env.put("TABOOLIB_DEPENDENCY_SOURCE", "offline");
+                env.put("PROBE_MISSING", "true");
+                await(start(dir, url, null, instance, env));
+                assertEquals(0, requests.get());
+                for (String error : result(dir)) {
+                    assertTrue(error.contains("org.example:demo:"));
+                    assertTrue(error.contains("预热"));
+                    assertFalse(error.contains("private"));
+                    assertFalse(error.contains(home.toString()));
+                }
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void 离线传递解析器只读预热目录并拒绝缺失子依赖() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/private";
+            jar(home.resolve(".m2/repository").resolve(PATH), 2);
+            for (boolean instance : new boolean[]{false, true}) {
+                String name = "runtime-" + instance;
+                Path seed = home.resolve(name).resolve(instance ? "private-libs" : "libraries");
+                if (instance) {
+                    Files.createDirectories(seed);
+                    Files.write(seed.getParent().resolve("env.properties"), Collections.singletonList("file-libs=private-libs"));
+                }
+                for (String id : new String[]{"demo", "child"}) {
+                    String base = "org/example/" + id + "/1/" + id + "-1";
+                    jar(seed.resolve(base + ".jar"), 1);
+                    String dependency = id.equals("demo") ? "<dependencies><dependency><groupId>org.example</groupId>"
+                            + "<artifactId>child</artifactId><version>1</version></dependency></dependencies>" : "";
+                    String pom = "<project><modelVersion>4.0.0</modelVersion><groupId>org.example</groupId><artifactId>"
+                            + id + "</artifactId><version>1</version>" + dependency + "</project>";
+                    Files.write(seed.resolve(base + ".pom"), pom.getBytes(StandardCharsets.UTF_8));
+                }
+                Map<String, String> env = new HashMap<>();
+                env.put("TABOOLIB_DEPENDENCY_SOURCE", "offline");
+                env.put("PROBE_RUNTIME", "ready");
+                await(start(name, url, null, instance, env));
+                Files.delete(seed.resolve("org/example/child/1/child-1.jar"));
+                jar(home.resolve(".m2/repository/org/example/child/1/child-1.jar"), 2);
+                env.put("PROBE_RUNTIME", "missing");
+                await(start(name, url, null, instance, env));
+                assertEquals(0, requests.get());
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    public static class RuntimeProbe {
+        public static void main(String[] args) throws Exception {
+            boolean missing = "missing".equals(System.getenv("PROBE_RUNTIME"));
+            for (boolean legacy : new boolean[]{false, true}) {
+                try {
+                    if (legacy) {
+                        DependencyDownloader downloader = new DependencyDownloader(new File(PrimitiveSettings.FILE_LIBS));
+                        downloader.addRepository(new Repository(args[0]));
+                        downloader.setTransitive(true);
+                        if (downloader.loadDependency(downloader.getRepositories(),
+                                new Dependency("org.example", "demo", "1", DependencyScope.RUNTIME)).size() != 2) {
+                            throw new AssertionError("旧解析器丢失传递依赖");
+                        }
+                    } else {
+                        List<File> jars = new AetherResolver(args[0]).resolve("org.example:demo:1",
+                                Collections.singletonList(DependencyScope.COMPILE), true, true);
+                        if (jars.size() != 2 || !jars.contains(new File(RuntimeCache.isShared() ? "libraries" : PrimitiveSettings.FILE_LIBS, PATH))) {
+                            throw new AssertionError("解析器未使用预热构件");
+                        }
+                    }
+                    if (missing) throw new AssertionError("离线缺包不应成功");
+                } catch (IllegalStateException ex) {
+                    if (!missing || !ex.getMessage().contains("child") || !ex.getMessage().contains("预热")) throw ex;
+                }
+            }
+        }
+    }
+
     public static class Probe {
         public static void main(String[] args) throws Exception {
             // 模拟按需引导，配置类由父加载器提供，缓存逻辑由子加载器定义。
@@ -332,6 +490,37 @@ class RuntimeCacheProcessTest {
         }
 
         public static void run(String repo) throws Throwable {
+            if (System.getenv("PROBE_MISSING") != null) {
+                List<String> errors = new ArrayList<>();
+                for (String version : new String[]{"1", "2-SNAPSHOT"}) {
+                    try {
+                        PrimitiveLoader.downloadJar(new String[]{repo}, "org.example", "demo", version);
+                        throw new AssertionError("缺失构件应明确提示离线预热");
+                    } catch (IllegalStateException expected) {
+                        errors.add(expected.getMessage());
+                    }
+                }
+                try {
+                    PrimitiveLoader.injectLeaf(Collections.emptyList(), "analyser", "99", true);
+                    throw new AssertionError("隔离模式不应吞掉缺包提示");
+                } catch (IllegalStateException expected) {
+                    if (!expected.getMessage().contains("analyser:99")) throw expected;
+                }
+                PrimitiveLoader.SharedReflexContext context = new PrimitiveLoader.SharedReflexContext();
+                context.targetVersion = "99";
+                context.namespaceKey = "test";
+                context.fullNamespace = "test.reflex";
+                try {
+                    PrimitiveLoader.loadSharedReflexPair(context);
+                    throw new AssertionError("本地不存在反射库");
+                } catch (IllegalStateException expected) {
+                    if (!expected.getMessage().contains("预热") || !expected.getMessage().contains("reflex:"))
+                        throw new AssertionError("反射库缺失应保留预热提示", expected);
+                    if (context.targetVersion.equals("99")) throw new AssertionError("应先尝试回退自身版本");
+                }
+                Files.write(new File("result").toPath(), errors);
+                return;
+            }
             File jar = PrimitiveLoader.downloadJar(new String[]{repo}, "org.example", "demo", "1");
             if (jar == null) throw new AssertionError("未能从预期仓库解析测试依赖");
             // 仓库探测不能计为成功注入。模拟自举依赖的重复加载和重定位。

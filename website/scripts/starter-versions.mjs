@@ -1,7 +1,10 @@
-// 从四个官方仓库的最新正式版刷新插件生成器依赖版本。
-import {appendFileSync, readFileSync, writeFileSync} from 'node:fs'
+// 只解析候选，不直接覆盖站点推荐版本。
+import {appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, resolve} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
+import {lastPublished} from './starter-history.mjs'
+
+class ReleaseFailure extends Error {}
 
 export const KEYS = Object.freeze(['taboolib', 'plugin', 'ioc', 'iocPlugin'])
 export const REPOSITORIES = Object.freeze({
@@ -20,19 +23,19 @@ function sameKeys(value) {
 }
 
 export function parseVersion(value) {
-  if (typeof value !== 'string' || !VERSION.test(value)) throw new Error(`版本必须是 X.Y.Z 正式版本：${value ?? ''}`)
+  if (typeof value !== 'string' || !VERSION.test(value)) throw new Error(`版本必须是 X.Y.Z 正式版本`)
   return value
 }
 
 export function parseTag(tag) {
   const match = typeof tag === 'string' && TAG.exec(tag)
-  if (!match) throw new Error(`发布标签不是 vX.Y.Z 正式版本：${tag ?? ''}`)
+  if (!match) throw new Error(`发布标签不是 vX.Y.Z 正式版本`)
   return parseVersion(match[1])
 }
 
 export function compareVersions(left, right) {
-  const a = parseVersion(left).split('.').map(Number)
-  const b = parseVersion(right).split('.').map(Number)
+  const a = parseVersion(left).split('.').map(BigInt)
+  const b = parseVersion(right).split('.').map(BigInt)
   for (let index = 0; index < a.length; index++) {
     if (a[index] !== b[index]) return a[index] > b[index] ? 1 : -1
   }
@@ -91,31 +94,69 @@ export async function loadRelease(repository, fetchImpl = globalThis.fetch) {
   return response.json()
 }
 
-export async function refresh({
-  file = VERSION_FILE,
-  read = path => readFileSync(path, 'utf8'),
-  write = (path, data) => writeFileSync(path, data),
-  fetchRelease = loadRelease,
-} = {}) {
-  const baseline = validateBaseline(JSON.parse(String(await read(file))))
-  const releases = Object.fromEntries(await Promise.all(
-    KEYS.map(async key => [key, await fetchRelease(REPOSITORIES[key])]),
-  ))
-  const versions = resolveVersions(releases, baseline)
-  const changed = KEYS.some(key => versions[key] !== baseline[key])
-  if (changed) await write(file, JSON.stringify(versions, null, 2) + '\n')
-  return {changed, previous: baseline, versions}
+export const CANDIDATE = resolve(dirname(VERSION_FILE), '../../.tmp/starter-candidate.json')
+export const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+export const readVerified = () => {
+  const manifest = JSON.parse(readFileSync(VERSION_FILE, 'utf8'))
+  if (manifest.status !== 'verified' || !digest(manifest.providerSha256)) throw new Error('缺少已验证的推荐版本')
+  validateBaseline(manifest.components)
+  return manifest
 }
 
-function writeGithubOutput(result) {
-  if (!process.env.GITHUB_OUTPUT) return
-  appendFileSync(process.env.GITHUB_OUTPUT, `changed=${result.changed}\n`)
+export async function plan(previous, fetchRelease = loadRelease) {
+  const releases = {}
+  for (const key of KEYS) {
+    try {
+      releases[key] = await fetchRelease(REPOSITORIES[key])
+      releaseVersion(key, releases[key], previous.components[key])
+    } catch {
+      const tag = releases[key]?.tag_name
+      throw new ReleaseFailure(key + (typeof tag === 'string' && TAG.test(tag) ? ' ' + tag : '') + ' 正式版或附件不可用')
+    }
+  }
+  const components = resolveVersions(releases, previous.components)
+  const asset = providerAsset(releases.taboolib, components.taboolib)
+  const hash = /^sha256:([a-f0-9]{64})$/.exec(asset.digest)?.[1]
+  if (!hash || (components.taboolib === previous.components.taboolib && hash !== previous.providerSha256)) {
+    throw new ReleaseFailure('Provider ' + components.taboolib + ' 缺少有效摘要或同版本附件发生变化')
+  }
+  return {status: 'candidate', components, providerSha256: hash}
+}
+
+export function comparePublished(candidate, previous, published) {
+  const floor = validateBaseline(published.components)
+  for (const key of KEYS) {
+    if (compareVersions(candidate.components[key], floor[key]) < 0) {
+      throw new ReleaseFailure(key + ' ' + candidate.components[key] + ' 低于站点已发布版本 ' + floor[key])
+    }
+  }
+  if (candidate.components.taboolib === floor.taboolib && published.providerSha256 &&
+      candidate.providerSha256 !== published.providerSha256) throw new ReleaseFailure('已发布的 Provider 摘要不一致')
+  return {
+    changed: KEYS.some(key => candidate.components[key] !== floor[key]),
+    verify: KEYS.some(key => candidate.components[key] !== previous.components[key]),
+  }
+}
+
+export function report(text) {
+  console.log(text)
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n\n')
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const result = await refresh()
-  writeGithubOutput(result)
-  console.log(result.changed
-    ? `已刷新生成器正式依赖版本：${JSON.stringify(result.versions)}`
-    : '四个生成器正式依赖版本均无更新，跳过部署')
+  try {
+    rmSync(CANDIDATE, {force: true})
+    const previous = readVerified()
+    const candidate = await plan(previous)
+    const published = process.env.GITHUB_ACTIONS === 'true' ? await lastPublished(dirname(CANDIDATE)) : previous
+    const {changed, verify} = comparePublished(candidate, previous, published)
+    mkdirSync(dirname(CANDIDATE), {recursive: true})
+    writeFileSync(CANDIDATE, JSON.stringify(candidate))
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'changed=' + changed + '\nverify=' + verify + '\n')
+    report('候选版本 ' + JSON.stringify(candidate.components) + (changed ? '，与已发布版本不同' : '，版本无变化'))
+  } catch (error) {
+    const reason = error instanceof ReleaseFailure ? error.message : '无法核对已发布清单或写入候选'
+    report(reason + '，保留原推荐组合')
+    process.exitCode = 1
+  }
 }

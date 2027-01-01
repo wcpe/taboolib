@@ -83,15 +83,41 @@ GitHub Pages 的来源应为 GitHub Actions，自定义域名为 `taboolib.wcpe.
 模板、依赖版本和参数校验由 [TabooLib Starter](https://github.com/wcpe/taboolib-starter) 维护。[Starter Sync](https://github.com/wcpe/taboolib/actions/workflows/starter-sync.yml) 每天凌晨 04:37（北京时间，UTC 20:37）检查最新正式版，也可从 `main` 手动运行。定时任务可能延迟。配置了可选的跨仓通知后，Starter 在发布成功时还会主动触发一次检查。
 
 1. 仅接受比当前依赖更新的 `vX.Y.Z` 正式版，校验发布附件 SHA-256、包名、版本和入口。
-2. 更新 `website/vendor/` 中的版本包、`package.json` 与 `pnpm-lock.yaml`，按版本创建草稿 PR。同一版本已有 PR（含已关闭的 PR）时跳过。只推送了分支时，内容完全相同才补建 PR。
+2. 更新 `website/vendor/` 中的版本包、`package.json` 与 `pnpm-lock.yaml`，按版本创建草稿 PR。从 0.1.0 升级时，在草稿内一并撤下仅适用于该版本的补丁和配置。同一版本已有 PR（含已关闭的 PR）时跳过。只推送了分支时，内容完全相同才补建 PR。
 3. 目标仓库需允许 GitHub Actions 创建 PR。若 GitHub 要求批准机器人 PR 的工作流，先批准运行检查。核对 Tests 和 Docs Sync 后，手动以 squash 方式合并，之后由主线部署站点。请勿用 Docs Sync 的手动部署入口代替检查。
 
 在 `website/` 执行 `pnpm typecheck`、`pnpm build` 和 `pnpm test`。下载测试会比对浏览器生成的四种工程与同一预设的 ZIP。用 `pnpm test:scripts` 验证依赖同步和站点切换逻辑。
 
-### 生成器版本自动刷新边界
+### 哪组版本会出现在站点
 
-生成器使用的四个正式依赖版本保存在 [`static/starter-versions.json`](static/starter-versions.json)，键为 `taboolib`、`plugin`、`ioc` 和 `iocPlugin`。它们与文档示例版本分开维护：示例中的版本用于讲解某个已核验组合，生成器版本由 [`scripts/starter-versions.mjs`](scripts/starter-versions.mjs) 从四个 `wcpe` 官方仓库的 `releases/latest` 读取。脚本只接受严格的 `vX.Y.Z` 标签，禁止低于当前基线；框架发布还必须有同版本且状态为 `uploaded` 的 `TabooLibProvider-版本.jar` 附件。任一元数据异常时，刷新失败且不会生成可部署站点。
+[推荐清单](static/starter-versions.json)的 `components` 记录框架、构建插件、独立 IoC 和 IoC 构建插件，`toolchain` 记录 Kotlin、协程、Gradle Wrapper 和 JDK。`starter` 记录生成器版本、归档和适用补丁的摘要。`providerSha256`、`paper`、`projects` 分别记录正式附件摘要、测试服版本和四个预设 ZIP 的摘要。站点只接受 `verified` 清单。启动和构建前还会用实际安装的生成器重新生成预设并核对摘要。
 
-只有可信的 `main` 工作流会联网刷新版本：文档或网站推送、每日定时检查，以及框架发布工作流成功后的 `workflow_run`。普通 `main` 推送即使版本不变也照常构建部署；定时检查和发布回调在四个版本均无变化时直接跳过构建与部署。PR 构建和本地构建不调用刷新脚本，只使用提交中的基线文件；手动将 PR 产物发布到正式域名的流程和权限边界不变。
+1. 主线的 Docs Sync 查询四个官方仓库的最新正式发布。仅接受 `vX.Y.Z`，同时检查框架对应的唯一 Provider 附件、上传状态和 SHA-256。候选写在仓库的 `.tmp/` 中，状态为 `candidate`。
+2. 与仓库基线和上次成功发布的主线清单比较，拒绝降级。主线清单保存在 Actions 的 `starter-main` 产物中，保留 90 天。首次迁移或记录过期时，公开站点版本仅作为回退下限。无法确认基线时停止发布。定时任务和发布回调没有新组合时跳过部署。
+3. 候选与提交中的版本不同，就用文档站锁定的生成器逐个生成、解压、构建四种工程。检查解析到的依赖、测试结果、JAR 元数据、独立 IoC 分析和索引。在两个全新 Paper 实例分别验证带匹配 Provider 的共享包和无 Provider 的内嵌包。两个实例都检查启用、命令返回值和注入的服务实例。
+4. 全部通过后才在本次构建目录更新清单及入门示例。构建站点并验证浏览器预览、下载字节和手动接入示例。任一步失败都不部署，原站点继续服务。工作流不直接推送仓库。若要将线上清单同步到仓库，按下方步骤在独立分支验收并提交。
+5. PR 使用仓库锁定版本。涉及生成器、清单、验收逻辑或锁文件的改动要通过四工程实测，结果必须与提交的清单一致。PR 不自动发布。升级 Starter 的草稿需要维护者先核对新版本原生支持四项覆盖，再在草稿分支补交实测清单和对应示例。缺少原生能力时保持现有模板，不得把 0.1.0 补丁套用到新版。
 
-维护自动刷新逻辑时固定使用 Node.js 22、pnpm 10.32.1。离线回归可在 `website/` 执行 `node --test scripts/starter-versions.test.mjs`，它只断言内存中的解析、校验和写入结果，不访问 GitHub。需要手工核对公开发布元数据时，应在受信任的 `main` 工作树中执行 `node scripts/starter-versions.mjs`，确认输出的四键版本和 Provider 附件后再进行四种工程下载验收；不要把该命令作为 PR 或普通本地构建步骤。
+### 在本地复验
+
+使用 Node.js 22、pnpm 10.32.1、JDK 21、curl 和 unzip。在独立工作树的仓库根目录执行以下命令。准备测试服需要具备 Minecraft 服务端的使用许可。构建和实服会下载公开依赖。
+
+```bash
+pnpm --dir website install --frozen-lockfile
+./gradlew :e2e:harness:prepareE2eFull1201 -Pversion=6.5.0-e2e
+cd website
+node scripts/verify-starter.mjs --pinned
+pnpm typecheck
+pnpm test:scripts
+pnpm build
+pnpm test
+```
+
+若要验证新发布，改用以下两步替换上面的 `--pinned` 命令。本地以工作树基线为准。验收成功会更新工作树的推荐清单和入门示例。请检查差异，勿提交临时工程或原始日志。
+
+```bash
+node scripts/starter-versions.mjs
+node scripts/verify-starter.mjs --latest
+```
+
+生成器补丁只用于 0.1.0。验收会逐项尝试不同于默认值的版本，核对预览数据和 ZIP 都发生变化。仅检查站点与已有回执是否一致时，用 `node scripts/verify-starter.mjs --check`，无需启动测试服。

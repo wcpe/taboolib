@@ -2,7 +2,7 @@
 
 [TabooLib Starter](/starter/) 会在浏览器中生成可直接构建的 Kotlin Bukkit / Paper 插件工程。它不是一个运行时下载器：填写表单后，工程文件和 ZIP 都在浏览器本地生成，不会上传你的项目配置。
 
-本文对应 Starter 模板 `0.1.0`。站点使用下列正式版本生成示例工程。
+本文对应 Starter 模板 `0.1.0`。站点使用下列正式版本生成示例工程。每次更新组合前，先对候选版本生成的四种工程逐个解压和构建，再在 Paper 上验证插件启用、命令响应和服务注入。可以从[站点推荐清单](https://taboolib.wcpe.top/starter-versions.json)核对生成器、Provider 及四个预设 ZIP 的 SHA-256。自定义工程与预设的摘要不同。
 
 | 项目 | 版本 |
 | --- | --- |

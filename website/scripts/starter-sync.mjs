@@ -11,6 +11,8 @@ export const PACKAGE = '@wcpe/taboolib-starter'
 const VERSION = /^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}$/
 const MANIFEST = 'website/package.json'
 const LOCK = 'website/pnpm-lock.yaml'
+const WORKSPACE = 'website/pnpm-workspace.yaml'
+const PATCH = 'website/patches/@wcpe+taboolib-starter@0.1.0.patch'
 
 function run(command, ...args) {
   return execFileSync(command, args, {encoding: 'utf8'}).trim()
@@ -104,6 +106,14 @@ async function update(version, digest) {
   manifest.dependencies[PACKAGE] = 'file:vendor/' + filename(version)
   writeFileSync(path, data)
   writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n')
+  if (current === '0.1.0') {
+    // 只在升级草稿中撤去旧补丁，原生覆盖能力由独立的只读 PR 工作流验收。
+    const workspace = readFileSync(WORKSPACE, 'utf8')
+    const entry = "  '@wcpe/taboolib-starter@0.1.0': " + PATCH.slice('website/'.length) + '\n'
+    if (!workspace.includes(entry)) throw new Error('请核对旧版 Starter 补丁配置')
+    writeFileSync(WORKSPACE, workspace.replace(entry, ''))
+    unlinkSync(PATCH)
+  }
   execFileSync('pnpm', ['install', '--lockfile-only', '--no-frozen-lockfile', '--ignore-scripts'],
     {cwd: 'website', stdio: 'inherit'})
   unlinkSync(archive(current))
@@ -117,9 +127,10 @@ export function propose(version, digest, execute = run, read = readFileSync) {
   const ref = 'refs/heads/' + branch(version)
   const old = JSON.parse(execute('git', 'show', 'HEAD:' + MANIFEST))
   const paths = [archive(currentVersion(old)), path, MANIFEST, LOCK]
+  if (currentVersion(old) === '0.1.0') paths.push(WORKSPACE, PATCH)
   execute('git', 'add', '--', ...paths)
   const staged = execute('git', 'diff', '--cached', '--no-renames', '--name-only').split('\n')
-  if (staged.length !== 4 || !paths.every(file => staged.includes(file))) throw new Error('暂存区与预期的四个依赖文件不符')
+  if (staged.length !== paths.length || !paths.every(file => staged.includes(file))) throw new Error('暂存区与预期的依赖文件不符')
   const title = `chore(docs): 更新 TabooLib Starter 至 ${version}`
   const link = `https://github.com/${SOURCE}/releases/tag/v${version}`
   const git = (...args) => execute('git', '-c', 'credential.helper=!gh auth git-credential', ...args)
@@ -134,7 +145,7 @@ export function propose(version, digest, execute = run, read = readFileSync) {
     git('push', 'origin', `HEAD:${ref}`)
   }
   const body = `同步 [Starter v${version}](${link}) 的正式附件和 pnpm 锁文件。\n\n` +
-    `附件摘要为 \`${digest}\`。请检查 Docs Sync 的四种下载测试，确认后再手动合并。`
+    `附件摘要为 \`${digest}\`。请先在隔离环境完成四种工程验收并将更新后的推荐清单提交到此草稿。确认原生版本覆盖和 Docs Sync 通过后再手动合并。`
   return execute('gh', 'pr', 'create', '--repo', TARGET, '--draft', '--base', 'main',
     '--head', branch(version), '--title', title, '--body', body)
 }

@@ -60,9 +60,10 @@ test('已打开和已关闭的 PR 均不再创建', () => {
   assert.equal(alreadyProposed(version, () => '[]'), false)
 })
 
-test('只允许四个预期文件，同名分支必须内容相同才可补建草稿', () => {
+test('首次升级只额外允许移除旧补丁和对应配置，同名分支必须内容相同才可补建草稿', () => {
   const read = path => path === 'website/package.json' ? JSON.stringify(manifest(version)) : data
   const staged = ['website/package.json', 'website/pnpm-lock.yaml', 'website/' + filename(version), 'website/' + filename('0.1.0')]
+  staged.push('website/pnpm-workspace.yaml', 'website/patches/@wcpe+taboolib-starter@0.1.0.patch')
   let tree = 'different'
   const calls = []
   const execute = (...args) => {

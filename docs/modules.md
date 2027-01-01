@@ -90,7 +90,8 @@ dependencies {
 | 实体 AI 或寻路 | `Basic` + `Bukkit` + `BukkitNMSEntityAI` 或 `BukkitNavigation` | `SimpleAi`、`PathFinder` | 改实体目标或路径计算时才引入，普通实体事件不需要 NMS AI。 |
 | 关系数据库 | `Basic` + `Bukkit` + `Database` | `HostSQL`、`Table`、`ActionSelect` | 需要显式 SQL 表、查询、过滤和事务时选基础 `database`。见[数据库](database.md)。 |
 | 玩家简单键值 | `Basic` + `Bukkit` + `DatabasePlayer` | `PlayerDatabase`、`DataContainer` | 只按 UUID 存取少量字符串键值时选玩家数据库，不必上完整对象映射。 |
-| 玩家对象和自动保存 | `Basic` + `Bukkit` + `IOC` + `PtcObject` | `@Component`、`BeanScope.PLAYER`、`PlayerData` | 只做单例/原型组件时 `IOC` 足够；使用 `PlayerData` 持久化时再加 `PtcObject`，两套 PTC 实现仍然二选一。 |
+| 业务插件内部服务注入 | `Basic` + `Bukkit` + 独立构建插件 `top.wcpe.taboolib.ioc` | `@Service`、`@field:Inject` | 使用 Starter 的 IoC 预设。注解依赖为 `top.wcpe.taboolib.ioc:taboolib-ioc-annotation`，运行时由构建插件接管。 |
+| 玩家对象和自动保存 | `Basic` + `Bukkit` + `IOC` + `PtcObject` | `@Component`、`BeanScope.PLAYER`、`PlayerData` | 6.5.1 使用 `@Resource` 或 `PlayerData` 持久化时都应提供 `PtcObject`。两套 PTC 实现仍然二选一。 |
 | 对象持久化 | `Basic` + `Bukkit` + `PtcObject` | `persistentContainer`、`DataMapper`、`@Id` | 以 Kotlin 数据类建表、映射、分页和迁移时选 `PtcObject`；它与 `Ptc` 二选一。 |
 | 传统容器持久化 | `Basic` + `Bukkit` + `Ptc` | `ContainerBuilder`、`ContainerOperator` | 需要旧式容器和手动表结构操作时选 `Ptc`；新业务优先评估 `PtcObject`。 |
 | Redis 单机/集群 | `Basic` + `Bukkit` + `AlkaidRedis` 或 `LettuceRedis` | `RedisConfiguration`、`LettuceRedisClient` | 想用 Alkaid Redis API 选前者，已经围绕 Lettuce 生态或需要其客户端 API 时选后者。见[Redis](redis.md)。 |
@@ -252,6 +253,8 @@ dependencies {
 `Ptc` 和 `PtcObject` 都提供 Persistent Container 相关 API，业务工程不要同时安装两者。需要手动声明表结构、使用传统 `ContainerOperator` 时选 `Ptc`；需要从数据类建表、使用 `DataMapper`、集合映射或 SQL 迁移时选 `PtcObject`。两者都依赖 `Database` 和 `Basic` 的配置能力。
 
 ### 框架 IoC 不等于外部 IoC
+
+给命令注入问候服务时，按 [Starter 的 IoC 选型表](starter.md#5-独立-taboolib-ioc-与-database-ioc-不是一回事)使用独立 `taboolib-ioc` 和 `top.wcpe.taboolib.ioc.annotation` 下的注解。管理玩家会话时，选择 `install(IOC, PtcObject, Bukkit)`，使用 `taboolib.expansion.ioc.annotation` 下的 `@Component` 和 `@Resource`。6.5.1 的注入路径要解析 `DataMapper`，由 `PtcObject` 提供。持久化另需数据库配置，见[手动接入示例](getting-started.md#按需选择依赖注入)。
 
 `IOC` 预设安装的是 `database-ioc`，通过 `@Component`、`@Resource`、`BeanScope` 和玩家作用域管理 TabooLib 自己扫描到的类。它不会自动接管 Spring/Koin/Guice 的 Bean，也不会把外部容器的对象自动变成 TabooLib Bean。两套 IoC 需要明确边界和生命周期。
 

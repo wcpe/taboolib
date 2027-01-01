@@ -18,6 +18,8 @@
 
 从 6.5.0 起，Provider 和共享插件使用固定包名 `taboolib.kotlin` 与 `taboolib.kotlinx.coroutines`。如果旧共享包仍引用 `kotlin2321` 等版本化包名，请按[迁移说明](provider.md#迁移到固定包名)重新构建，并与 Provider 一起替换。新项目直接使用下方配置。
 
+独立内嵌、独立按需加载和历史回退包默认使用版本化包名。共享瘦包使用固定包名时，版本仍影响可调用的 API。升级前核对[打包模式与迁移步骤](provider.md#迁移到固定包名)。
+
 ## 配置构建
 
 先把 WCPE 插件仓库放进 `settings.gradle.kts` 的 `pluginManagement`。如果项目已经有这个块，把仓库合入原有配置。
@@ -98,6 +100,25 @@ object Greeting : Plugin() {
 ```
 
 保留一个直接继承 `Plugin` 的业务入口。共享模式会生成 `dev.example.greeting.Greeting__TabooLibMain` 作为 Bukkit 的启动类，并自动写出 `plugin.yml` 和对 `TabooLib` 的强依赖。请将这个生成类名留给构建插件，移除模板里重复的手写平台描述文件。
+
+## 按需选择依赖注入
+
+上面的最小工程不需要容器。如果需要给命令注入业务服务，选择 Starter 的独立 `taboolib-ioc`。如果要管理每位玩家的对象或保存数据，选择框架的 `database-ioc`。先看[两套 IoC 的依赖和注解对照](starter.md#5-独立-taboolib-ioc-与-database-ioc-不是一回事)。
+
+- **业务服务注入**。先在上述 `settings.gradle.kts` 的插件仓库过滤器中追加 `includeGroup("top.wcpe.taboolib.ioc")`。再在业务工程的 `repositories` 中新增同一个 `maven-releases` 仓库并放行此组，供注解与运行时依赖解析。按[已有工程迁移步骤](starter.md#6-修改已有工程)应用 `top.wcpe.taboolib.ioc` 构建插件，启用 `autoTakeover(true)` 并添加 `top.wcpe.taboolib.ioc:taboolib-ioc-annotation` 编译依赖。用 `top.wcpe.taboolib.ioc.annotation.Service` 标记服务，用同包的 `@field:Inject` 注入。独立 IoC 运行时随业务插件隔离，安装 Provider 不会替你安装它。
+- **玩家作用域**。将示例改成 `install(Basic, Bukkit, IOC, PtcObject)`，用 `taboolib.expansion.ioc.annotation.Component` 和同包的 `@Resource`。只保留在线会话状态时，可以这样定义组件：
+
+```kotlin
+import taboolib.expansion.ioc.annotation.Component
+import taboolib.expansion.ioc.bean.BeanScope
+
+@Component(BeanScope.PLAYER)
+class PlayerSession {
+    var greetings = 0
+}
+```
+
+这个计数随玩家退出清理，不会自动保存到数据库。6.5.1 解析 `@Resource` 字段时会先检查 `DataMapper`，因此即使只注入普通对象也要提供 `PtcObject`。要持久化，请按[玩家数据指南](../module/database/database-ioc/README.md)实现 `PlayerData`、配置存储。不要同时安装 `Ptc` 和 `PtcObject`。
 
 ## 构建和验收
 

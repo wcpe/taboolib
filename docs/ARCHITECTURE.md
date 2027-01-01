@@ -2,6 +2,8 @@
 
 本文面向修改框架、接入共享提供者和排查运行时问题的开发者。构建命令见第 7、8 节，线上发布版本见 [GitHub Releases](https://github.com/wcpe/taboolib/releases)。文中保留的历史实测只描述当时的环境。
 
+> **适用范围**　本页描述 `main` 的实现。当前正式版为 [6.5.1](https://github.com/wcpe/taboolib/releases/tag/v6.5.1)。主线已取消框架自动统计，增加了依赖来源策略和 Provider 诊断命令，这三项尚未包含在 6.5.1 中。安装和迁移请按[已发布构件的说明](provider.md)核对。
+
 ## 1. 定位与要解决的核心问题
 
 TabooLib 为 Minecraft Java 版插件提供跨平台能力。理解一次启动时，可以依次检查类由哪个加载器定义、插件使用哪些模块、当前任务属于哪个插件和哪个线程。
@@ -166,6 +168,8 @@ Minecraft 语言源文件以语言名到文件的映射存入 `minecraft_languag
 
 ### 4.2.2 选择运行时依赖来源
 
+**主线功能，6.5.1 尚不支持。** 在 6.5.1 中，若要跳过构建工具缓存，可使用上一节的实例模式。它仍允许下载依赖。
+
 启动前用 JVM 参数 `-Dtaboolib.dependency.source=production` 或环境变量 `TABOOLIB_DEPENDENCY_SOURCE=production` 指定策略。非空 JVM 参数优先。取值不区分大小写，未知值会报错。此设置和 `taboolib.cache.mode` 分别决定允许的来源和存储范围。
 
 | 来源策略 | 共享缓存模式 | 实例缓存模式 |
@@ -263,9 +267,9 @@ private val pending = nmsFieldPresent<PlayerConnection, Vec3D>("awaitingPosition
 
 ### 6.2 重定位命名规则
 
-共享提供者和共享瘦包在 `version.properties` 中写入 `kotlin-relocation=shared`。Kotlin 引用固定映射到 `taboolib.kotlin.*`，协程引用映射到 `taboolib.kotlinx.coroutines.*`。提供者根据自己的版本配置解析依赖，消费者保留编译版本信息。框架 API 签名、类探测字符串、启动预热和按需补齐的模块都要使用相同的包名。
+从 6.5.0 开始，Provider 和使用配套构建插件生成的共享瘦包在 `version.properties` 中写入 `kotlin-relocation=shared`。Kotlin 引用固定映射到 `taboolib.kotlin.*`，协程引用映射到 `taboolib.kotlinx.coroutines.*`。提供者根据自己的版本配置解析依赖，消费者保留编译版本信息。框架 API 签名、类探测字符串、启动预热和按需补齐的模块都要使用相同的包名。
 
-独立内嵌包、按需加载的独立包和回退包沿用版本化规则。仅凭 `skip-taboolib-relocate=true` 无法区分共享提供者和回退包。`PrimitiveSettings.formatVersion()` 去掉版本中的点、下划线和连字符。下表仅列出版本化示例。
+6.4.x 等历史共享包、独立内嵌包、按需加载的独立包和自带引导的回退包默认使用版本化包名。首次切换到固定包名时，按[共享插件迁移步骤](provider.md#迁移到固定包名)重建全部旧共享消费者，再和 Provider 一起停服替换。仅凭 `skip-taboolib-relocate=true` 无法区分共享提供者和回退包。`PrimitiveSettings.formatVersion()` 去掉版本中的点、下划线和连字符。下表仅列出版本化示例。
 
 | Kotlin | 协程 | Kotlin 包 | 协程包 |
 |---|---|---|---|
@@ -298,7 +302,7 @@ skip-kotlin-relocate=false
 ### 6.4 如何检查 Kotlin 环境
 
 1. 读取实际 jar 的版本配置。共享部署先检查提供者，再检查消费者字节码引用的 Kotlin 与协程包名。
-2. 检查 [TabooLib](https://github.com/wcpe/taboolib/blob/main/common/src/main/java/taboolib/common/TabooLib.java) 的探测目标。源码中 `isKotlinEnvironment()` 和 `isKotlinCoroutinesEnvironment()` 分别通过 `ClassAppender.getClassLoader()` 查找 `kotlin.Lazy` 和 `kotlinx.coroutines.CoroutineScope`。打包时这些字符串可以一同重定位，Provider 实际探测的是对应版本包中的类。
+2. 检查 [TabooLib](https://github.com/wcpe/taboolib/blob/main/common/src/main/java/taboolib/common/TabooLib.java) 的探测目标。源码中 `isKotlinEnvironment()` 和 `isKotlinCoroutinesEnvironment()` 分别通过 `ClassAppender.getClassLoader()` 查找 `kotlin.Lazy` 和 `kotlinx.coroutines.CoroutineScope`。打包时这些字符串可以一同重定位，已核对正式版成品，6.5.0 和 6.5.1 的 Provider 探测 `taboolib.kotlin.Lazy` 和 `taboolib.kotlinx.coroutines.CoroutineScope`，6.4.7 则探测 `kotlin2321.Lazy` 和 `kotlin2321x.coroutines181.CoroutineScope`。
 3. 若标准库可见而协程缺失，检查打包模式和下载开关。共享包与提供者须采用同一种包名规则，并核对所用 API 的二进制兼容性。独立包可自行补齐目标版本，旧独立包需要重新构建才能使用分开探测和加载的逻辑。
 4. 保留 `RuntimeEnv.warmupKotlinCoroutines()`。启动阶段预热能避免 `Dispatchers` 或 `CoroutineExceptionHandler` 在登录异步线程首次初始化时使用不合适的类加载上下文。
 
@@ -403,7 +407,7 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 
 #### 共享模式的限制
 
-- 对齐共享插件与提供者的 Kotlin、协程版本。版本号决定重定位后的类名，入口不校验版本也无法弥补命名空间不匹配。
+- 先核对包名，再核对 API 兼容性。新共享包固定引用 `taboolib.kotlin` 和 `taboolib.kotlinx.coroutines`，版本号表示编译或运行库基线。若消费者调用了提供者缺少的 API，包名一致也可能在调用时报错。只有采用版本化重定位时，版本号才参与生成目标类名。
 - 模块级 `@Awake` 可能在多个插件的生命周期中执行。监听器注册和共享单例初始化需考虑重复执行。
 - `Reflex.clearCaches()` 会影响共享缓存。消费者关闭时从上下文注册表和调用栈缓存移除。首个上下文仍承担模板和默认上下文职责，替换提供者时应重启进程。
 - 在模块初始化期间直接写上下文状态，可能只影响首个插件。需要逐插件生效的逻辑应登记为生命周期任务。
@@ -591,7 +595,7 @@ JDK 21 下运行 `./gradlew checkBinaryApi`。根项目的 `check`、`build` 以
 
 任务只用旧版 `common` 编译一个 Java 8 消费者，在独立类加载器中只放入该消费者和候选 Provider，验证返回值、未处理语义及实际类来源。共享入口原有的版本策略保持不变。未引用破坏项的调用方通常可保留原 JAR，具体插件仍应实服回归。
 
-6.5.1 之后框架移除了自动统计。直接引用 `BukkitMetrics` 或其图表类的插件需移除相关调用，或显式安装 `minecraft-metrics`，改用 `taboolib.module.metrics.Metrics` 和相应图表类，再重新编译。无统计需求的插件无需添加依赖。
+取消自动统计的改动已合入 `main`，尚未正式发布。6.5.1 的 Bukkit 引导仍会初始化统计，迁移方式见[统计说明](minecraft-tools.md#metricsbstats-自定义图表)。直接引用 `BukkitMetrics` 或其图表类的插件需移除相关调用，或显式安装 `minecraft-metrics`，改用 `taboolib.module.metrics.Metrics` 和相应图表类，再重新编译。无统计需求的插件无需添加依赖。
 
 ##### 更新流程
 

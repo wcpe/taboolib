@@ -10,7 +10,9 @@
 install(IOC, PtcObject, Bukkit)
 ```
 
-只使用单例或原型组件时，`install(IOC, Bukkit)` 即可。等价的原始模块名组合为：
+6.5.1 在解析 `@Resource` 时会先访问 `DataMapper`，即使只注入普通组件也请带上 `PtcObject`。单纯注册不需要字段注入或持久化的组件时可以只安装 `IOC` 与平台。使用 Starter 独立 IoC 的 `@Service` 和 `@field:Inject` 时，按[独立 IoC 接入说明](../../../docs/starter.md#生成器-ioc-示例)配置。
+
+上方包含 `PtcObject` 的组合等价于以下原始模块名配置。
 
 ```kotlin
 install(arrayOf("database-ioc", "database-ptc-object", "database", "basic-configuration"), Bukkit)

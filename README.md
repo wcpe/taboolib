@@ -54,6 +54,8 @@ Gradle 插件 ID 为 `top.wcpe.taboolib`，框架模块坐标形如 `top.wcpe.ta
 
 ## 查看共享运行时状态
 
+> **主线功能，尚未发布。** 6.5.1 的 Provider 没有下列命令。使用正式版时，请按[安装与验收](docs/provider.md#安装与验收)检查插件和启动日志。
+
 在 Bukkit 系列服务端（包括 Paper 和 Folia）安装共享 Provider 后，输入 `/taboolib` 即可查看运行概况。需要明细时，输入 `/taboolib help` 查看分组帮助，或按 Tab 补全一级子命令。本机控制台省略开头的 `/`。玩家需要 `taboolib.diagnostics` 权限，默认授予管理员。代理端和独立插件不注册此命令。
 
 | 分类 | 命令 | 用途 |

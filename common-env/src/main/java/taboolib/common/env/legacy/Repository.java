@@ -3,6 +3,7 @@ package taboolib.common.env.legacy;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.xml.sax.SAXException;
+import taboolib.common.DependencySource;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.PrimitiveSettings;
 import taboolib.common.RelocationOutput;
@@ -92,6 +93,7 @@ public class Repository extends AbstractXmlParser {
     }
 
     private void downloadFile(Dependency dep, String ext, File out, File checksum) throws IOException {
+        if (DependencySource.offline()) throw DependencySource.missing(dep + ":" + ext);
         // 不打印仓库地址，避免将凭据及本地目录暴露到控制台。
         PrimitiveIO.println("正在下载依赖 {0}（{1}）", dep, ext);
         try {
@@ -106,6 +108,7 @@ public class Repository extends AbstractXmlParser {
      * 如果在 pom 中没有指定依赖项的最新版本，则设置依赖项的最新版本
      */
     public void getLatestVersion(Dependency dep) throws IOException {
+        if (DependencySource.offline()) throw DependencySource.missing(dep.toString());
         try (InputStream ins = new URL(String.format("%s/%s/%s/maven-metadata.xml", getUrl(), dep.getGroupId().replace('.', '/'), dep.getArtifactId())).openStream()) {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);

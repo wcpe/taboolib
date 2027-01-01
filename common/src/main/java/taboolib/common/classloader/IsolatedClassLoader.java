@@ -88,6 +88,7 @@ public class IsolatedClassLoader extends URLClassLoader {
         excludedClasses.add("taboolib.common.PrimitiveIO");
         // 引导和运行时注入可能由不同加载器执行，统计必须汇入同一份框架。
         excludedClasses.add("taboolib.common.CacheStatistics");
+        excludedClasses.add("taboolib.common.DependencySource");
         excludedClasses.add("taboolib.common.PrimitiveSettings");
         excludedClasses.add("taboolib.common.SharedFrameworkCheck");
         excludedClasses.add("taboolib.common.platform.Platform");

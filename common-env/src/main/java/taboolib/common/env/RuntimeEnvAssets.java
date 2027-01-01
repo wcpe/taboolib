@@ -3,6 +3,7 @@ package taboolib.common.env;
 import org.jetbrains.annotations.NotNull;
 import org.tabooproject.reflex.ClassAnnotation;
 import org.tabooproject.reflex.ReflexClass;
+import taboolib.common.DependencySource;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.PrimitiveSettings;
 
@@ -63,6 +64,7 @@ public class RuntimeEnvAssets {
         if (file.exists() && PrimitiveIO.getHash(file).equals(hash)) {
             return;
         }
+        if (DependencySource.offline()) throw DependencySource.missing("assets:" + hash);
         if (!file.getParentFile().exists()) {
             file.getParentFile().mkdirs();
         }

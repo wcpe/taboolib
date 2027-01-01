@@ -40,6 +40,9 @@ public final class LocalArtifactCache {
 
     /** 传入 Maven 仓库相对路径。返回原文件，未命中或不能确定具体版本时返回空。 */
     public static File find(String path) {
+        if (DependencySource.CURRENT != DependencySource.DEFAULT) {
+            return find(path, new File("libraries"));
+        }
         File found = find(path, Roots.MAVEN, Roots.GRADLE, Roots.GRADLE_READ_ONLY);
         // 已预热的旧服、离线安装包仍可就地使用原有依赖，绝不将其推送给其他实例。
         if (found == null) return find(path, new File("libraries"));
@@ -49,6 +52,9 @@ public final class LocalArtifactCache {
 
     /** 跨仓库、跨版本去重，同一个模块的不同分类器和扩展名仍可分别加载。 */
     public static String moduleId(File file) {
+        if (DependencySource.CURRENT != DependencySource.DEFAULT) {
+            return mavenModuleId(new File("libraries"), file);
+        }
         String id = moduleId(file, Roots.MAVEN, Roots.GRADLE, Roots.GRADLE_READ_ONLY);
         return id != null ? id : mavenModuleId(new File("libraries"), file);
     }
@@ -90,6 +96,11 @@ public final class LocalArtifactCache {
         if (artifact <= 0) return null;
         String group = relative.subpath(0, artifact).toString().replace(File.separatorChar, '.');
         return moduleId(group, relative.getName(artifact).toString(), relative.getName(artifact + 1).toString(), file.getName());
+    }
+
+    /** 离线读取指定的自管仓库或实例目录，复用固定版本、摘要及文件结构校验。 */
+    public static File findIn(File directory, String path) {
+        return find(path, directory);
     }
 
     static File find(String path, File maven, File... caches) {

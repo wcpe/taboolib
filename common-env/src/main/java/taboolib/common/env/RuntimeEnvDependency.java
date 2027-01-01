@@ -9,10 +9,11 @@ import org.jetbrains.annotations.Nullable;
 import org.tabooproject.reflex.ClassAnnotation;
 import org.tabooproject.reflex.ReflexClass;
 import taboolib.common.ClassAppender;
+import taboolib.common.DependencySource;
 import taboolib.common.LocalArtifactCache;
 import taboolib.common.PrimitiveIO;
-import taboolib.common.RuntimeCache;
 import taboolib.common.PrimitiveSettings;
+import taboolib.common.RuntimeCache;
 import taboolib.common.env.aether.AetherResolver;
 import taboolib.common.env.legacy.Artifact;
 import taboolib.common.env.legacy.Dependency;
@@ -22,6 +23,8 @@ import taboolib.common.env.legacy.Repository;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -151,7 +154,7 @@ public class RuntimeEnvDependency {
         // 使用 Aether 处理依赖
         if (isAetherFound) {
             // 非传递依赖的本地路径是确定的，热启动时无需为每个插件重复构建 Aether 依赖图。
-            if (!transitive) {
+            if (!transitive && !DependencySource.offline()) {
                 Artifact artifact = new Artifact(url);
                 File localFile = RuntimeCache.isShared()
                         ? LocalArtifactCache.find(artifact.findFile(null).getPath())
@@ -191,7 +194,7 @@ public class RuntimeEnvDependency {
             downloader.injectClasspath(Collections.singleton(dep));
             return;
         }
-        if (RuntimeCache.isShared() && RuntimeCache.isDefaultLibrary(baseDir)) {
+        if (DependencySource.offline() || (RuntimeCache.isShared() && RuntimeCache.isDefaultLibrary(baseDir))) {
             // 由下载器统一处理主构件和传递依赖的本地 POM，避免额外访问远程仓库。
             downloader.injectClasspath(downloader.loadDependency(downloader.getRepositories(), dep));
             return;
@@ -220,9 +223,32 @@ public class RuntimeEnvDependency {
         if (url == null) {
             return;
         }
+        if (DependencySource.offline() && !isLocal(url)) throw DependencySource.missing("taboolib:dependency.json");
+        String json;
         try (InputStream inputStream = url.openStream()) {
-            String json = PrimitiveIO.readFully(inputStream, StandardCharsets.UTF_8);
-            loadFromJson(json);
+            json = PrimitiveIO.readFully(inputStream, StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            if (DependencySource.offline()) throw DependencySource.missing("taboolib:dependency.json");
+            throw ex;
+        }
+        loadFromJson(json);
+    }
+
+    /** 带主机名的文件地址可能通过网络打开，压缩包也要验证内层地址。 */
+    static boolean isLocal(URL url) {
+        try {
+            URI uri = url.toURI();
+            if ("jar".equalsIgnoreCase(uri.getScheme())) {
+                String archive = uri.getRawSchemeSpecificPart();
+                int entry = archive.indexOf("!/");
+                if (entry < 0) return false;
+                uri = new URI(archive.substring(0, entry));
+            }
+            String path = uri.getPath();
+            return "file".equalsIgnoreCase(uri.getScheme()) && uri.getRawAuthority() == null
+                    && path != null && path.startsWith("/") && !path.startsWith("//") && path.indexOf('\\') < 0;
+        } catch (URISyntaxException ignored) {
+            return false;
         }
     }
 

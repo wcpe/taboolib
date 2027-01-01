@@ -164,6 +164,22 @@ Minecraft 语言源文件以语言名到文件的映射存入 `minecraft_languag
 
 设置 `TABOOLIB_CACHE_MODE=instance` 后，依赖使用实例的 `libraries/`，重定位沿用原有路径，跳过 Maven 和 Gradle 探测。旧配置中明确指定非默认 `file-libs` 时也默认保留实例行为。设置 `TABOOLIB_CACHE_MODE=shared` 可显式启用共享。JVM 参数 `-Dtaboolib.cache.mode` 和 `-Dtaboolib.cache.root` 分别优先于对应环境变量。该模式只控制磁盘缓存，与同一进程内的 `shared-space` 类加载设置独立。
 
+### 4.2.2 选择运行时依赖来源
+
+启动前用 JVM 参数 `-Dtaboolib.dependency.source=production` 或环境变量 `TABOOLIB_DEPENDENCY_SOURCE=production` 指定策略。非空 JVM 参数优先。取值不区分大小写，未知值会报错。此设置和 `taboolib.cache.mode` 分别决定允许的来源和存储范围。
+
+| 来源策略 | 共享缓存模式 | 实例缓存模式 |
+|---|---|---|
+| `default`（未配置） | 保持上面的 Maven、Gradle、实例预热目录和自管仓库顺序 | 保持原有实例目录和解析器行为 |
+| `production` | 跳过构建工具仓库，先只读查找本服 `libraries/` 的固定版本，再用自管共享仓库，允许从配置的仓库下载 | 继续使用实例目录，允许下载 |
+| `offline` | 和生产策略使用相同的本地来源，缺包或校验失败时不下载 | 只接受实例目录中已准备好的依赖 |
+
+生产策略保留各解析器对快照和动态版本的原有处理。离线时请使用固定版本，不查询快照时间戳或远端版本。预热目录按 Maven 相对路径存放原始 JAR 和 POM，存在校验文件时校验摘要。不要把开发仓库显式配置为部署仓库或用作预热目录。共享根目录仍需可写以存放锁和重定位结果，不可写会回退到实例模式。
+
+离线部署前，在可信环境用 `production`、相同的仓库配置和缓存模式启动全部插件并触发所需功能。保留该实例和自管仓库中的构件、校验文件、传递依赖的 POM 以及所需的资源，再切换到 `offline` 重启。若提示缺包，按提示坐标补齐后重试。不同仓库或解析器的缓存不能直接互换。
+
+离线限制覆盖框架引导、共享模块补全、运行时依赖解析和运行时资源注解。它不拦截业务插件、服务端或其他组件自行发起的网络请求，也不禁止本地重定位和生成缓存。
+
 ### 4.3 两个配置文件
 
 先检查实际运行的 jar 内 `META-INF/taboolib/` 下的文件。下表描述 [PrimitiveSettings](https://github.com/wcpe/taboolib/blob/main/common/src/main/java/taboolib/common/PrimitiveSettings.java) 在没有额外配置覆盖时的行为。`common/default-settings/` 中的示例值与 Provider 构建时生成的配置可以不同。

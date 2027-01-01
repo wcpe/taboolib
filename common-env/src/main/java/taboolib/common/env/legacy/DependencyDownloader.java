@@ -7,14 +7,15 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
 import taboolib.common.ClassAppender;
+import taboolib.common.DependencySource;
 import taboolib.common.LocalArtifactCache;
 import taboolib.common.PrimitiveIO;
 import taboolib.common.PrimitiveSettings;
 import taboolib.common.RuntimeCache;
 import taboolib.common.TabooLib;
 import taboolib.common.env.DependencyRelocator;
-import taboolib.common.env.DependencyStatistics;
 import taboolib.common.env.DependencyScope;
+import taboolib.common.env.DependencyStatistics;
 import taboolib.common.env.JarRelocation;
 
 import javax.xml.parsers.DocumentBuilder;
@@ -114,6 +115,21 @@ public class DependencyDownloader extends AbstractXmlParser {
     }
 
     private File resolveFile(Collection<Repository> sources, Dependency dep, String ext) throws IOException {
+        if (DependencySource.offline()) {
+            String path = dep.path(ext);
+            if (useSharedCache()) {
+                File seed = LocalArtifactCache.find(path);
+                if (seed != null) return seed;
+                for (Repository source : sources) {
+                    File local = LocalArtifactCache.findIn(source.cacheDirectory(), path);
+                    if (local != null) return local;
+                }
+            } else if (baseDir != null) {
+                File local = LocalArtifactCache.findIn(baseDir, path);
+                if (local != null) return local;
+            }
+            throw DependencySource.missing(dep + ":" + ext);
+        }
         File cached = LocalArtifactCache.find(dep.path(ext));
         if (cached != null) {
             return cached;
@@ -178,7 +194,7 @@ public class DependencyDownloader extends AbstractXmlParser {
             }
             File file;
             try {
-                if (useSharedCache()) {
+                if (DependencySource.offline() || useSharedCache()) {
                     file = resolvedJars.get(dep);
                     if (file == null || !file.isFile()) {
                         file = resolveFile(repositories, dep, "jar");
@@ -217,7 +233,7 @@ public class DependencyDownloader extends AbstractXmlParser {
         if (repositories.isEmpty()) {
             throw new IllegalArgumentException("No repositories specified");
         }
-        if (useSharedCache()) {
+        if (DependencySource.offline() || useSharedCache()) {
             return loadShared(repositories, dependency);
         }
         // 检查依赖版本
@@ -275,7 +291,7 @@ public class DependencyDownloader extends AbstractXmlParser {
      * 解析依赖列表及其传递依赖。
      */
     public Set<Dependency> loadDependency(List<Repository> repositories, List<Dependency> dependencies) throws IOException {
-        if (!useSharedCache()) {
+        if (!DependencySource.offline() && !useSharedCache()) {
             baseDir.mkdirs();
         }
         Set<Dependency> downloaded = new HashSet<>();

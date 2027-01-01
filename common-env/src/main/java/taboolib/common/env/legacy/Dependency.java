@@ -2,6 +2,7 @@ package taboolib.common.env.legacy;
 
 import org.jetbrains.annotations.Nullable;
 import org.w3c.dom.Element;
+import taboolib.common.DependencySource;
 import taboolib.common.env.DependencyScope;
 
 import java.io.File;
@@ -84,6 +85,7 @@ public class Dependency extends AbstractXmlParser {
      */
     public void checkVersion(Collection<Repository> repositories, File baseDir) throws IOException {
         if (getVersion() == null) {
+            if (DependencySource.offline()) throw DependencySource.missing(toString());
             // 获取本地最新版本
             DependencyVersion installedLatestVersion = getInstalledLatestVersion(baseDir);
             // 是否检查更新

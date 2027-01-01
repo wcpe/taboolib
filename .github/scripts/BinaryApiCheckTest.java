@@ -81,4 +81,81 @@ class BinaryApiCheckTest {
         assertThrows(IllegalStateException.class, () -> BinaryApiCheck.verifyBaseline(lock, Map.of()));
         assertThrows(IllegalStateException.class, () -> BinaryApiCheck.verifyBaseline(lock, Map.of("common", lock)));
     }
+
+    // 按真实类文件读取继承关系，不把父接口方法复制到公开入口上。
+    private Map<String, BinaryApiCheck.Type> hierarchy(String base, int method, boolean extend) throws IOException {
+        Path file = Files.createTempFile(dir, "hierarchy", ".jar");
+        try (var jar = new JarOutputStream(Files.newOutputStream(file))) {
+            var parent = new ClassWriter(0);
+            parent.visit(V1_8, ACC_INTERFACE | ACC_ABSTRACT | (base.contains("library/") ? ACC_PUBLIC : 0),
+                    base, null, "java/lang/Object", null);
+            if (method != 0) {
+                var read = parent.visitMethod(method, "read", "()I", null, null);
+                if ((method & ACC_ABSTRACT) == 0) {
+                    read.visitCode();
+                    read.visitInsn(ICONST_1);
+                    read.visitInsn(IRETURN);
+                    read.visitMaxs(1, 1);
+                }
+                read.visitEnd();
+            }
+            parent.visitEnd();
+            jar.putNextEntry(new JarEntry(base + ".class"));
+            jar.write(parent.toByteArray());
+            var api = new ClassWriter(0);
+            api.visit(V1_8, ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT, "taboolib/Api", null,
+                    "java/lang/Object", extend ? new String[]{base} : null);
+            api.visitEnd();
+            jar.putNextEntry(new JarEntry("taboolib/Api.class"));
+            jar.write(api.toByteArray());
+        }
+        return BinaryApiCheck.read(file);
+    }
+
+    @Test void 公开入口继承的默认方法消失时必须阻断() throws Exception {
+        for (String parent : List.of("taboolib/Hidden", "taboolib/library/Parent")) {
+            var old = hierarchy(parent, ACC_PUBLIC, true);
+            var next = hierarchy(parent, 0, true);
+            assertEquals(Set.of("demo taboolib/Api 删除成员 read()I"), BinaryApiCheck.compare("demo", old, next));
+        }
+    }
+
+    @Test void 新增父接口引入抽象方法时必须阻断() throws Exception {
+        var old = hierarchy("taboolib/Required", ACC_PUBLIC | ACC_ABSTRACT, false);
+        var next = hierarchy("taboolib/Required", ACC_PUBLIC | ACC_ABSTRACT, true);
+        assertEquals(Set.of("demo taboolib/Api 新增抽象方法 read()I"), BinaryApiCheck.compare("demo", old, next));
+    }
+
+    @Test void 新增默认方法及未变化的继承契约可以通过() throws Exception {
+        var inherited = hierarchy("taboolib/Hidden", ACC_PUBLIC, true);
+        assertTrue(BinaryApiCheck.compare("demo", inherited, inherited).isEmpty());
+        assertTrue(BinaryApiCheck.compare("demo", hierarchy("taboolib/Hidden", 0, true), inherited).isEmpty());
+        assertTrue(BinaryApiCheck.compare("demo", hierarchy("taboolib/Hidden", ACC_PUBLIC, false), inherited).isEmpty());
+    }
+
+    @Test void 跨模块父接口参与解析但不会单独导出() {
+        var parent = new BinaryApiCheck.Type(ACC_INTERFACE | ACC_ABSTRACT, "java/lang/Object", Set.of(),
+                Map.of("read()I", ACC_PUBLIC, "utility()I", ACC_PUBLIC | ACC_STATIC));
+        var api = new BinaryApiCheck.Type(ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT, "java/lang/Object",
+                Set.of("taboolib/library/Parent"), Map.of());
+        var types = Map.of("taboolib/Api", api);
+        var old = new BinaryApiCheck.Hierarchy(types, Map.of("taboolib/library/Parent", parent));
+        var reduced = new BinaryApiCheck.Type(parent.flags(), parent.parent(), Set.of(), Map.of());
+        var current = new BinaryApiCheck.Hierarchy(types, Map.of("taboolib/library/Parent", reduced));
+        assertEquals(Set.of("demo taboolib/Api 删除成员 read()I"), BinaryApiCheck.compare("demo", old, current));
+        assertTrue(BinaryApiCheck.compare("demo", Map.of("taboolib/library/Parent", parent), Map.of()).isEmpty());
+    }
+
+    @Test void 类自身的具体实现优先且父构造器不会继承() {
+        var base = new BinaryApiCheck.Type(ACC_PUBLIC, "java/lang/Object", Set.of(), Map.of("<init>()V", ACC_PUBLIC));
+        var parent = new BinaryApiCheck.Type(ACC_INTERFACE | ACC_ABSTRACT, "java/lang/Object", Set.of(),
+                Map.of("read()I", ACC_PUBLIC | ACC_ABSTRACT));
+        var api = new BinaryApiCheck.Type(ACC_PUBLIC, "taboolib/internal/Base", Set.of("taboolib/internal/Required"),
+                Map.of("read()I", ACC_PUBLIC));
+        var graph = new BinaryApiCheck.Hierarchy(Map.of("taboolib/Api", api, "taboolib/internal/Base", base,
+                "taboolib/internal/Required", parent), Map.of());
+        var methods = graph.surface("taboolib/Api").members();
+        assertFalse(methods.containsKey("<init>()V"));
+        assertEquals(ACC_PUBLIC, methods.get("read()I").flags());
+    }
 }

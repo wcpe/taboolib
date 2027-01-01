@@ -42,37 +42,39 @@ final class BinaryApiCheck {
                 if (prefix.isEmpty() && path.matches("META-INF/libraries/taboolib/[A-Z]+\\.jar")) {
                     String platform = path.substring(path.lastIndexOf('/') + 1, path.length() - 4);
                     scan(new ByteArrayInputStream(zip.readAllBytes()), types, platform + "/");
-                } else if (path.endsWith(".class") && exported(path.substring(0, path.length() - 6))) {
+                } else if (path.endsWith(".class") && !path.startsWith("META-INF/")) {
                     ClassReader reader = new ClassReader(zip.readAllBytes());
-                    String name = reader.getClassName();
-                    reader.accept(new ClassVisitor(Opcodes.ASM9) {
-                        int flags = reader.getAccess();
-                        final Map<String, Integer> members = new TreeMap<>();
-
-                        @Override public void visitInnerClass(String inner, String owner, String simple, int access) {
-                            if (name.equals(inner)) flags = access;
-                        }
-
-                        @Override public FieldVisitor visitField(int access, String field, String desc, String sig, Object value) {
-                            if (visible(access)) members.put(field + ":" + desc, access);
-                            return null;
-                        }
-
-                        @Override public MethodVisitor visitMethod(int access, String method, String desc, String sig, String[] exceptions) {
-                            // 桥接方法及 Kotlin 默认参数入口可能已有调用方。
-                            if (visible(access)) members.put(method + desc, access);
-                            return null;
-                        }
-
-                        @Override public void visitEnd() {
-                            if (visible(flags) && (flags & ACC_SYNTHETIC) == 0) {
-                                types.put(prefix + name, new Type(flags, reader.getSuperName(), Set.of(reader.getInterfaces()), members));
-                            }
-                        }
-                    }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+                    types.put(prefix + reader.getClassName(), parse(reader));
                 }
             }
         }
+    }
+
+    private static Type parse(ClassReader reader) {
+        String name = reader.getClassName();
+        class Reader extends ClassVisitor {
+            Reader() { super(Opcodes.ASM9); }
+            int flags = reader.getAccess();
+            final Map<String, Integer> members = new TreeMap<>();
+
+            @Override public void visitInnerClass(String inner, String owner, String simple, int access) {
+                if (name.equals(inner)) flags = access;
+            }
+
+            @Override public FieldVisitor visitField(int access, String field, String desc, String sig, Object value) {
+                if (visible(access)) members.put(field + ":" + desc, access);
+                return null;
+            }
+
+            @Override public MethodVisitor visitMethod(int access, String method, String desc, String sig, String[] exceptions) {
+                // 桥接方法及 Kotlin 默认参数入口可能已有调用方。
+                if (visible(access)) members.put(method + desc, access);
+                return null;
+            }
+        }
+        var visitor = new Reader();
+        reader.accept(visitor, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return new Type(visitor.flags, reader.getSuperName(), Set.of(reader.getInterfaces()), visitor.members);
     }
 
     private static boolean visible(int flags) {
@@ -84,31 +86,139 @@ final class BinaryApiCheck {
                 || (before & ACC_PUBLIC & ~after) != 0 || ((ACC_FINAL | ACC_ABSTRACT) & after & ~before) != 0;
     }
 
+    /** 非公开和重定位类型只用于解析父链，不自动成为独立的稳定 API。 */
+    record Member(String owner, int flags, boolean fromInterface) {}
+    record Surface(Map<String, Member> members, Set<String> parents, Set<String> unresolved) {}
+
+    static final class Hierarchy {
+        final Map<String, Type> declaredTypes;
+        final Map<String, Type> dependencies;
+        final Map<String, Surface> cache = new HashMap<>();
+        final Set<String> visiting = new HashSet<>();
+
+        Hierarchy(Map<String, Type> declaredTypes, Map<String, Type> dependencies) {
+            this.declaredTypes = declaredTypes;
+            this.dependencies = dependencies;
+        }
+
+        String resolve(String prefix, String name) {
+            return declaredTypes.containsKey(prefix + name) ? prefix + name : name;
+        }
+
+        Surface surface(String id) {
+            Surface known = cache.get(id);
+            if (known != null) return known;
+            if (!visiting.add(id)) throw new IllegalStateException("父类型存在循环");
+            Type type = declaredTypes.getOrDefault(id, dependencies.get(id));
+            Map<String, Member> members = new TreeMap<>();
+            Set<String> parents = new HashSet<>();
+            Set<String> unresolved = new TreeSet<>();
+            if (type == null && id.startsWith("java/")) {
+                // 只从 JDK 读取字节码，不初始化待检查的类或调用方的类加载器。
+                try (var in = ClassLoader.getPlatformClassLoader().getResourceAsStream(id + ".class")) {
+                    if (in != null) type = parse(new ClassReader(in));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+            if (type == null) {
+                unresolved.add(id);
+            } else {
+                String prefix = prefix(id);
+                List<String> bases = new ArrayList<>();
+                if (type.parent != null && !type.parent.equals("java/lang/Object")) bases.add(type.parent);
+                bases.addAll(new TreeSet<>(type.interfaces));
+                for (String name : bases) {
+                    String base = resolve(prefix, name);
+                    Surface inherited = surface(base);
+                    parents.add(base);
+                    parents.addAll(inherited.parents);
+                    unresolved.addAll(inherited.unresolved);
+                    inherited.members.forEach((key, value) -> {
+                        if (key.startsWith("<init>(")) return;
+                        if (value.fromInterface && (value.flags & ACC_STATIC) != 0 && key.contains("(")) return;
+                        members.merge(key, value, this::moreSpecific);
+                    });
+                }
+                boolean face = (type.flags & ACC_INTERFACE) != 0;
+                type.members.forEach((key, flags) -> members.put(key, new Member(id, flags, face)));
+            }
+            Surface result = new Surface(members, parents, unresolved);
+            visiting.remove(id);
+            cache.put(id, result);
+            return result;
+        }
+
+        private Member moreSpecific(Member a, Member b) {
+            if (!a.fromInterface || a.owner.equals(b.owner)) return a;
+            if (!b.fromInterface || surface(b.owner).parents.contains(a.owner)) return b;
+            if (surface(a.owner).parents.contains(b.owner)) return a;
+            return (a.flags & ACC_ABSTRACT) == 0 ? a : b;
+        }
+    }
+
+    private static String prefix(String name) {
+        int slash = name.indexOf('/');
+        return slash > 0 && name.substring(0, slash).matches("[A-Z]+") ? name.substring(0, slash + 1) : "";
+    }
+
     static Set<String> compare(String module, Map<String, Type> old, Map<String, Type> current) {
+        return compare(module, new Hierarchy(old, Map.of()), new Hierarchy(current, Map.of()));
+    }
+
+    static Set<String> compare(String module, Hierarchy before, Hierarchy after) {
         Set<String> changes = new TreeSet<>();
-        old.forEach((name, previous) -> {
+        before.declaredTypes.forEach((name, previous) -> {
+            if (!visible(previous.flags) || (previous.flags & ACC_SYNTHETIC) != 0
+                    || !exported(name.substring(prefix(name).length()))) return;
             String id = module + " " + name;
-            Type next = current.get(name);
-            if (next == null) {
+            Type next = after.declaredTypes.get(name);
+            if (next == null || !visible(next.flags)) {
                 changes.add(id + " 删除类型");
                 return;
             }
+            Surface old = before.surface(name);
+            Surface current = after.surface(name);
             if (incompatible(previous.flags, next.flags) || ((previous.flags ^ next.flags) & ACC_INTERFACE) != 0
                     || !Objects.equals(previous.parent, next.parent) || !next.interfaces.containsAll(previous.interfaces)) {
                 changes.add(id + " 修改类型契约");
             }
-            previous.members.forEach((key, flags) -> {
-                Integer now = next.members.get(key);
+            for (String base : current.unresolved) {
+                if (!old.unresolved.contains(base)) changes.add(id + " 新增未解析父类型 " + base);
+            }
+            old.members.forEach((key, member) -> {
+                Member now = current.members.get(key);
                 if (now == null) changes.add(id + " 删除成员 " + key);
-                else if (incompatible(flags, now)) changes.add(id + " 修改成员契约 " + key);
+                else if (incompatible(member.flags, now.flags)) changes.add(id + " 修改成员契约 " + key);
             });
-            next.members.forEach((key, flags) -> {
-                if ((flags & ACC_ABSTRACT) != 0 && !previous.members.containsKey(key)) {
+            current.members.forEach((key, member) -> {
+                if ((member.flags & ACC_ABSTRACT) != 0 && !old.members.containsKey(key)) {
                     changes.add(id + " 新增抽象方法 " + key);
                 }
             });
         });
         return changes;
+    }
+
+    /** 跨模块父链只用无歧义的同版定义。Provider 的平台补充包各自独立，不能覆盖其他平台。 */
+    static Map<String, Hierarchy> load(Map<String, Path> artifacts) throws IOException {
+        Map<String, Map<String, Type>> jars = new TreeMap<>();
+        Map<String, Type> shared = new HashMap<>();
+        Set<String> ambiguous = new HashSet<>();
+        for (var entry : artifacts.entrySet()) {
+            Map<String, Type> types = read(entry.getValue());
+            jars.put(entry.getKey(), types);
+            if (!entry.getKey().equals("provider")) {
+                types.forEach((name, type) -> {
+                    Type other = shared.putIfAbsent(name, type);
+                    if (other != null && !other.equals(type)) ambiguous.add(name);
+                });
+            }
+        }
+        ambiguous.forEach(shared::remove);
+        Map<String, Hierarchy> result = new TreeMap<>();
+        jars.forEach((name, types) -> result.put(name, new Hierarchy(types, shared)));
+        return result;
     }
 
     static String digest(Path path) throws Exception {
@@ -204,10 +314,12 @@ final class BinaryApiCheck {
         lines.add("## 二进制兼容性检查");
         lines.add("正式版 " + args[0] + "，基线构件 " + old.size() + " 个，候选构件 " + current.size() + " 个。");
         Set<String> changes = new TreeSet<>();
+        var before = load(old);
+        var after = load(current);
         for (var entry : old.entrySet()) {
             String module = entry.getKey();
             if (!current.containsKey(module)) changes.add(module + " * 删除模块");
-            else changes.addAll(compare(module, read(entry.getValue()), read(current.get(module))));
+            else changes.addAll(compare(module, before.get(module), after.get(module)));
         }
         boolean ok = report(args[0], changes, Files.readAllLines(Path.of(args[2])), lines);
         try {

@@ -140,7 +140,7 @@ val generateProviderMetadata = tasks.register("generateProviderMetadata") {
             |commands:
             |  taboolib:
             |    description: 查看共享框架、消费者、模块和启动缓存统计
-            |    usage: /taboolib [help|diag]
+            |    usage: /taboolib [help|version|plugins|modules|cache]
             |    permission: taboolib.diagnostics
             |permissions:
             |  taboolib.diagnostics:

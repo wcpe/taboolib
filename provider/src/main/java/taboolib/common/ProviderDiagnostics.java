@@ -19,70 +19,77 @@ public final class ProviderDiagnostics {
     private ProviderDiagnostics() {
     }
 
+    /** 分组仅用于帮助排版，每个主题都是主命令的直接子命令。 */
     private enum Topic {
-        VERSION("框架与平台版本"),
-        PLUGINS("共享消费者及声明版本"),
-        MODULES("内嵌与按需补全的模块"),
-        CACHE("缓存模式与启动命中计数");
+        HELP("", "查看命令帮助"),
+        VERSION("运行环境", "框架与平台版本"),
+        PLUGINS("共享插件", "插件及声明的框架版本"),
+        MODULES("模块与缓存", "内嵌与按需补全的模块"),
+        CACHE("模块与缓存", "缓存模式与启动命中计数");
 
         final String key = name().toLowerCase(Locale.ROOT);
+        final String group;
         final String description;
 
-        Topic(String description) {
+        Topic(String group, String description) {
+            this.group = group;
             this.description = description;
         }
+
+        static Topic resolve(String[] args) {
+            if (args.length == 1) {
+                for (Topic topic : values()) {
+                    if (topic.key.equalsIgnoreCase(args[0])) return topic;
+                }
+            }
+            return HELP;
+        }
     }
 
-    /** 无参数、帮助和无效输入只返回用法，不读取运行状态。 */
+    /** 无参数、帮助和无效输入只返回用法，不读取诊断快照。 */
     public static List<String> execute(boolean allowed, String platform, String version, String... args) {
         if (!allowed) return Collections.emptyList();
-        if (args.length == 0 || args.length > 2 || !"diag".equalsIgnoreCase(args[0])) return help();
-
         List<String> lines = new ArrayList<>();
-        for (Topic topic : Topic.values()) {
-            if (args.length == 2 && !topic.key.equalsIgnoreCase(args[1])) continue;
-            switch (topic) {
-                case VERSION:
-                    lines.add("TabooLib 运行版本 " + version(PrimitiveSettings.TABOOLIB_VERSION)
-                            + "，平台 " + name(platform) + " " + version(version));
-                    break;
-                case PLUGINS:
-                    appendConsumers(lines);
-                    break;
-                case MODULES:
-                    appendModules(lines);
-                    break;
-                case CACHE:
-                    lines.add(CacheStatistics.snapshot());
-                    break;
-            }
-        }
-        return lines.isEmpty() ? help() : Collections.unmodifiableList(lines);
-    }
-
-    private static List<String> help() {
-        List<String> lines = new ArrayList<>();
-        lines.add("/taboolib help  查看命令帮助");
-        lines.add("/taboolib diag  查看全部诊断");
-        for (Topic topic : Topic.values()) {
-            lines.add("/taboolib diag " + topic.key + "  " + topic.description);
+        switch (Topic.resolve(args)) {
+            case VERSION:
+                lines.add("TabooLib 运行版本 " + version(PrimitiveSettings.TABOOLIB_VERSION)
+                        + "，平台 " + name(platform) + " " + version(version));
+                break;
+            case PLUGINS:
+                appendConsumers(lines);
+                break;
+            case MODULES:
+                appendModules(lines);
+                break;
+            case CACHE:
+                lines.add(CacheStatistics.snapshot());
+                break;
+            case HELP:
+                appendHelp(lines);
+                break;
         }
         return Collections.unmodifiableList(lines);
     }
 
-    /** 无匹配时返回空列表而非 null，阻止 Bukkit 回退到在线玩家名补全。 */
-    public static List<String> complete(boolean allowed, String... args) {
-        if (!allowed) return Collections.emptyList();
-        List<String> choices = new ArrayList<>();
-        if (args.length == 1) {
-            Collections.addAll(choices, "help", "diag");
-        } else if (args.length == 2 && "diag".equalsIgnoreCase(args[0])) {
-            for (Topic topic : Topic.values()) choices.add(topic.key);
-        } else {
-            return Collections.emptyList();
+    private static void appendHelp(List<String> lines) {
+        String group = "";
+        for (Topic topic : Topic.values()) {
+            if (!topic.group.equals(group)) {
+                group = topic.group;
+                lines.add("【" + group + "】");
+            }
+            lines.add("/taboolib " + topic.key + "  " + topic.description);
         }
-        String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
-        choices.removeIf(choice -> !choice.startsWith(prefix));
+    }
+
+    /** 无匹配时返回空列表，阻止 Bukkit 回退到在线玩家名补全。 */
+    public static List<String> complete(boolean allowed, String... args) {
+        if (!allowed || args.length != 1) return Collections.emptyList();
+        String prefix = args[0].toLowerCase(Locale.ROOT);
+        List<String> choices = new ArrayList<>();
+        for (Topic topic : Topic.values()) {
+            if (topic.key.startsWith(prefix)) choices.add(topic.key);
+        }
         return choices;
     }
 

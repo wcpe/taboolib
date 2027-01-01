@@ -42,43 +42,50 @@ class ProviderDiagnosticsTest {
         return context;
     }
 
-    private List<String> snapshot() {
-        return ProviderDiagnostics.execute(true, "Paper", "1.21.1-R0.1-SNAPSHOT", "diag");
+    private List<String> query(String... args) {
+        return ProviderDiagnostics.execute(true, "Paper", "1.21.1-R0.1-SNAPSHOT", args);
     }
 
     @Test
-    void 主命令提供帮助并按主题查询() {
-        List<String> help = ProviderDiagnostics.execute(true, "Paper", "1.21.1");
-        assertEquals(help, ProviderDiagnostics.execute(true, "Paper", "1.21.1", "help"));
-        assertTrue(help.stream().anyMatch(line -> line.startsWith("/taboolib diag ")));
-        List<String> all = snapshot();
-        for (String topic : new String[]{"version", "plugins", "modules", "cache"}) {
-            assertTrue(help.stream().anyMatch(line -> line.startsWith("/taboolib diag " + topic + " ")));
-            List<String> details = ProviderDiagnostics.execute(true, "Paper", "1.21.1-R0.1-SNAPSHOT", "DIAG", topic);
-            assertFalse(details.isEmpty());
-            assertTrue(all.containsAll(details));
-            assertTrue(details.size() < all.size());
+    void 帮助按用途分组且每个查询都只需一个参数() {
+        List<String> help = query();
+        assertEquals(help, query("help"));
+        assertTrue(help.contains("【运行环境】"));
+        assertTrue(help.contains("【共享插件】"));
+        assertTrue(help.contains("【模块与缓存】"));
+        for (String topic : Arrays.asList("version", "plugins", "modules", "cache")) {
+            assertTrue(help.stream().anyMatch(line -> line.startsWith("/taboolib " + topic + " ")));
+            assertNotEquals(help, query(topic));
         }
-        assertEquals(Collections.singletonList(CacheStatistics.snapshot()),
-                ProviderDiagnostics.execute(true, "Paper", "1.21.1", "diag", "CaChe"));
-        assertEquals(help, ProviderDiagnostics.execute(true, "Paper", "1.21.1", "unknown"));
-        assertEquals(help, ProviderDiagnostics.execute(true, "Paper", "1.21.1", "diag", "unknown"));
-        assertEquals(help, ProviderDiagnostics.execute(true, "Paper", "1.21.1", "diag", "plugins", "extra"));
+        assertEquals(1, query("version").size());
+        assertTrue(query("version").get(0).endsWith("平台 Paper 1.21.1-R0.1-SNAPSHOT"));
+        assertEquals(2, query("modules").size());
+        assertTrue(query("modules").get(0).startsWith("已内嵌模块 "));
+        assertTrue(query("modules").get(1).startsWith("按需补全模块 "));
+        assertEquals(Collections.singletonList(CacheStatistics.snapshot()), query("CaChe"));
     }
 
     @Test
-    void 补全只返回当前层级的静态子命令且遵循权限() {
-        assertEquals(Arrays.asList("help", "diag"), ProviderDiagnostics.complete(true, ""));
-        assertEquals(Collections.singletonList("diag"), ProviderDiagnostics.complete(true, "D"));
-        assertEquals(Arrays.asList("version", "plugins", "modules", "cache"),
-                ProviderDiagnostics.complete(true, "diag", ""));
-        assertEquals(Collections.singletonList("modules"), ProviderDiagnostics.complete(true, "DIAG", "Mo"));
-        assertTrue(ProviderDiagnostics.complete(true, "help", "").isEmpty());
-        assertTrue(ProviderDiagnostics.complete(true, "diag", "cache", "").isEmpty());
+    void 无效参数和已移除的中间层只返回帮助() {
+        List<String> help = query();
+        assertEquals(help, query("unknown"));
+        assertEquals(help, query("diag"));
+        assertEquals(help, query("diag", "plugins"));
+        assertEquals(help, query("plugins", "extra"));
+    }
+
+    @Test
+    void 仅补全一级命令且遵循权限() {
+        assertEquals(Arrays.asList("help", "version", "plugins", "modules", "cache"),
+                ProviderDiagnostics.complete(true, ""));
+        assertEquals(Collections.singletonList("modules"), ProviderDiagnostics.complete(true, "Mo"));
+        assertTrue(ProviderDiagnostics.complete(true, "d").isEmpty());
+        assertTrue(ProviderDiagnostics.complete(true, "cache", "").isEmpty());
+        assertTrue(ProviderDiagnostics.complete(true, "diag", "").isEmpty());
         assertTrue(ProviderDiagnostics.complete(false, "").isEmpty());
-        assertTrue(ProviderDiagnostics.complete(false, "diag", "").isEmpty());
+        assertTrue(ProviderDiagnostics.complete(false, "p").isEmpty());
         assertTrue(ProviderDiagnostics.execute(false, "Paper", "1.21.1").isEmpty());
-        assertTrue(ProviderDiagnostics.execute(false, "Paper", "1.21.1", "diag", "plugins").isEmpty());
+        assertTrue(ProviderDiagnostics.execute(false, "Paper", "1.21.1", "plugins").isEmpty());
     }
 
     @Test
@@ -89,20 +96,20 @@ class ProviderDiagnosticsTest {
         try {
             TabooLibContext previous = TabooLibContext.getBound();
             String cache = CacheStatistics.snapshot();
-            List<String> lines = snapshot();
-            assertEquals(Collections.emptyList(), ProviderDiagnostics.execute(false, "Paper", "1.21.1", "diag"));
-            assertEquals(lines, ProviderDiagnostics.execute(true, "Paper", "1.21.1-R0.1-SNAPSHOT", "DIAG"));
+            List<String> lines = query("plugins");
+            assertEquals(Collections.emptyList(), ProviderDiagnostics.execute(false, "Paper", "1.21.1", "plugins"));
+            assertEquals(lines, query("PLUGINS"));
             assertTrue(lines.contains("Alpha 声明版本 6.5.0"));
             assertTrue(lines.contains("Beta 声明版本 未知"));
-            assertTrue(lines.contains(cache));
+            assertFalse(lines.contains(cache));
             assertThrows(UnsupportedOperationException.class, lines::clear);
             alpha.releaseResources();
-            assertFalse(snapshot().contains("Alpha 声明版本 6.5.0"));
+            assertFalse(query("plugins").contains("Alpha 声明版本 6.5.0"));
             TabooLibContext old = alpha;
             alpha = consumer("Alpha", "6.5.1");
             old.releaseResources();
-            assertTrue(snapshot().contains("Alpha 声明版本 6.5.1"));
-            assertTrue(snapshot().contains("Beta 声明版本 未知"));
+            assertTrue(query("plugins").contains("Alpha 声明版本 6.5.1"));
+            assertTrue(query("plugins").contains("Beta 声明版本 未知"));
             assertSame(previous, TabooLibContext.getBound());
             assertEquals(cache, CacheStatistics.snapshot());
         } finally {
@@ -119,13 +126,15 @@ class ProviderDiagnosticsTest {
         ExecutorService queries = Executors.newFixedThreadPool(2);
         CountDownLatch start = new CountDownLatch(1);
         try {
-            List<String> safe = ProviderDiagnostics.execute(true, "bad/name", "file:" + temp, "diag");
+            List<String> safe = query("plugins");
             assertTrue(safe.contains("未知 声明版本 未知"));
             assertFalse(safe.toString().contains(temp.toString()));
+            List<String> platform = ProviderDiagnostics.execute(true, "bad/name", "file:" + temp, "version");
+            assertTrue(platform.get(0).endsWith("平台 未知 未知"));
             Future<?> reader = queries.submit(() -> {
                 start.countDown();
                 for (int i = 0; i < 200; i++) {
-                    List<String> lines = snapshot();
+                    List<String> lines = query("plugins");
                     assertTrue(lines.contains("Stable 声明版本 6.5.0"));
                     assertTrue(lines.stream().filter(line -> line.startsWith("Changing ")).count() <= 1);
                 }
@@ -139,7 +148,7 @@ class ProviderDiagnosticsTest {
             });
             writer.get(15, TimeUnit.SECONDS);
             reader.get(15, TimeUnit.SECONDS);
-            assertTrue(snapshot().stream().noneMatch(line -> line.startsWith("Changing ")));
+            assertTrue(query("plugins").stream().noneMatch(line -> line.startsWith("Changing ")));
         } finally {
             queries.shutdownNow();
             hidden.releaseResources();

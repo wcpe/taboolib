@@ -49,7 +49,7 @@ userspace/
 ### 发布约定
 
 - 框架模块使用 `top.wcpe.taboolib:<artifactId>:<version>`，运行时包名为 `taboolib.*`。构建期解析、运行期引导和共享模块补全使用同一 Maven 分组。
-- 消费者使用的 Gradle 插件 ID 为 `top.wcpe.taboolib`，版本与框架独立。消费者在 `version.taboolib` 显式指定目标框架版本。
+- 消费者使用的 Gradle 插件 ID 为 `top.wcpe.taboolib`，版本与框架独立。从构建插件 3.2.0 起，消费者可用 `frameworkVersion` 指定目标框架版本，也可沿用 `version.taboolib`。多模块工程还可通过[设置插件](gradle-projects.md)集中配置。
 - [根构建脚本](https://github.com/wcpe/taboolib/blob/main/build.gradle.kts)的通用发布配置跳过 `module`、`platform`、`expansion`、`e2e` 及其子项目、`provider` 与名称以 `impl` 开头的项目。`platform-bukkit-impl` 等后缀为 `-impl` 的模块仍参与发布。Provider 单独定义发布构件，见第 7 节。
 
 ---
@@ -86,7 +86,7 @@ main-method=init
 
 #### 3.2.1 自打包模式（bundleModules）
 
-消费者使用 `env { bundleModules = true }` 时，构建插件将选定模块打入插件 jar。运行期可跳过这些模块的下载，Kotlin、ASM 等外部依赖仍可能需要联网解析。
+消费者使用 `packaging(EMBEDDED)` 或旧写法 `env { bundleModules = true }` 时，构建插件将选定模块打入插件 jar。运行期可跳过这些模块的下载，Kotlin、ASM 等外部依赖仍可能需要联网解析。
 
 - `META-INF/taboolib/bundled.properties` 汇总模块的静态入口，每行形如 `common.env.RuntimeEnv=init`。Provider 先初始化环境、注入、扫描和平台服务，随后由 `ProviderModules` 加载当前平台的补充模块。
 - `env.properties` 中的 `module=` 表示按需加载的模块，`bundled-modules=` 登记已内嵌的可选模块，供共享补全跳过。这两个字段与初始化清单用途不同。
@@ -347,7 +347,9 @@ skip-kotlin-relocate=false
 
 #### 部署形态与依赖声明
 
-消费者 Gradle 插件默认开启 `sharedTabooLib`。仅声明 `bundleModules = true` 时，按独立包处理。两个开关显式同时开启会报错。`sharedTabooLibFallback` 需要共享模式生效。
+[Gradle 构建插件 3.2.0](gradle-dsl.md) 默认生成共享版。选择 `packaging(SHARED, EMBEDDED)` 时，两份归档使用同一份未重定位的业务内容，分别生成入口、模块清单和运行库映射。共享主包与独立内嵌包只需安装一个。
+
+旧 DSL 默认开启 `sharedTabooLib`。仅声明 `bundleModules = true` 时，按独立包处理。两个开关显式同时开启会报错。`sharedTabooLibFallback` 需要共享模式生效。
 
 Velocity 共享消费者通过入口注解或注入的数据目录名认领上下文。BungeeCord 和 AfyBroker 的入口使用自身 JAR 认领上下文。这三个平台释放资源时先从消费者的类加载器读取，缺少时再查提供者，读取成功后才创建目标文件。
 
@@ -355,7 +357,7 @@ Bukkit（含 Paper、Folia）、BungeeCord、Velocity 和 AfyBroker 的共享消
 
 Bukkit 混装时，共享消费者使用引导插件的名称作为跨框架回调地址。调用独立插件时，从目标插件的加载器解析重定位后的 `OpenAPI`，按声明的 `call(String, Object[])` 签名派发。运行阶段停用目标插件后，原有容器失效。
 
-Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先加载。默认名称为 `TabooLib`，自定义名称时要同步调整 `sharedTabooLibProviderName`。下表中的依赖声明仅指 Bukkit。
+Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先加载。默认名称为 `TabooLib`，自定义名称时要同步调整 `providerName`（旧名 `env.sharedTabooLibProviderName`）。下表保留旧 DSL 的配置对照，依赖声明仅指 Bukkit。
 
 | 形态 | 配置 | Bukkit 对提供者的依赖 | 语义 |
 |---|---|---|---|

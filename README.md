@@ -13,13 +13,14 @@ TabooLib is a cross-platform Kotlin and Java framework for Minecraft server plug
 
 ## 从哪里开始
 
-入门示例使用 [TabooLib 6.5.1](https://github.com/wcpe/taboolib/releases/tag/v6.5.1) 和 [Gradle 插件 3.1.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.1.0)。两者独立发布。示例使用的 Kotlin `2.3.21` 和协程 `1.8.1` 与通用 Provider 一致。
+入门示例使用 [TabooLib 6.5.1](https://github.com/wcpe/taboolib/releases/tag/v6.5.1) 和 [Gradle 插件 3.2.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.2.0)。两者独立发布。示例使用的 Kotlin `2.3.21` 和协程 `1.8.1` 与通用 Provider 一致。
 
 **从 6.4.x 或更早的共享版本升级时**，请先按[迁移说明](docs/provider.md#迁移到固定包名)重新打包仍使用版本化 Kotlin 包名的共享插件，再与 Provider 一起停服替换。已采用固定包名的 6.5.0 共享插件可在确认二进制兼容后保留原 JAR。
 
 - **开发插件**　可以[用生成器下载示例工程](docs/starter.md)，也可以[手动配置 Gradle](docs/getting-started.md)。在 Paper 上验证[业务入口](#一个最小的业务入口)后，再按需查阅[模块指南](#模块指南)。
 - **部署插件**　示例默认生成 Bukkit 共享瘦包，依赖名为 `TabooLib` 的前置插件。下载 [TabooLibProvider-6.5.1.jar](https://github.com/wcpe/taboolib/releases/download/v6.5.1/TabooLibProvider-6.5.1.jar)，与业务插件一起放进服务端的 `plugins/`。其他平台和升级步骤见 [Provider 部署指南](docs/provider.md)。
-- **发布独立包**　在业务工程的 `env` 中设置 `sharedTabooLib = false` 和 `bundleModules = true`，再在未安装 Provider 的测试服验证。
+- **选择发行包**　用 `packaging(EMBEDDED)` 构建独立版，或用 `packaging(SHARED, EMBEDDED)` 在一次构建中同时生成两种包。部署时二选一。枚举导入与文件名见 [Gradle DSL 配置参考](docs/gradle-dsl.md)。
+- **管理多个模块**　用设置插件分配项目角色、复用公共配置，或继续沿用自己的约定插件。详见[多模块与复合构建](docs/gradle-projects.md)。
 - **维护框架**　先了解[模块分层与启动过程](docs/ARCHITECTURE.md)，再[构建框架](#构建框架)并按[贡献指南](CONTRIBUTING.md)选择测试。
 
 6.5.1 默认复用同一系统账号下的 Maven 和 Gradle 依赖。需要将缓存限定在单个实例时，在启动服务端前设置 `TABOOLIB_CACHE_MODE=instance`。详见[依赖缓存与多服部署](docs/provider.md#在开发机上复用依赖)。

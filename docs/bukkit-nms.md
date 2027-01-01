@@ -1,6 +1,6 @@
 # Bukkit NMS、ItemTag 与数据包
 
-本文对应构建插件 3.1.0 的 `BukkitNMS` 及扩展模块：`bukkit-nms`、`bukkit-nms-stable`、`bukkit-nms-legacy`、`bukkit-nms-tag`、`bukkit-nms-tag-modern`、`bukkit-nms-tag-legacy`、`bukkit-nms-data-serializer`、对应 1.20.5/26 版本实现和 `BukkitUtil`。模块组合以[模块索引](modules.md)为准，项目配置见[入门](getting-started.md)。
+本文对应构建插件 3.2.0 的 `BukkitNMS` 及扩展模块：`bukkit-nms`、`bukkit-nms-stable`、`bukkit-nms-legacy`、`bukkit-nms-tag`、`bukkit-nms-tag-modern`、`bukkit-nms-tag-legacy`、`bukkit-nms-data-serializer`、对应 1.20.5/26 版本实现和 `BukkitUtil`。模块组合以[模块索引](modules.md)为准，项目配置见[入门](getting-started.md)。
 
 ## 1. 依赖与版本边界
 
@@ -11,11 +11,9 @@ import io.izzel.taboolib.gradle.BukkitNMSDataSerializer
 import io.izzel.taboolib.gradle.Basic
 
 taboolib {
-    env {
-        install(Basic, Bukkit, BukkitNMSItemTag, BukkitNMSDataSerializer)
-        sharedTabooLib = true
-    }
-    version { taboolib = "6.5.1"; coroutines = "1.8.1" }
+    frameworkVersion = "6.5.1"
+    coroutinesVersion = "1.8.1"
+    install(Basic, Bukkit, BukkitNMSItemTag, BukkitNMSDataSerializer)
 }
 ```
 

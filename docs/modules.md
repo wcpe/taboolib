@@ -15,29 +15,22 @@
 
 ## 1. 先选平台，再选功能
 
-一个业务插件通常先安装一个宿主平台，再按功能添加模块：
+使用[构建插件 3.2.0](gradle-dsl.md) 时，先在装配模块选择宿主平台，再按功能追加预设。以下示例沿用[入门工程](getting-started.md)的仓库和编译配置。
 
 ```kotlin
 import io.izzel.taboolib.gradle.*
 
 taboolib {
-    env {
-        // Basic 和 Bukkit 是正式 DSL 中的数组预设
-        install(Basic, Bukkit)
-
-        // 也可以直接组合原始模块名；字符串名就是 module 工程的发布名
-        install(arrayOf(
-            "minecraft-chat",
-            "minecraft-i18n",
-            "minecraft-command-helper",
-        ))
-
-        sharedTabooLib = true
-    }
+    frameworkVersion = "6.5.1"
+    coroutinesVersion = "1.8.1"
+    install(Basic, Bukkit)
+    install(MinecraftChat, I18n, CommandHelper)
 }
 ```
 
-`install(Basic, Bukkit)` 等价于把预设数组展开后加入模块清单；需要一个没有预设的模块时，直接使用原始模块名数组即可，例如 `install(arrayOf("minecraft-multiblocks"))`。所有框架模块使用 `top.wcpe.taboolib:<模块名>:<版本>` 这一坐标形态，嵌套目录不改变发布名。
+`install` 展开预设，按声明顺序追加并去重。没有预设的模块可以直接传原始发布名，例如 `install("minecraft-multiblocks")`。预设 `Bukkit` 与字符串 `"Bukkit"` 的含义不同。模块坐标为 `top.wcpe.taboolib:<模块名>:<版本>`，嵌套目录不改变发布名。
+
+已有的 `env { install(...) }` 继续可用。多模块工程可以将公共能力放在设置层的 `defaults` 中，将平台预设留给各装配模块。详见[多模块与复合构建](gradle-projects.md)。
 
 ### 平台预设
 
@@ -54,11 +47,13 @@ taboolib {
 
 ## 2. Provider、`compileOnly` 与业务安装
 
-这三个概念解决的是不同问题：
+框架模块、构建依赖和服务端前置插件分别在以下位置声明。
 
 | 名称 | 解决什么问题 | 业务工程怎么做 |
 | --- | --- | --- |
-| `install(...)` | 告诉 TabooLib 构建插件和运行时需要哪些框架模块 | 在 `taboolib { env { ... } }` 中声明功能模块和平台预设。 |
+| `install(...)` | 告诉 TabooLib 构建插件和运行时需要哪些框架模块 | 在项目的 `taboolib` 中声明模块预设或原始模块名。 |
+| `embedProjects(...)`、`embed(...)` | 把业务库装入最终 JAR | 前者接受当前构建中的项目路径，后者可用外部坐标或版本目录条目。 |
+| `plugin { dependencies { ... } }` | 在平台描述文件中声明插件前置关系 | 使用 `required("CoreLib")` 或 `optional("Vault")`。 |
 | `compileOnly` | 只把外部 API 放到业务代码的编译类路径，不把它打进业务 JAR | 直接调用 Bukkit、Paper、Vault、PlaceholderAPI 或其他外部 API 时，按目标环境添加对应 `compileOnly`。 |
 | Provider | 服务器上的共享 TabooLib 运行时，供共享瘦包加载框架类 | 共享模式把 `TabooLibProvider-<版本>.jar` 放入服务器；独立包则按 [Provider 指南](provider.md) 选择内嵌或按需下载。 |
 
@@ -111,7 +106,7 @@ dependencies {
 
 ## 4. DSL 预设速查
 
-以下名称来自正式 DSL 的 `ModuleName.kt`。预设只是方便传给 `install(...)` 的数组；括号内列出它展开的原始模块名，便于搜索源码、坐标和故障日志。
+以下 36 个预设来自[构建插件 3.2.0 的模块定义](https://github.com/wcpe/taboolib-gradle-plugin/blob/v3.2.0/src/main/kotlin/io/izzel/taboolib/gradle/ModuleName.kt)。预设只是方便传给 `install(...)` 的数组；括号内列出它展开的原始模块名，便于搜索源码、坐标和故障日志。
 
 ### 基础、Bukkit 与 NMS
 

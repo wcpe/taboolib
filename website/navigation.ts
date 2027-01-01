@@ -6,6 +6,8 @@ export const sections = [
       {file: 'README.md', slug: 'overview', label: '项目概览'},
       {file: 'docs/starter.md', slug: 'starter', label: '用生成器创建插件'},
       {file: 'docs/getting-started.md', slug: 'getting-started', label: '手动配置第一个插件'},
+      {file: 'docs/gradle-dsl.md', slug: 'gradle-dsl', label: 'Gradle DSL 配置参考'},
+      {file: 'docs/gradle-projects.md', slug: 'gradle-projects', label: '多模块与复合构建'},
       {file: 'docs/provider.md', slug: 'provider', label: '部署共享 Provider'},
       {file: 'docs/modules.md', slug: 'modules', label: '模块选型与安装'},
     ],

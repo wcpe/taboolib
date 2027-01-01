@@ -18,7 +18,7 @@ TabooLib 6.5.1 的关系库 API 分成三层：`database` 提供 `Host`、`Table
 
 ## 安装与驱动
 
-根据 `.tmp/site-651/ModuleName.kt` 中的正式组合，常用安装项如下：
+以下预设来自[构建插件 3.2.0 的模块定义](https://github.com/wcpe/taboolib-gradle-plugin/blob/v3.2.0/src/main/kotlin/io/izzel/taboolib/gradle/ModuleName.kt)，写在业务工程的 `taboolib` 块中。
 
 - `install(Database)`：`database` 与 `basic-configuration`。
 - `install(Ptc)`：`database-ptc`、`database` 与 `basic-configuration`。

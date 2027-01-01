@@ -1,6 +1,6 @@
 # Bukkit 工具、Hook 与导航
 
-本文对应构建插件 3.1.0 的 `BukkitUtil`、`BukkitHook`、`BukkitNavigation`、`BukkitFakeOp` 和相关组合。完整模块名与依赖关系见[模块索引](modules.md)，项目仓库和 Provider 配置见[入门](getting-started.md)，涉及玩家或区块的任务必须遵守[调度指南](scheduling.md)。
+本文对应构建插件 3.2.0 的 `BukkitUtil`、`BukkitHook`、`BukkitNavigation`、`BukkitFakeOp` 和相关组合。完整模块名与依赖关系见[模块索引](modules.md)，项目仓库和 Provider 配置见[入门](getting-started.md)，涉及玩家或区块的任务必须遵守[调度指南](scheduling.md)。
 
 ## 1. 组合与前置
 
@@ -12,11 +12,9 @@ import io.izzel.taboolib.gradle.BukkitUtil
 import io.izzel.taboolib.gradle.Basic
 
 taboolib {
-    env {
-        install(Basic, Bukkit, BukkitUtil, BukkitHook, BukkitNavigation)
-        sharedTabooLib = true
-    }
-    version { taboolib = "6.5.1"; coroutines = "1.8.1" }
+    frameworkVersion = "6.5.1"
+    coroutinesVersion = "1.8.1"
+    install(Basic, Bukkit, BukkitUtil, BukkitHook, BukkitNavigation)
 }
 ```
 

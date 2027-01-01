@@ -4,17 +4,15 @@
 
 ## 前提与安装
 
-使用构建插件 **3.1.0**、框架 **6.5.1**。三者按需安装，不要把平台专属模块当成跨平台 API：
+使用构建插件 **3.2.0**、框架 **6.5.1**。三者按需安装，不要把平台专属模块当成跨平台 API：
 
 ```kotlin
 import io.izzel.taboolib.gradle.*
 
 taboolib {
-    env {
-        install(Bukkit, MinecraftEffect, Metrics, Porticus)
-        sharedTabooLib = true
-    }
-    version { taboolib = "6.5.1"; coroutines = "1.8.1" }
+    frameworkVersion = "6.5.1"
+    coroutinesVersion = "1.8.1"
+    install(Bukkit, MinecraftEffect, Metrics, Porticus)
 }
 ```
 

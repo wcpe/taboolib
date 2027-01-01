@@ -2,20 +2,22 @@
 
 [TabooLib Starter](/starter/) 会在浏览器中生成可直接构建的 Kotlin Bukkit / Paper 插件工程。它不是一个运行时下载器：填写表单后，工程文件和 ZIP 都在浏览器本地生成，不会上传你的项目配置。
 
-本文对应 Starter 模板 `0.1.0`，基线如下：
+本文对应 Starter 模板 `0.1.0`。站点使用下列正式版本生成示例工程。
 
 | 项目 | 版本 |
 | --- | --- |
 | TabooLib 框架 | `6.5.1` |
-| TabooLib Gradle 构建插件 | `3.1.0` |
+| TabooLib Gradle 构建插件 | `3.2.0` |
 | 独立 IoC 运行时与注解 | `1.3.2` |
 | `taboolib-ioc` Gradle 插件 | `0.2.2` |
 | Kotlin / 协程 | `2.3.21` / `1.8.1` |
 | JDK / Gradle Wrapper | `21` / `9.9.3` |
 
-这里的**工程版本是你自己的插件版本**，例如 `1.0.0`；它写入生成工程的 `gradle.properties`，与 TabooLib `6.5.1`、构建插件 `3.1.0` 不是同一个版本号。
+这里的**工程版本是你自己的插件版本**，例如 `1.0.0`；它写入生成工程的 `gradle.properties`，与 TabooLib `6.5.1`、构建插件 `3.2.0` 不是同一个版本号。
 
 如果你想手动从空目录配置工程，请阅读[手动配置第一个插件](getting-started.md)；共享运行时的部署方式见[部署共享 Provider](provider.md)，模块选择见[模块选型与安装](modules.md)。
+
+模板仍生成兼容的 `env` 和 `version` 块。构建插件 3.2.0 可以直接构建这些工程。若想一次输出两种插件包，下载工程后按 [Gradle DSL 配置参考](gradle-dsl.md)迁移打包配置。生成器的表单每次仍选择一种部署方式。
 
 ## 1. 先选打包方式
 
@@ -45,7 +47,7 @@
 打开[插件生成器](/starter/)，填写以下项目：
 
 - **插件名称**：以英文字母开头，最多 32 位，只能使用英文字母和数字。不要使用 `Bukkit`、`Paper`、`TabooLib` 等保留名称。它也会成为 ZIP 目录名和默认 JAR 名称的一部分。
-- **插件版本**：填写你自己的完整版本，例如 `1.0.0` 或 `1.0.0-SNAPSHOT`。这里不是 TabooLib 版本。
+- **插件版本**：填写你自己的完整版本，例如 `1.0.0`。此处只控制业务插件的版本和输出文件名。
 - **基础包名**：至少两段小写包名，例如 `dev.example.garden`。每段以字母开头，可使用数字和下划线；不要使用 `java`、`kotlin`、`taboolib`、`org.bukkit` 或 `top.wcpe.taboolib.ioc` 作为自己的包名。
 - **作者**：填写作者或团队名，最多 40 个字符，可含空格、点、下划线和短横线。
 - **示例命令**：只填命令本体，不要写 `/`；以小写字母开头，最多 32 位，可使用数字、下划线和短横线。填写 `garden` 后，生成的命令就是 `/garden`。
@@ -196,7 +198,7 @@ IoC 预设的 `build.gradle.kts` 会启用接管和分析失败即失败配置�
 生成器适合新工程。已有项目不要把整个 ZIP 覆盖进去，建议按下面顺序迁移：
 
 1. 先备份工程和 `gradle.properties`，确认业务插件自己的 `version`。
-2. 把 Kotlin、JDK 和框架基线对齐到 Kotlin `2.3.21`、JDK `21`、TabooLib `6.5.1`、Gradle 插件 `3.1.0`。框架版本和 Gradle 插件版本分别配置，不要把业务插件版本改成 `6.5.1`。
+2. 把 Kotlin、JDK 和框架基线对齐到 Kotlin `2.3.21`、JDK `21`、TabooLib `6.5.1`、Gradle 插件 `3.2.0`。框架版本和 Gradle 插件版本分别配置，不要把业务插件版本改成 `6.5.1`。
 3. 共享部署使用 `sharedTabooLib = true`；不能安装前置时使用 `sharedTabooLib = false` 和 `bundleModules = true`。修改共享模式后，按[Provider 升级说明](provider.md#迁移到固定包名)重新构建所有仍使用旧版本化 Kotlin 包名的共享插件。
 4. 若要加入独立 IoC，只添加 `id("top.wcpe.taboolib.ioc") version "0.2.2"`，并在 `settings.gradle.kts` 的插件仓库允许 `top.wcpe.taboolib.ioc`，在 `gradle.properties` 写入 `iocVersion=1.3.2`。再复制模板中的 `taboolibIoc { ... }` 配置和注解依赖，不要引入 `database-ioc` 来替代它。
 5. 修改 `group` 后，同时移动 `src/main/kotlin`、`src/test/kotlin` 下的目录并更新每个 Kotlin 文件的 `package` 声明。修改 `rootProject.name` 会影响插件名和 JAR 文件名。
@@ -216,7 +218,7 @@ version=1.0.0
 | 现象 | 处理顺序 |
 | --- | --- |
 | 表单无法下载 | 先看红色字段提示。插件名、包名、版本和命令必须符合表单规则；命令不要带 `/`。 |
-| 找不到 `top.wcpe.taboolib` 插件 | 检查 `settings.gradle.kts` 的 `pluginManagement`，确认包含 `https://maven.wcpe.top/repository/maven-releases/`，并使用 Gradle 插件 `3.1.0`。普通 `repositories` 不能替代插件仓库。 |
+| 找不到 `top.wcpe.taboolib` 插件 | 检查 `settings.gradle.kts` 的 `pluginManagement`，确认包含 `https://maven.wcpe.top/repository/maven-releases/`，并使用 Gradle 插件 `3.2.0`。普通 `repositories` 不能替代插件仓库。 |
 | 找不到 `top.wcpe.taboolib.ioc` 插件 | 只有 IoC 工程需要该插件；确认插件仓库允许 `top.wcpe.taboolib.ioc`，版本为 `0.2.2`。不要只添加 `compileOnly` 注解依赖而漏掉 Gradle 插件。 |
 | 共享插件启动时找不到 TabooLib | 确认 Provider 是 `6.5.1`，与业务插件一起放入 `plugins/`，并且服务器中没有混用旧 Provider。 |
 | 内嵌插件仍尝试下载文件 | 这是正常现象；内嵌的是框架模块，Kotlin、协程和其他外部运行库仍可能按需下载。 |

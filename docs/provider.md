@@ -101,26 +101,29 @@ kotlin-relocation=shared
 
 从 [6.5.0](https://github.com/wcpe/taboolib/releases/tag/v6.5.0) 起，Provider 和配套共享瘦包使用固定包名 `taboolib.kotlin.*` 和 `taboolib.kotlinx.coroutines.*`。提供者按自身配置加载一套运行库，消费者的 Kotlin 和协程版本标明编译基线。
 
-1. **首次迁移必须成套替换。** 6.4.7 与构建插件 3.0.2 使用 `kotlin2321`、`kotlin2321x.coroutines181` 等版本化包名。请用 [Gradle 插件 3.1.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.1.0) 重建所有仍引用旧包名的共享插件，停服后与新 Provider 一起替换并重启。只改描述文件无法改写字节码，混用新旧包名可能在首次执行命令时才报缺少 `kotlin2321.jvm.internal.Intrinsics`。
+1. **首次迁移必须成套替换。** 6.4.7 与构建插件 3.0.2 使用 `kotlin2321`、`kotlin2321x.coroutines181` 等版本化包名。请用 [Gradle 插件 3.2.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.2.0) 或已支持固定包名的 3.1.0 重建所有仍引用旧包名的共享插件，停服后与新 Provider 一起替换并重启。只改描述文件无法改写字节码，混用新旧包名可能在首次执行命令时才报缺少 `kotlin2321.jvm.internal.Intrinsics`。
 2. **从 6.5.0 升级到 6.5.1。** 已采用固定包名的消费者，在所用框架 API、Kotlin 和协程保持二进制兼容时，可先只换 Provider。请在测试服验证实际使用的挂起函数、回调和跨插件接口。依赖新版 API 的消费者仍需匹配的 Provider。
 3. **回退时恢复整套备份。** 停服后同时恢复上次验证通过的提供者和消费者，再完整重启。勿追加多版运行库，勿用 `skipKotlinRelocate` 切换到原始 Kotlin 包名。
 
-独立包可以选择不同的协程版本。`bundleModules = true` 只负责内嵌框架模块。保留默认下载与重定位设置时，插件会分别检查标准库和协程，即使已能访问同版标准库，也会自行加载缺少的协程并重定位到自己的目标包名。旧独立包需要更新并重新打包自身的引导模块才能获得此修复。
+独立包可以选择不同的协程版本。`packaging(EMBEDDED)`（旧写法 `bundleModules = true`）只负责内嵌框架模块。保留默认下载与重定位设置时，插件会分别检查标准库和协程，即使已能访问同版标准库，也会自行加载缺少的协程并重定位到自己的目标包名。旧独立包需要更新并重新打包自身的引导模块才能获得此修复。
 
 升级前按[变更记录](../CHANGELOG.md)确认目标版本及平台。出现缺类或缺方法时，先回退，再按[接入示例](getting-started.md)统一版本并重新编译。运行中替换 JAR 或热重载无法可靠地替换已加载的共享类。
 
 ## 插件作者如何选择打包模式
 
-[Gradle 插件 3.1.0](https://github.com/wcpe/taboolib-gradle-plugin/blob/v3.1.0/src/main/groovy/io/izzel/taboolib/gradle/Env.groovy) 在 `taboolib { env { … } }` 中提供以下选择。
+[构建插件 3.2.0](https://github.com/wcpe/taboolib-gradle-plugin/releases/tag/v3.2.0) 在项目的 `taboolib` 块中使用 `packaging`。Kotlin DSL 导入 `io.izzel.taboolib.gradle.PackagingMode.*` 后，可以直接使用表中的枚举值。
 
-| 配置 | 打包结果 |
-| --- | --- |
-| 默认配置，或仅设置 `sharedTabooLib = true` | 生成瘦包，保留 `taboolib.*` 引用并自动声明对 `TabooLib` 的强依赖 |
-| `sharedTabooLib = false` 且 `bundleModules = true` | 内嵌所选框架模块并重定位，适合不能部署前置插件的服务器 |
-| 仅设置 `sharedTabooLib = false` | 自带核心引导，其他模块可在运行时下载 |
-| 在共享模式下设置 `sharedTabooLibFallback = true` | 生成带引导代码的回退包。Paper 优先加载插件自身的类，不能据此保证多个插件共用框架 |
+| 3.2.0 写法 | 旧版 `env` 配置 | 部署方式 |
+| --- | --- | --- |
+| 默认或 `packaging(SHARED)` | `sharedTabooLib = true` | 共享主包依赖 Provider，保留 `taboolib.*` 引用 |
+| `packaging(EMBEDDED)` | 仅设 `bundleModules = true` | 主包内嵌并重定位所选框架模块，无需安装 Provider |
+| `packaging(ON_DEMAND)` | 仅设 `sharedTabooLib = false` | 主包自带引导，其他框架模块可在运行期下载 |
+| `packaging(SHARED, EMBEDDED)` | 无对应组合 | 一次生成共享主包和独立内嵌包。默认带 `-embedded.jar` 后缀的文件为内嵌版 |
+| 保留历史回退写法 | 共享模式下设 `sharedTabooLibFallback = true` | 软依赖提供者并自带引导，不能保证跨插件共享 |
 
-显式同时开启 `sharedTabooLib` 和 `bundleModules` 会导致构建失败。迁移到独立包时还要移除手工声明的 `TabooLib` 强依赖。共享模式保持 `enableIsolatedClassloader = false`。
+**每台服务器只部署一份业务插件。** 切换时停服，移走旧业务包，安装目标包后完整重启。若其他插件还依赖 Provider，应保留 Provider。文件名可能被自定义，请以实际描述和[包内标记](gradle-dsl.md#一次构建两个包)为准。
+
+双包是两个独立文件。同一文件显式开启 `sharedTabooLib` 和 `bundleModules` 仍会报错。改用双包时移除手写的提供者依赖和旧开关，由构建插件只为共享版声明前置。共享模式保持 `runtime.isolatedClassLoader = false`。
 
 共享瘦包仍须用 `install(...)` 声明使用的模块。框架会根据消费者的 `env.properties` 中的 `module` 清单补齐缺少的模块。通用版的 `bundled-modules` 登记公共模块，`bundled-modules.BUKKIT` 和 `bundled-modules.VELOCITY` 分别列出该平台启动时加载的补充模块。Provider 附带 `kether.yml` 和 `datasource.yml` 两份默认资源，使用数据库功能仍需声明相应模块。首次启动还可能下载 Kotlin、协程和第三方库。
 

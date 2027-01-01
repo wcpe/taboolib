@@ -54,11 +54,12 @@ Gradle 插件 ID 为 `top.wcpe.taboolib`，框架模块坐标形如 `top.wcpe.ta
 
 ## 查看共享运行时状态
 
-在 Bukkit 系列服务端（包括 Paper 和 Folia）安装共享 Provider 后，输入 `/taboolib` 查看帮助，按 Tab 补全一级子命令。本机控制台省略开头的 `/`。玩家需要 `taboolib.diagnostics` 权限，默认授予管理员。代理端和独立插件不注册此命令。
+在 Bukkit 系列服务端（包括 Paper 和 Folia）安装共享 Provider 后，输入 `/taboolib` 即可查看运行概况。需要明细时，输入 `/taboolib help` 查看分组帮助，或按 Tab 补全一级子命令。本机控制台省略开头的 `/`。玩家需要 `taboolib.diagnostics` 权限，默认授予管理员。代理端和独立插件不注册此命令。
 
 | 分类 | 命令 | 用途 |
 |---|---|---|
-| 帮助 | `/taboolib` 或 `/taboolib help` | 查看分组帮助 |
+| 概况 | `/taboolib` | 查看框架与平台版本、共享插件数、内嵌和补全模块数、缓存模式及启动时远程下载的 JAR 数量 |
+| 帮助 | `/taboolib help` | 查看分组帮助 |
 | 运行环境 | `/taboolib version` | 查看框架实际运行版本和平台版本 |
 | 共享插件 | `/taboolib plugins` | 查看共享消费者及各自声明的框架版本 |
 | 模块与缓存 | `/taboolib modules` | 查看内嵌模块和实际按需加载的模块 |

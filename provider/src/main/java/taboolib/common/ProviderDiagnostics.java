@@ -46,10 +46,22 @@ public final class ProviderDiagnostics {
         }
     }
 
-    /** 无参数、帮助和无效输入只返回用法，不读取诊断快照。 */
+    /** 主命令只显示汇总，明细按需读取。无效输入返回帮助。 */
     public static List<String> execute(boolean allowed, String platform, String version, String... args) {
         if (!allowed) return Collections.emptyList();
         List<String> lines = new ArrayList<>();
+        if (args.length == 0) {
+            lines.add("【TabooLib 运行概况】");
+            lines.add("框架版本  " + version(PrimitiveSettings.TABOOLIB_VERSION));
+            lines.add("服务平台  " + name(platform) + " " + version(version));
+            lines.add("共享插件  " + TabooLibContext.consumers().size() + " 个");
+            lines.add("内嵌模块  " + bundledModules().size() + " 个");
+            lines.add("补全模块  " + PrimitiveLoader.supplementedSnapshot().size() + " 个");
+            lines.add("缓存模式  " + (RuntimeCache.isShared() ? "共享缓存" : "实例缓存"));
+            lines.add("启动远程下载  " + CacheStatistics.remoteDownloads() + " 个 JAR");
+            lines.add("输入 /taboolib help 查看更多命令");
+            return Collections.unmodifiableList(lines);
+        }
         switch (Topic.resolve(args)) {
             case VERSION:
                 lines.add("TabooLib 运行版本 " + version(PrimitiveSettings.TABOOLIB_VERSION)
@@ -93,10 +105,15 @@ public final class ProviderDiagnostics {
         return choices;
     }
 
-    private static void appendModules(List<String> lines) {
+    private static Set<String> bundledModules() {
         Set<String> bundled = PrimitiveLoader.bundledSnapshot();
         Collections.addAll(bundled, PrimitiveSettings.RUNTIME_PROPERTIES.getProperty("bundled-core", "").split(","));
-        lines.add("已内嵌模块 " + modules(bundled));
+        bundled.remove("");
+        return bundled;
+    }
+
+    private static void appendModules(List<String> lines) {
+        lines.add("已内嵌模块 " + modules(bundledModules()));
         lines.add("按需补全模块 " + modules(PrimitiveLoader.supplementedSnapshot()));
     }
 

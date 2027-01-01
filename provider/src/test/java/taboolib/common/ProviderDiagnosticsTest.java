@@ -47,9 +47,25 @@ class ProviderDiagnosticsTest {
     }
 
     @Test
+    void 主命令显示运行概况和帮助提示且不列出明细() {
+        List<String> overview = query();
+        assertEquals("【TabooLib 运行概况】", overview.get(0));
+        assertTrue(overview.stream().anyMatch(line -> line.startsWith("框架版本  ")));
+        assertTrue(overview.contains("服务平台  Paper 1.21.1-R0.1-SNAPSHOT"));
+        assertTrue(overview.contains("内嵌模块  0 个"));
+        assertTrue(overview.contains("补全模块  0 个"));
+        assertTrue(overview.contains("缓存模式  共享缓存"));
+        assertTrue(overview.contains("启动远程下载  0 个 JAR"));
+        assertEquals("输入 /taboolib help 查看更多命令", overview.get(overview.size() - 1));
+        assertNotEquals(query("help"), overview);
+        assertFalse(overview.contains(CacheStatistics.snapshot()));
+        assertThrows(UnsupportedOperationException.class, overview::clear);
+    }
+
+    @Test
     void 帮助按用途分组且每个查询都只需一个参数() {
-        List<String> help = query();
-        assertEquals(help, query("help"));
+        List<String> help = query("help");
+        assertEquals(help, query("HELP"));
         assertTrue(help.contains("【运行环境】"));
         assertTrue(help.contains("【共享插件】"));
         assertTrue(help.contains("【模块与缓存】"));
@@ -67,7 +83,7 @@ class ProviderDiagnosticsTest {
 
     @Test
     void 无效参数和已移除的中间层只返回帮助() {
-        List<String> help = query();
+        List<String> help = query("help");
         assertEquals(help, query("unknown"));
         assertEquals(help, query("diag"));
         assertEquals(help, query("diag", "plugins"));
@@ -97,6 +113,9 @@ class ProviderDiagnosticsTest {
             TabooLibContext previous = TabooLibContext.getBound();
             String cache = CacheStatistics.snapshot();
             List<String> lines = query("plugins");
+            List<String> overview = query();
+            assertTrue(overview.contains("共享插件  2 个"));
+            assertFalse(overview.toString().contains("Alpha"));
             assertEquals(Collections.emptyList(), ProviderDiagnostics.execute(false, "Paper", "1.21.1", "plugins"));
             assertEquals(lines, query("PLUGINS"));
             assertTrue(lines.contains("Alpha 声明版本 6.5.0"));
@@ -104,10 +123,13 @@ class ProviderDiagnosticsTest {
             assertFalse(lines.contains(cache));
             assertThrows(UnsupportedOperationException.class, lines::clear);
             alpha.releaseResources();
+            assertTrue(query().contains("共享插件  1 个"));
+            assertTrue(overview.contains("共享插件  2 个"));
             assertFalse(query("plugins").contains("Alpha 声明版本 6.5.0"));
             TabooLibContext old = alpha;
             alpha = consumer("Alpha", "6.5.1");
             old.releaseResources();
+            assertTrue(query().contains("共享插件  2 个"));
             assertTrue(query("plugins").contains("Alpha 声明版本 6.5.1"));
             assertTrue(query("plugins").contains("Beta 声明版本 未知"));
             assertSame(previous, TabooLibContext.getBound());
@@ -131,6 +153,7 @@ class ProviderDiagnosticsTest {
             assertFalse(safe.toString().contains(temp.toString()));
             List<String> platform = ProviderDiagnostics.execute(true, "bad/name", "file:" + temp, "version");
             assertTrue(platform.get(0).endsWith("平台 未知 未知"));
+            assertTrue(ProviderDiagnostics.execute(true, "bad/name", "file:" + temp).contains("服务平台  未知 未知"));
             Future<?> reader = queries.submit(() -> {
                 start.countDown();
                 for (int i = 0; i < 200; i++) {

@@ -18,12 +18,12 @@ class CacheStatisticsTest {
 
     @Test
     void 消费者不提前结束统计且启动完成后不再记录() throws Exception {
-        assertEquals(Arrays.asList(EMPTY, SUMMARY, SUMMARY), run(false));
+        assertEquals(Arrays.asList(EMPTY, 0, 1, SUMMARY, 1, SUMMARY), run(false));
     }
 
     @Test
     void 独立应用在启用后结束统计() throws Exception {
-        assertEquals(Arrays.asList(EMPTY, SUMMARY, SUMMARY), run(true));
+        assertEquals(Arrays.asList(EMPTY, 0, 1, SUMMARY, 1, SUMMARY), run(true));
     }
 
     // 用新的框架加载器隔离每次启动，直接检查内存中的快照，不拦截控制台输出。
@@ -40,7 +40,7 @@ class CacheStatisticsTest {
 
     public static class Fixture {
 
-        public static List<String> run(boolean application) {
+        public static List<Object> run(boolean application) {
             TabooLibContext first = TabooLibContext.claim("启动入口", null, application ? null : new Object());
             if (!application) {
                 TabooLibContext consumer = TabooLibContext.claim("共享消费者", null, new Object());
@@ -62,6 +62,7 @@ class CacheStatisticsTest {
                 CacheStatistics.remote("https://example.invalid/", "ignored.pom");
                 CacheStatistics.remote("https://example.invalid/", "ignored.jar.sha1");
                 String initial = CacheStatistics.snapshot();
+                int before = CacheStatistics.remoteDownloads();
                 IntStream.range(0, 32).parallel().forEach(i -> {
                     CacheStatistics.candidate(maven, true);
                     CacheStatistics.used(maven);
@@ -69,10 +70,11 @@ class CacheStatisticsTest {
                     CacheStatistics.remote("https://example.invalid/repo-" + i, "private/example.jar");
                     CacheStatistics.relocated(new File("shared/private.jar"), true);
                 });
+                int during = CacheStatistics.remoteDownloads();
                 TabooLib.lifeCycle(application ? LifeCycle.ENABLE : LifeCycle.ACTIVE);
                 String finished = CacheStatistics.snapshot();
                 CacheStatistics.remote("https://example.invalid/", "after.jar");
-                return Arrays.asList(initial, finished, CacheStatistics.snapshot());
+                return Arrays.asList(initial, before, during, finished, CacheStatistics.remoteDownloads(), CacheStatistics.snapshot());
             } finally {
                 TabooLibContext.unbind(previous);
             }

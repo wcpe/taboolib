@@ -23,6 +23,7 @@ import java.util.function.Supplier;
  * 当前上下文的解析顺序：
  * <ol>
  *     <li>线程上绑定的上下文（插件生命周期回调等入口处 {@link #bind}）；</li>
+ *     <li>按调用栈上的业务类加载器推断仍然有效的上下文；</li>
  *     <li>首个创建的上下文（未绑定时的兜底：单插件/旧行为与全局代码都落到这里）。</li>
  * </ol>
  * <p>
@@ -53,7 +54,7 @@ public final class TabooLibContext {
      */
     private static final String FRAMEWORK_PREFIX = deriveFrameworkPrefix();
 
-    /** 调用栈推断结果缓存：业务类 → 所属上下文（类与插件的隶属关系不变，无需失效） */
+    /** 调用栈推断结果缓存：业务类 → 所属上下文，消费者释放时移除 */
     private static final Map<Class<?>, TabooLibContext> CALLER_CACHE = new ConcurrentHashMap<>();
 
     static String deriveFrameworkPrefix() {
@@ -119,6 +120,9 @@ public final class TabooLibContext {
     private final Map<Class<?>, AutoCloseable> resources = new LinkedHashMap<>();
     private volatile boolean released;
 
+    /** 只保护本上下文的缓存回填与清理，不能和运行外部工厂的资源锁混用。 */
+    private final Object callerCacheLock = new Object();
+
     /** 同一插件内按类型惰性创建。构造时允许先取得依赖资源，释放时顺序相反。 */
     public synchronized <T extends AutoCloseable> T resource(Class<T> type, Supplier<T> factory) {
         if (released) {
@@ -157,7 +161,9 @@ public final class TabooLibContext {
         // 首个上下文属于框架自身，仍承担模板来源和无绑定调用的兜底职责。
         if (this != first) {
             REGISTRY.remove(name, this);
-            CALLER_CACHE.values().removeIf(context -> context == this);
+            synchronized (callerCacheLock) {
+                CALLER_CACHE.values().removeIf(context -> context == this);
+            }
         }
         if (failure instanceof Error) {
             throw (Error) failure;
@@ -437,7 +443,7 @@ public final class TabooLibContext {
                 }
                 TabooLibContext cached = CALLER_CACHE.get(frame);
                 if (cached != null) {
-                    return cached;
+                    return cached.released ? null : cached;
                 }
                 ClassLoader loader = frame.getClassLoader();
                 if (loader == null) {
@@ -445,8 +451,7 @@ public final class TabooLibContext {
                 }
                 for (TabooLibContext ctx : REGISTRY.values()) {
                     if (ctx.pluginClassLoader == loader) {
-                        CALLER_CACHE.put(frame, ctx);
-                        return ctx;
+                        return ctx.cacheCaller(frame);
                     }
                 }
                 // 该业务类不属于任何已注册插件（其它插件/服务端代码），不做负缓存——
@@ -456,6 +461,21 @@ public final class TabooLibContext {
         } catch (Throwable ignored) {
         }
         return null;
+    }
+
+    /**
+     * 与 releaseResources 清理缓存使用同一把锁。先写入的项由释放流程清理，
+     * 已经选中但晚到的写入直接放弃。缓存命中不需要加锁。
+     */
+    @Nullable
+    TabooLibContext cacheCaller(Class<?> frame) {
+        synchronized (callerCacheLock) {
+            if (released) {
+                return null;
+            }
+            CALLER_CACHE.put(frame, this);
+            return this;
+        }
     }
 
     @Nullable

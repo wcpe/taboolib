@@ -3,7 +3,7 @@ import {spawn, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {createServer} from 'node:net'
 import {setTimeout as delay} from 'node:timers/promises'
-import {cpSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs'
+import {cpSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync} from 'node:fs'
 import {delimiter, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
@@ -93,7 +93,10 @@ export function prepare(work, candidate, seed, env) {
   const v = candidate.components.taboolib
   obtain(paper, process.env.STARTER_PAPER_JAR,
     'https://fill-data.papermc.io/v1/objects/' + paperHash + '/paper-' + PAPER + '.jar', paperHash, env)
-  obtain(provider, process.env.STARTER_PROVIDER_JAR,
+  const local = process.env.STARTER_PROVIDER_DIR
+    ? join(process.env.STARTER_PROVIDER_DIR, 'TabooLibProvider-' + v + '.jar')
+    : process.env.STARTER_PROVIDER_JAR
+  obtain(provider, local,
     'https://github.com/wcpe/taboolib/releases/download/v' + v + '/TabooLibProvider-' + v + '.jar', candidate.providerSha256, env)
   copyFileSync(join(seed, 'eula.txt'), join(work, 'eula.txt'))
   for (const dir of ['cache', 'libraries', 'assets']) {
@@ -109,7 +112,7 @@ export function prepare(work, candidate, seed, env) {
     join(here, 'src/main/java/taboolib/starterprobe/GreetingProbe.java')], work, env)
   run('jar', ['cf', 'probe.jar', '-C', 'probe', '.', '-C', here, 'plugin.yml'], work, env)
   return async (mode, jars) => {
-    const root = join(work, 'paper-' + mode)
+    const root = mkdtempSync(join(work, 'paper-' + mode + '-'))
     mkdirSync(join(root, 'plugins'), {recursive: true})
     for (const file of ['eula.txt', 'paper.jar', 'cache', 'versions', 'libraries', 'assets']) {
       if (existsSync(join(work, file))) cpSync(join(work, file), join(root, file), {recursive: true})

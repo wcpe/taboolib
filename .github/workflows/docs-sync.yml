@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       publish: ${{ steps.gate.outputs.publish }}
-    timeout-minutes: 45
+    timeout-minutes: 105
     defaults:
       run:
         working-directory: website
@@ -106,7 +106,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             if ! git diff --quiet HEAD^ HEAD -- ../e2e/starter ../.github/workflows/docs-sync.yml \
               scripts/*starter*.mjs tests/starter.spec.ts src/pages/starter.tsx vendor patches package.json \
-              pnpm-lock.yaml pnpm-workspace.yaml static/starter-versions.json; then
+              pnpm-lock.yaml pnpm-workspace.yaml static/starter-versions.json static/starter-compatibility.json; then
               echo 'mode=--pinned' >> "$GITHUB_OUTPUT"
             fi
           elif [[ "$VERIFY" == true ]]; then
@@ -129,10 +129,16 @@ jobs:
           MODE: ${{ steps.starter.outputs.mode }}
         run: |
           node scripts/verify-starter.mjs "$MODE"
-          if [[ "$MODE" == --pinned ]] && ! git diff --quiet -- static/starter-versions.json; then
+          if [[ "$MODE" == --pinned ]] && ! git diff --quiet -- static/starter-versions.json static/starter-compatibility.json; then
             echo '预设实测结果与已提交的清单不符，请在本地验收并提交新清单'
             exit 1
           fi
+      - name: 复验新增及变更的历史下载组合
+        if: steps.starter.outputs.mode == '--pinned'
+        run: node scripts/verify-starter.mjs --replay
+      - name: 恢复已发布的历史推荐
+        if: github.event_name != 'pull_request' && steps.gate.outputs.publish == 'true' && steps.starter.outputs.mode == ''
+        run: node scripts/verify-starter.mjs --restore
       - name: 检查类型
         if: steps.gate.outputs.publish == 'true'
         run: pnpm typecheck
@@ -158,7 +164,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: starter-main
-          path: website/build/starter-versions.json
+          include-hidden-files: true
+          path: |
+            .tmp/starter-main/starter-versions.json
+            .tmp/starter-main/starter-promoted.json
           if-no-files-found: error
           overwrite: true
           retention-days: 90

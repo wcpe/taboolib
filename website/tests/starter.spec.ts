@@ -26,6 +26,10 @@ for (const [index, {entry}] of available.entries()) {
       await page.getByRole('switch', {name: '启用 IoC 依赖注入'}).setChecked(config.ioc)
       await expect(page.getByText(starterVersions.taboolib, {exact: true})).toBeVisible()
       await expect(page.getByText(starterVersions.plugin, {exact: true})).toBeVisible()
+      const summary = page.getByRole('complementary', {name: '工程预览'})
+      const ioc = summary.locator('dl div').filter({has: page.getByText('IoC', {exact: true})})
+      if (config.ioc) await expect(ioc.locator('dd')).toHaveText(starterVersions.ioc)
+      else await expect(ioc).toHaveCount(0)
       if (config.mode === 'shared') {
         const provider = page.getByRole('link', {name: 'Provider ' + starterVersions.taboolib})
         await expect(provider).toHaveAttribute('href', 'https://github.com/wcpe/taboolib/releases/download/v' +
@@ -70,7 +74,7 @@ test('兼容表和生成器共用实测清单，窄屏切换和重置保留正�
     const group = page.locator('article p').filter({hasText: context}).locator('+ table')
     const match = group.locator('tbody tr').filter({hasText: c.taboolib + ' / ' + c.plugin})
       .filter({hasText: c.ioc + ' / ' + c.iocPlugin})
-    await expect(match.first().locator('td')).toHaveText([label, c.taboolib + ' / ' + c.plugin, c.ioc + ' / ' + c.iocPlugin])
+    await expect(match.locator('td')).toHaveText([label, c.taboolib + ' / ' + c.plugin, c.ioc + ' / ' + c.iocPlugin])
   }
   expect(await records.first().locator('td').evaluateAll(cells => cells.every(c => c.clientHeight < 50))).toBe(true)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -97,7 +101,7 @@ test('手动接入与四种预设使用同一份推荐清单', async ({page}) =>
 test('窄屏下保留自定义包名、阻止非法路径并支持重置', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844})
   await page.goto('/starter/')
-  const form = page.locator('form')
+  const form = page.getByRole('form', {name: '创建插件'})
   await form.getByLabel('基础包名').fill('dev.example.custom')
   await form.getByLabel('插件名称').fill('SkyGarden')
   await expect(form.getByLabel('基础包名')).toHaveValue('dev.example.custom')
@@ -108,4 +112,40 @@ test('窄屏下保留自定义包名、阻止非法路径并支持重置', async
   await expect(form.getByLabel('基础包名')).toHaveValue('dev.example.myplugin')
   await expect(form.getByRole('button', {name: '下载工程 ZIP'})).toBeEnabled()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test.describe('脚本未运行时的隐私保护', () => {
+  test.use({javaScriptEnabled: false})
+  for (const action of ['点击', '回车']) {
+    test(action + '下载不会把填写内容提交到站点', async ({page}) => {
+      await page.goto('/starter/')
+      const requests: string[] = []
+      const icon = new URL('/img/logo.svg', page.url()).href
+      await page.route('**/*', route => {
+        const request = route.request()
+        // Chromium 有时会在页面加载后才请求站点图标。只放行这个固定地址的无参数资源请求。
+        if (request.url() === icon && request.method() === 'GET' && !request.isNavigationRequest() &&
+            !request.postData()) return route.continue()
+        requests.push(request.method())
+        return route.abort()
+      })
+      await page.getByLabel('插件名称').fill('ExamplePlugin')
+      await page.getByLabel('作者').fill('ExampleAuthor')
+      const button = page.getByRole('button', {name: '下载工程 ZIP'})
+      expect(await button.evaluate(el => (el as HTMLButtonElement).form === null)).toBe(true)
+      if (action === '回车') await page.getByLabel('作者').press('Enter')
+      else if (await button.isEnabled()) await button.click()
+      await expect(page).toHaveURL(/\/starter\/$/)
+      expect(requests).toEqual([])
+    })
+  }
+})
+
+test('回车仍可在浏览器内生成 ZIP', async ({page}) => {
+  await page.goto('/starter/')
+  await page.getByLabel('插件名称').fill('ExamplePlugin')
+  const pending = page.waitForEvent('download')
+  await page.getByLabel('作者').press('Enter')
+  expect((await pending).suggestedFilename()).toBe('ExamplePlugin.zip')
+  await expect(page).toHaveURL(/\/starter\/$/)
 })

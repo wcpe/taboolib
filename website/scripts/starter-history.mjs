@@ -1,6 +1,6 @@
-// 只将本仓库主线 Docs Sync 成功部署的独立清单用作回退下限，不下载或运行 PR 站点内容。
+// 只从本仓库主线 Docs Sync 的成功部署中恢复历史推荐，不下载或运行 PR 站点内容。
 import {execFileSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {join} from 'node:path'
 
 const repository = 'wcpe/taboolib'
@@ -26,7 +26,9 @@ export async function lastPublished(dir) {
       gh(['run', 'download', String(run.id), '--repo', repository, '--name', 'starter-main', '--dir', work])
       const previous = JSON.parse(readFileSync(join(work, 'starter-versions.json'), 'utf8'))
       if (previous.status !== 'verified') throw new Error()
-      return previous
+      const archive = join(work, 'starter-promoted.json')
+      // 早期工作流只保存当次推荐。公开页面的回退数据不参与归档。
+      return {...previous, promoted: existsSync(archive) ? JSON.parse(readFileSync(archive)) : []}
     } finally {
       rmSync(work, {recursive: true, force: true})
     }

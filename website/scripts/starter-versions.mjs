@@ -168,7 +168,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const published = process.env.GITHUB_ACTIONS === 'true' ? await lastPublished(dirname(CANDIDATE)) : previous
     const {changed, verify} = comparePublished(candidate, previous, published)
     mkdirSync(dirname(CANDIDATE), {recursive: true})
-    writeFileSync(CANDIDATE, JSON.stringify(candidate))
+    const {promoted = [], ...live} = published
+    const prior = live.status === 'verified' ? [live, ...promoted] : []
+    writeFileSync(CANDIDATE, JSON.stringify({...candidate, prior}))
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'changed=' + changed + '\nverify=' + verify + '\n')
     report('候选版本 ' + JSON.stringify(candidate.components) + (changed ? '，与已发布版本不同' : '，版本无变化'))
   } catch (error) {

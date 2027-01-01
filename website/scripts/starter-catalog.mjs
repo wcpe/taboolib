@@ -6,15 +6,19 @@ const environment = ({starter: s, toolchain: t, paper}) =>
 export const canGenerate = (current, entry) => entry.status === 'verified' && environment(entry) === environment(current)
 
 export function catalog(current, history) {
-  const selected = new Set([componentKey(current)])
+  const keyOf = ({components, starter, toolchain: t, paper}) =>
+    [componentKey({components}), starter.version, t.kotlin, t.coroutines, t.gradle, t.jdk, paper].join('/')
+  const selected = new Set([keyOf(current)])
   const rows = [{entry: current, label: '当前推荐', available: true}]
-  const ordered = [...history].sort((a, b) => componentKey(b).localeCompare(componentKey(a), 'en', {numeric: true}))
+  // 同一组可见版本对应多个补丁摘要时，优先展示可重现的记录。
+  const ordered = [...history].sort((a, b) => Number(canGenerate(current, b)) - Number(canGenerate(current, a)) ||
+    componentKey(b).localeCompare(componentKey(a), 'en', {numeric: true}))
   for (const entry of ordered) {
     if (entry.status !== 'verified') throw new Error('历史组合缺少验收记录')
-    const key = componentKey(entry)
+    const key = keyOf(entry)
     const available = canGenerate(current, entry)
-    if (available && selected.has(key)) continue
-    if (available) selected.add(key)
+    if (selected.has(key)) continue
+    selected.add(key)
     rows.push({entry, label: available ? '历史实测' : '仅供查阅', available})
   }
   return rows

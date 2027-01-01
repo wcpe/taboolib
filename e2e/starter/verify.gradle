@@ -30,7 +30,14 @@ gradle.projectsEvaluated {
             resolved(libs, 'top.wcpe.taboolib', 'common', components.taboolib)
             if (ioc) {
                 resolved(plugins, 'top.wcpe.taboolib.ioc', 'taboolib-ioc-gradle-plugin', components.iocPlugin)
-                resolved(libs, 'top.wcpe.taboolib.ioc', 'taboolib-ioc-annotation', components.ioc)
+                def group = 'top.wcpe.taboolib.ioc'
+                resolved(libs, group, 'taboolib-ioc-annotation', components.ioc)
+                def bundled = project.configurations.taboo.resolvedConfiguration.resolvedArtifacts.collect { it.moduleVersion.id }
+                for (def id in ['taboolib-ioc', 'taboolib-ioc-api', 'taboolib-ioc-core']) {
+                    resolved(bundled, group, id, components.ioc)
+                }
+                def testing = project.configurations.testRuntimeClasspath.resolvedConfiguration.resolvedArtifacts.collect { it.moduleVersion.id }
+                resolved(testing, group, 'taboolib-ioc-test', components.ioc)
             }
             def build = project.layout.buildDirectory.get().asFile
             def report = new File(build, 'reports/taboolib-ioc/static-diagnosis.json')
@@ -77,6 +84,7 @@ gradle.projectsEvaluated {
                 assert (index != null) == ioc
                 if (ioc) {
                     def rows = jar.getInputStream(index).withCloseable { it.getText('UTF-8').readLines().collect { row -> row.split('\\t').toList() } }
+                    assert rows.first() == ['v', '1']
                     assert rows.any { it.take(2) == ['c', pkg + '.GreetingService'] }
                     assert rows.any { it.take(4) == ['f', pkg + '.GreetingCommand', 'service', pkg + '.GreetingService'] }
                 }

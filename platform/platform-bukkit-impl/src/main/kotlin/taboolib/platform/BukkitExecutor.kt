@@ -2,11 +2,9 @@ package taboolib.platform
 
 import taboolib.common.Inject
 import taboolib.common.LifeCycle
-import taboolib.common.PrimitiveSettings
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
-import taboolib.common.platform.function.pluginId
 import taboolib.common.platform.service.PlatformExecutor
 import taboolib.common.platform.service.PlatformScheduler
 import java.io.Closeable
@@ -44,14 +42,6 @@ class BukkitExecutor : PlatformExecutor {
         }
         // 提交队列中的任务
         flush.forEach(PendingTask::execute)
-        // 启动插件统计
-        runCatching {
-            val metrics = BukkitMetrics(plugin, "TabooLib-6", 21108, PrimitiveSettings.TABOOLIB_VERSION)
-            metrics.addCustomChart(BukkitMetrics.SimplePie("project") { pluginId })
-            metrics.addCustomChart(BukkitMetrics.SimplePie("kotlin_version") { PrimitiveSettings.KOTLIN_VERSION })
-            metrics.addCustomChart(BukkitMetrics.SimplePie("taboolib_version") { PrimitiveSettings.TABOOLIB_VERSION })
-            metrics.addCustomChart(BukkitMetrics.AdvancedPie("install_module") { PrimitiveSettings.INSTALL_MODULES.associateWith { 1 } })
-        }
     }
 
     override fun submit(runnable: PlatformExecutor.PlatformRunnable): PlatformExecutor.PlatformTask {

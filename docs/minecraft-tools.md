@@ -19,7 +19,7 @@ taboolib {
 ```
 
 - `MinecraftEffect` 只依赖公共平台、公共工具和旧 API；真正显示粒子需要目标平台实现 `ProxyPlayer.sendParticle`，本页示例以 Bukkit 为目标。
-- `Metrics` 使用内置 bStats 实现，支持 Bukkit、BungeeCord、Velocity；构造器收到的 `Platform` 必须与当前平台一致，否则实例直接不启用。
+- `Metrics` 是可选的 bStats 模块，支持 Bukkit、BungeeCord、Velocity；构造器收到的 `Platform` 必须与当前平台一致，否则实例直接不启用。
 - `Porticus` 通过插件消息连接 Bukkit 与 BungeeCord，源码用 `@PlatformSide(Platform.BUKKIT, Platform.BUNGEE)` 限定，**不支持 Velocity 作为 Porticus 端点**。
 
 ## MinecraftEffect：几何粒子
@@ -68,6 +68,10 @@ Bukkit 的 `sendParticle` 接受 XSeries 粒子名称；`FLAME`、`SMOKE` 等常
 
 ## Metrics：bStats 自定义图表
 
+在 Bukkit、Paper 和 Folia 上，框架启动时不再自动注册 bStats。业务插件可以选择 `Metrics` 模块并主动创建实例。Paper 等服务端或其他插件也可能自行接入 bStats，因此仅凭配置文件存在无法判断 TabooLib 是否在上报。
+
+已发布的 6.5.1 及更早版本可能仍会自动注册。共享部署需要更新 Provider，独立部署需要更新框架并重新打包。如果插件直接引用了已移除的 `taboolib.platform.BukkitMetrics`，请改用下面的可选模块。
+
 `Metrics` 的构造函数是 `Metrics(int serviceId, String pluginVersion, Platform runningPlatform)`。`serviceId` 使用 bStats 为你的插件分配的 ID，`pluginVersion` 使用业务插件版本，Bukkit 插件传 `Platform.BUKKIT`。建议在 `ENABLE` 阶段创建一次，不要在每次命令或玩家事件中创建。
 
 ```kotlin
@@ -86,7 +90,11 @@ fun enableMetrics() {
 
 可用图表包括 `SimplePie`、`SingleLineChart`、`SimpleBarChart`、`AdvancedPie`、`DrilldownPie`、`MultiLineChart` 和 `AdvancedBarChart`。图表回调返回 `null`、空字符串、空集合或（对单值图）零时，该次图表不发送。回调可能在统计任务线程执行，不能在里面访问未同步的 Bukkit 世界状态或执行阻塞数据库查询；先维护原子快照，再在回调中读取。
 
-模块会在数据目录的上级创建 `bStats/config.yml`，默认开启统计并生成 `serverUUID`。服主可以将 `enabled: false` 关闭；插件文档应说明会收集平台、JVM、操作系统、处理器数量、在线人数和插件版本等基础统计。不要把玩家名称、UUID、聊天内容或业务明细塞进自定义图表。
+业务插件首次接入且没有现成配置时，模块会在插件数据目录的上级创建 `bStats/config.yml`，默认开启统计。服主可在 `plugins/bStats/config.yml` 中设置 `enabled: false`，然后完整重启。关闭时本模块不生成标识、不改写文件，也不安排上报任务。
+
+启用时优先使用 `serverUuid`。如果只有旧键 `serverUUID`，模块会复用原标识并补齐标准键，保留旧键和日志设置。两个键都有值时以 `serverUuid` 为准。配置读写失败时本次不启用统计。
+
+请在插件文档中说明统计会向 bStats 发送随机生成的服务器标识、平台、JVM、操作系统、处理器数量、在线人数和插件版本等信息。不要把玩家名称、UUID、聊天内容或业务明细放进自定义图表。
 
 ## Porticus：Bukkit 与 BungeeCord
 

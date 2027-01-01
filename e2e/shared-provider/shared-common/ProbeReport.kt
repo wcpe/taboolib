@@ -70,6 +70,7 @@ internal class ProbeReport(private val id: String, private val platform: () -> S
         data.setProperty("phases", phases.joinToString(","))
         data.setProperty("finder", owner.classFinder.javaClass.name)
         data.setProperty("platform", platform())
+        System.getProperty("shared.test.candidate")?.let { data.setProperty("binding", it) }
         providerHash?.let { data.setProperty("providerSha256", it) }
         val tmp = Files.createTempFile(folder.toPath(), id, ".tmp")
         Files.newOutputStream(tmp).use { data.store(it, null) }

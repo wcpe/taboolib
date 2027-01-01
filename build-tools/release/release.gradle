@@ -2,6 +2,13 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 
+// 工具使用独立源码集，既不进框架发布件，也不需要在上传进程中加载测试依赖。
+def releaseTools = sourceSets.create('releaseTools') {
+    java.srcDirs = ['build-tools/release/src/main/java', 'build-tools/release/src/shared/java']
+}
+sourceSets.test.java.srcDir('build-tools/release/src/test/java')
+dependencies.add('testImplementation', releaseTools.output)
+
 // 直接取各发布对象声明的主包、源码包和 POM。独立执行，避免与 assemble 的同名源码归档并发写入。
 def work = file(findProperty('releaseDir') ?: '.tmp/release')
 def stage = new File(work, 'repo')
@@ -71,24 +78,32 @@ def prepare = tasks.register('stageRelease') {
 // 验收与上传分开执行。每次上传前重查全部回执及暂存文件，每个发布任务再核对其实际输入。
 def gate = tasks.register('verifyRelease', JavaExec) {
     group = 'verification'
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'ReleaseGate'
+    classpath = releaseTools.runtimeClasspath
+    mainClass = 'taboolib.release.ReleaseGate'
     doFirst {
         args 'verify', work, rootProject.version, revision.get(), previous.get()
     }
 }
+def handoff = tasks.register('verifyReleaseHandoff', JavaExec) {
+    group = 'verification'
+    classpath = releaseTools.runtimeClasspath
+    mainClass = 'taboolib.release.ReleaseGate'
+    doFirst { args 'handoff', work, rootProject.version, revision.get(), previous.get() }
+}
 def remoteGate = tasks.register('preflightRelease', JavaExec) {
     group = 'verification'
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'ReleaseGate'
+    classpath = releaseTools.runtimeClasspath
+    mainClass = 'taboolib.release.ReleaseGate'
     doFirst {
         if (rootProject.hasProperty('releaseRehearsal')) throw new GradleException('预演禁止访问正式发布任务')
         args 'preflight', work, rootProject.version, revision.get(), previous.get()
     }
 }
-[gate, remoteGate].each { validation ->
+[gate, handoff, remoteGate].each { validation ->
     validation.configure {
         dependsOn checkInputs
+        // 校验器本身不需要写入凭证。
+        environment = environment.findAll { key, value -> !key.startsWith('ORG_GRADLE_PROJECT_') }
         doFirst {
             if (!checkInputs.get().state.didWork) throw new GradleException('本次构建未核对全部发布输入')
         }
@@ -120,7 +135,7 @@ gradle.projectsEvaluated {
             def mock = task.repository.name == 'rehearsal'
             def remote = task.repository.url.scheme != 'file'
             if (pub.version.endsWith('-SNAPSHOT') || (!mock && !remote)) return
-            def requiredGate = mock ? gate : remoteGate
+            def requiredGate = mock ? handoff : remoteGate
             task.dependsOn requiredGate
             task.doFirst {
                 if (remote && rootProject.hasProperty('releaseRehearsal')) {

@@ -6,6 +6,8 @@ plugins {
     id 'top.wcpe.taboolib' version '3.1.0' apply false
 }
 
+sourceSets.main.java.srcDir('../../build-tools/release/src/shared/java')
+
 def fixtureVersion = providers.gradleProperty('frameworkVersion').getOrElse('6.5.0')
 
 subprojects { probe ->
@@ -145,6 +147,7 @@ tasks.register('sharedProviderE2e', JavaExec) {
     systemProperty 'runRoot', file(providers.gradleProperty('runRoot').getOrElse('../../.tmp/shared-provider-test'))
     if (project.hasProperty('candidateId')) {
         systemProperty 'candidateId', project.property('candidateId')
+        systemProperty 'serverSha', project.property('serverSha')
     }
     systemProperty 'botCache', new File(gradle.gradleUserHomeDir, 'caches/mc-testkit-jars')
     systemProperty 'offline', gradle.startParameter.offline

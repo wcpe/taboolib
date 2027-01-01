@@ -17,16 +17,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  accept:
     if: github.event_name == 'workflow_dispatch' || github.event.deleted == false
     runs-on: ubuntu-latest
     timeout-minutes: 150
     permissions:
       contents: read
     outputs:
-      provider_sha: ${{ steps.accept.outputs.provider_sha }}
+      version: ${{ steps.version.outputs.version }}
+      manifest_id: ${{ steps.archive.outputs.artifact-id }}
+      proof: ${{ steps.receipts.outputs.proof }}
+      proof_sha: ${{ steps.receipts.outputs.proof_sha }}
     steps:
       - name: 核对标签或预演版本
+        id: version
         env:
           DRY_VERSION: ${{ inputs.version }}
         run: |
@@ -46,6 +50,7 @@ jobs:
             exit 1
           fi
           echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
           echo "WORK=$GITHUB_WORKSPACE/.tmp/release" >> "$GITHUB_ENV"
       - name: 检出代码
         uses: actions/checkout@v5
@@ -74,6 +79,24 @@ jobs:
           ./gradlew build -Pversion="$VERSION" \
             --no-daemon --parallel --max-workers=4 --console=plain --full-stacktrace --warn
 
+      - name: 生成并验证候选清单
+        run: |
+          set -euo pipefail
+          umask 077
+          ./gradlew stageRelease releaseToolsClasses -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-parallel --console=plain --warn --max-workers=4
+          IFS=$'\t' read -r _ _ previous _ < "$WORK/manifest.tsv"
+          java -cp build/classes/java/releaseTools taboolib.release.ReleaseGate manifest "$WORK" "$VERSION" "$GITHUB_SHA" "$previous"
+
+      - name: 上传前归档逐件摘要
+        uses: actions/upload-artifact@v7
+        id: archive
+        with:
+          name: release-manifest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .tmp/release/manifest.tsv
+          retention-days: 90
+          include-hidden-files: true
+          if-no-files-found: error
+
       - name: 准备可选的 AfyBroker 环境
         env:
           AFYBROKER_URL: ${{ secrets.AFYBROKER_URL }}
@@ -89,25 +112,78 @@ jobs:
               exit 1
             }
 
-      - name: 暂存所有候选构件并验证当前与上一正式版消费者
-        id: accept
+      - name: 验证新旧消费者并封存脱敏回执
+        id: receipts
+        env:
+          AFYBROKER_SHA256: ${{ vars.AFYBROKER_SHA256 }}
         run: |
           set -euo pipefail
           umask 077
-          ./gradlew stageRelease -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-parallel --console=plain --warn --max-workers=4
           bash .github/scripts/verify-shared.sh "$WORK"
           ./gradlew verifyRelease -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-parallel --console=plain --max-workers=4
+          # 只交接固定长度的摘要对，不传递原始回执、构建缓存、脚本或实机目录。
+          awk -F'\t' 'NF != 2 || length($1) != 64 || length($2) != 64 || $1 ~ /[^0-9a-f]/ || $2 ~ /[^0-9a-f]/ { exit 1 } END { if (NR != 20 && NR != 24) exit 1 }' "$WORK/verified.tsv"
+          echo "proof=$(base64 -w0 "$WORK/verified.tsv")" >> "$GITHUB_OUTPUT"
+          echo "proof_sha=$(sha256sum "$WORK/verified.tsv" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: accept
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.accept.outputs.version }}
+      RELEASE_PROOF_SHA256: ${{ needs.accept.outputs.proof_sha }}
+      AFYBROKER_SHA256: ${{ vars.AFYBROKER_SHA256 }}
+    outputs:
+      provider_sha: ${{ steps.rebuild.outputs.provider_sha }}
+    steps:
+      - name: 在新运行器检出已验收提交
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: 只取验收前的不可变清单
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.accept.outputs.manifest_id }}
+          merge-multiple: true
+          path: .tmp/release/approved
+      - name: 独立重建并逐件核对内容
+        id: rebuild
+        env:
+          PROOF: ${{ needs.accept.outputs.proof }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ && $VERSION != *-SNAPSHOT ]]
+          if [[ $GITHUB_EVENT_NAME == push ]]; then [[ "v$VERSION" == "$GITHUB_REF_NAME" ]]; fi
+          WORK="$GITHUB_WORKSPACE/.tmp/release"
+          echo "WORK=$WORK" >> "$GITHUB_ENV"
+          printf '%s' "$PROOF" | base64 --decode > "$WORK/approved/verified.tsv"
+          chmod +x ./gradlew
+          ./gradlew stageRelease releaseToolsClasses -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-build-cache --no-parallel --console=plain --warn --max-workers=4
+          cp "$WORK/repo/top/wcpe/taboolib/provider/$VERSION/provider-$VERSION.jar" "$WORK/TabooLibProvider-$VERSION.jar"
+          ./gradlew verifyReleaseHandoff -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-parallel --console=plain --warn --max-workers=4
           echo "provider_sha=$(sha256sum "$WORK/TabooLibProvider-$VERSION.jar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: 预演发布和逐件回读
         if: github.event_name == 'workflow_dispatch'
         env:
-          EXPECTED_SHA: ${{ steps.accept.outputs.provider_sha }}
+          EXPECTED_SHA: ${{ steps.rebuild.outputs.provider_sha }}
         run: |
           set -euo pipefail
           ./gradlew publishCandidate -PreleaseRehearsal -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-parallel --console=plain --warn --max-workers=4
           IFS=$'\t' read -r _ _ previous _ < "$WORK/manifest.tsv"
-          java .github/scripts/ReleaseGate.java rehearse "$WORK" "$VERSION" "$GITHUB_SHA" "$previous"
+          java -cp build/classes/java/releaseTools taboolib.release.ReleaseGate rehearse "$WORK" "$VERSION" "$GITHUB_SHA" "$previous"
           mkdir "$WORK/attachment"
           asset="TabooLibProvider-$VERSION.jar"
           cp "$WORK/$asset" "$WORK/attachment/$asset"
@@ -143,7 +219,7 @@ jobs:
         run: |
           set -euo pipefail
           IFS=$'\t' read -r _ _ previous _ < "$WORK/manifest.tsv"
-          java .github/scripts/ReleaseGate.java readback "$WORK" "$VERSION" "$GITHUB_SHA" "$previous"
+          java -cp build/classes/java/releaseTools taboolib.release.ReleaseGate readback "$WORK" "$VERSION" "$GITHUB_SHA" "$previous"
           echo 'Maven 全部主包、源码包及 POM 回读一致。' >> "$GITHUB_STEP_SUMMARY"
 
       - name: 传递已验收的提供者插件

@@ -30,6 +30,25 @@ else
     done
 fi
 
+# 所有必需平台只接受登记版本的原始字节，离线种子也执行相同检查。
+declare -A hashes
+mkdir "$work/servers"
+while IFS=$'\t' read -r platform build hash url; do
+    [[ $platform =~ ^(paper|folia|bungee|velocity)$ && $hash =~ ^[0-9a-f]{64}$ && $url == https://* ]]
+    target="$work/servers/$platform.jar"
+    if [[ -n ${fixtures:-} ]]; then
+        cp "$fixtures/$platform.jar" "$target"
+    else
+        curl -q --proto '=https' --proto-redir '=https' --fail --silent --location --max-time 180 --retry 2 \
+            -A "TabooLib-release-validation/1.0 (https://github.com/wcpe/taboolib)" "$url" -o "$target"
+    fi
+    [[ $(sha256sum "$target" | cut -d' ' -f1) == "$hash" ]] || {
+        summary "$platform 启动包摘要不符，阻断发布。"; exit 1
+    }
+    hashes[$platform]=$hash
+    summary "$platform 构建 $build，SHA-256 为 $hash。"
+done < build-tools/release/servers.tsv
+
 run_case() {
     local platform=$1 mode=$2 scene="$1-$2" consumer="$version" source="$repo"
     local folder="$work/runs/$scene"
@@ -54,12 +73,8 @@ run_case() {
         args+=("-Pseed=$seed")
         if [[ $mode == current ]]; then args+=(-PproxyKether=true); fi
     fi
-    if [[ -n ${fixtures:-} ]]; then
-        if [[ ! -s $fixtures/$platform.jar ]]; then summary "$scene 未执行：缺少服务端。"; return 1; fi
-        args+=("-PserverJar=$fixtures/$platform.jar" "-PmcbotBin=$fixtures/mcbot")
-    elif [[ $platform == afybroker ]]; then
-        args+=("-PserverJar=$work/afybroker.jar")
-    fi
+    args+=("-PserverJar=$work/servers/$platform.jar" "-PserverSha=${hashes[$platform]}")
+    if [[ -n ${fixtures:-} ]]; then args+=("-PmcbotBin=$fixtures/mcbot"); fi
     mkdir "$folder"
     if ! ./gradlew -p e2e/shared-provider sharedProviderE2e "${flags[@]}" "${args[@]}" \
             "-Dmaven.repo.local=$work/isolated" > "$work/logs/$scene.log" 2>&1; then
@@ -83,12 +98,21 @@ for platform in paper folia; do
     for mode in current previous empty; do run_case "$platform" "$mode"; done
 done
 for platform in bungee velocity afybroker; do
-    if [[ $platform == afybroker && -z ${fixtures:-} ]]; then
-        if [[ ! -s "$work/afybroker.jar" ]]; then
+    if [[ $platform == afybroker ]]; then
+        if [[ -z ${AFYBROKER_SHA256:-} && -z ${fixtures:-} && ! -f "$work/afybroker.jar" ]]; then
             summary "AfyBroker 未执行：仓库未配置启动包及摘要，不计通过。"
             echo '未配置启动包' > "$work/runs/afybroker.skip"
             continue
         fi
+        [[ ${AFYBROKER_SHA256:-} =~ ^[0-9a-f]{64}$ ]]
+        if [[ -n ${fixtures:-} ]]; then
+            cp "$fixtures/afybroker.jar" "$work/servers/afybroker.jar"
+        else
+            mv "$work/afybroker.jar" "$work/servers/afybroker.jar"
+        fi
+        [[ $(sha256sum "$work/servers/afybroker.jar" | cut -d' ' -f1) == "$AFYBROKER_SHA256" ]]
+        hashes[afybroker]=$AFYBROKER_SHA256
+        summary "AfyBroker 自备构建，SHA-256 为 $AFYBROKER_SHA256。"
     fi
     for mode in current previous; do run_case "$platform" "$mode"; done
 done

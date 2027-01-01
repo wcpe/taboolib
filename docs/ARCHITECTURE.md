@@ -497,28 +497,36 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 | BungeeCord、Velocity | 当前消费者验证按需 Kether，旧消费者验证基础场景。代理不执行游戏服、玩家和独立 Bukkit 插件检查 |
 | AfyBroker | 同上。仓库机密 `AFYBROKER_URL` 和变量 `AFYBROKER_SHA256` 提供受信任的启动包与摘要。两者均未配置时单列未执行，不计入通过。配置不全、下载或校验失败均阻断 |
 
-每组独立启动并在同一目录重启。驱动验证原始回执后记录候选清单摘要、实际运行的提供者摘要、平台、消费者版本和轮次。`verifyRelease` 再核对两轮回执、服务端实际安装的插件、补全模块和全部待发布文件。这里覆盖共享发布的必要场景，不替代 #61 的逐项适用性分类和 #62 的旧版本、无人服扩展矩阵，未执行的版本不计入验收结果。
+发布专用逻辑在 `build-tools/release`。它使用 JDK 21 独立源码集，测试与发布工具均不打进业务插件。固定服务端清单 `servers.tsv` 同时约束在线和离线启动包，当前采用 Paper 1.20.1 构建 196、Folia 1.20.1 构建 17、BungeeCord 构建 2122、Velocity 3.5.1 构建 615。变更版本时同时复核上游发布记录和 SHA-256。AfyBroker 自备包使用独立配置的摘要标识。
 
-本地预演需要 JDK 21 和全新目录。先将 `VERSION` 设为预演版本号，不带 `v` 前缀。默认沿用实机回归的服务端准备任务。可在离线环境设置 `REHEARSAL_FIXTURES` 指向受控测试资源目录，其中包括已缓存的构建插件与上一正式版的 Maven 仓库 `repository/`、`mcbot`、按平台命名的启动包及同名种子目录（`paper`、`folia`、`bungee`、`velocity`、`afybroker`）。离线配置须提供五个平台。插件打包和运行期的其他依赖也需预热。
+每组独立启动并在同一目录重启。执行前验证实际启动包摘要。候选清单、平台、服务端摘要、消费者版本、混装标志、客户端版本和轮次共同确定本轮标识。提供者实际来源、插件及阶段名随回执记录，驱动验证后封存每个回执的文件名和摘要。`verifyRelease` 再核对两轮回执、服务端实际安装的插件、补全模块和全部待发布文件。这里覆盖共享发布的必要场景，不替代 #61 的逐项适用性分类和 #62 的旧版本、无人服扩展矩阵，未执行的版本不计入验收结果。
+
+本地预演需要 JDK 21 和全新目录。先将 `VERSION` 设为预演版本号，不带 `v` 前缀。默认沿用实机回归的服务端准备任务。可在离线环境设置 `REHEARSAL_FIXTURES` 指向受控测试资源目录，其中包括已缓存的构建插件与上一正式版的 Maven 仓库 `repository/`、`mcbot`、按平台命名的启动包及同名种子目录（`paper`、`folia`、`bungee`、`velocity`、`afybroker`）。离线配置须提供五个平台，并设置 `AFYBROKER_SHA256` 为自备包已核实的 SHA-256。插件打包和运行期的其他依赖也需预热。
 
 ```bash
 mkdir -p .tmp
 work=$(mktemp -d "$PWD/.tmp/rehearsal.XXXXXXXX")
 flags=(--no-parallel -Pversion="$VERSION" "-PreleaseDir=$work" -PreleaseRehearsal)
 ./gradlew build "${flags[@]}"
-./gradlew stageRelease "${flags[@]}"
+./gradlew stageRelease releaseToolsClasses "${flags[@]}"
+mkdir "$work/approved"
+cp "$work/manifest.tsv" "$work/approved/"
 bash .github/scripts/verify-shared.sh "$work"
 ./gradlew verifyRelease "${flags[@]}"
-./gradlew publishCandidate "${flags[@]}"
+cp "$work/verified.tsv" "$work/approved/"
+export RELEASE_PROOF_SHA256=$(sha256sum "$work/verified.tsv" | cut -d' ' -f1)
+./gradlew verifyReleaseHandoff publishCandidate "${flags[@]}"
 previous=$(head -1 "$work/manifest.tsv" | cut -f3)
-java .github/scripts/ReleaseGate.java rehearse "$work" "$VERSION" "$(git rev-parse HEAD)" "$previous"
+java -cp build/classes/java/releaseTools taboolib.release.ReleaseGate rehearse "$work" "$VERSION" "$(git rev-parse HEAD)" "$previous"
 ```
 
 #### 正式交付及恢复
 
+线上验收作业在启动服务端前单独归档已经核对的 `manifest.tsv`，保留 90 天。即使后续上传失败也能取回逐件清单。验收通过后只交接每轮的标识和回执摘要。发布作业在全新执行器检出相同提交，不恢复实机作业的 Gradle 缓存，也不接收原始回执、脚本和构件。它独立重建所有文件，按归档编号取回清单，核对清单、场景和回执证明后才向正式 Maven 上传步骤提供写入凭证。手动预演走相同的跨作业验证路径。本机示例使用同一份文件模拟交接，仅用于文件仓库演练。
+
 1. 正式上传前核对版本和提交，检查全部输入与清单，并检查 Maven 目标文件和同名 Release 不存在。每个上传任务再次核对本次验收状态与自己的文件摘要。凭证只在对应的上传步骤提供，禁止把原始日志、服务端目录或配置作为附件。
 2. 上传后从 Maven 发布仓库逐个取回并核对所有主包、源码包及 POM。GitHub 只传递经过验收的同一份 Provider 主包，创建 Release 前校验一次，再从 Release 下载校验一次。公开摘要只记录版本、提交、摘要和脱敏后的验证结果。
-3. 若中途失败，先停止重发。保留受控的候选清单，对照标签提交和公开清单摘要，逐件确认远端状态。对于暂时不可读的仓库先恢复访问，再以 `readback` 模式只读复核。任何同坐标摘要冲突均须停止，由维护者决定撤销错误发布或改用新版本，不移动标签或覆盖现有文件。
+3. 若中途失败，先停止重发。保留受控的候选清单，对照标签提交和公开清单摘要，逐件确认远端状态。预检的 404 表示目标不存在，上传后的 404、限流、服务端错误和暂时断连最多尝试三次。若仍未成功，先恢复访问，再以 `readback` 模式只读复核。任何同坐标摘要冲突均须停止，由维护者决定撤销错误发布或改用新版本，不移动标签或覆盖现有文件。
 4. 若 Maven 已部分写入，禁止直接重跑全部发布。由仓库管理员按清单确认仅缺少的文件并恢复仓库元数据，无法确认原始字节时改发新版本。若 Maven 完整而仅缺 GitHub 附件，从已核验的 Maven Provider 取回同一包，按正式命名补传缺失附件并再次下载比对。已有同名附件时不使用覆盖参数。恢复记录只保留坐标、状态和摘要。
 
 ### 7.4 依赖解析与构建耗时

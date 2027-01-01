@@ -1,6 +1,7 @@
 package suite.runner;
 
 import kotlin.Unit;
+import taboolib.release.ReleaseReceipt;
 import top.wcpe.mc.testkit.provision.ServerJarProvisioner;
 
 import java.io.IOException;
@@ -216,7 +217,15 @@ public final class SharedDriver {
         return process.directory(work.toFile());
     }
 
-    private Process start(Evidence evidence) throws IOException {
+    private String binding(int round) throws IOException {
+        if (System.getProperty("candidateId") == null) return null;
+        String sha = ReleaseReceipt.hash(Files.readAllBytes(server));
+        if (!sha.equals(System.getProperty("serverSha"))) throw new IOException("启动包摘要与固定版本不符");
+        return ReleaseReceipt.binding(System.getProperty("candidateId"), platform,
+                System.getProperty("expectedFrameworkVersion"), mixed, playerVersion, round, sha);
+    }
+
+    private Process start(Evidence evidence, String binding) throws IOException {
         var command = new ProcessBuilder(System.getProperty("serverJava",
                 Path.of(System.getProperty("java.home"), "bin/java").toString()),
                 "-Xms256m", "-Xmx1800m", "-XX:ActiveProcessorCount=3", "-Dfile.encoding=UTF-8", "-Duser.language=zh", "-Duser.country=CN",
@@ -225,9 +234,7 @@ public final class SharedDriver {
                 "-Dshared.test.live=" + evidence.live(), "-Dshared.test.player=" + evidence.player(),
                 "-Dshared.test.platform=" + platform.toUpperCase(Locale.ROOT),
                 "-Dtaboolib.cache.mode=instance", "-jar", server.toString());
-        if (System.getProperty("candidateId") != null) {
-            command.command().add(1, "-Dshared.test.candidate=" + System.getProperty("candidateId"));
-        }
+        if (binding != null) command.command().add(1, "-Dshared.test.candidate=" + binding);
         isolate(command, home);
         if (!proxy) {
             command.command().add("--nogui");
@@ -269,7 +276,8 @@ public final class SharedDriver {
                 playerVersion != null && (round == 2 || Boolean.getBoolean("live")));
         System.out.printf("共享回归 %s 第 %d 轮，记录目录 %s%n", platform, round, home.getFileName());
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(Long.getLong("timeout", 420));
-        Process child = start(evidence);
+        String binding = binding(round);
+        Process child = start(evidence, binding);
         Thread cleanup = new Thread(() -> child.destroyForcibly(), "shared-server-cleanup");
         Runtime.getRuntime().addShutdownHook(cleanup);
         Exception executionFailure = null;
@@ -299,13 +307,7 @@ public final class SharedDriver {
             }
         }
         evidence.verify(child.exitValue(), released(), executionFailure);
-        if (System.getProperty("candidateId") != null) {
-            // 必须在完整回执通过之后才登记本轮版本、平台及场景。
-            String binding = String.join("\t", System.getProperty("candidateId"), platform,
-                    System.getProperty("expectedFrameworkVersion"), mixed ? "mixed" : "proxy", playerVersion == null ? "-" : playerVersion,
-                    Integer.toString(round));
-            Files.writeString(evidence.directory().resolve("candidate.tsv"), binding + "\n");
-        }
+        if (binding != null) ReleaseReceipt.seal(evidence.directory(), binding);
         System.out.printf("共享回归 %s 第 %d 轮通过%n", platform, round);
     }
 

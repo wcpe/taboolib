@@ -4,17 +4,15 @@
 
 ## 前提与安装
 
-使用构建插件 **3.1.0**，框架版本 **6.5.1**，在业务工程的 `taboolib { env { ... } }` 中安装模块：
+使用构建插件 **3.2.0**，框架版本 **6.5.1**，在业务工程的 `taboolib { ... }` 中安装模块：
 
 ```kotlin
 import io.izzel.taboolib.gradle.*
 
 taboolib {
-    env {
-        install(Bukkit, I18n) // I18n 已包含 minecraft-chat 与 basic-configuration
-        sharedTabooLib = true
-    }
-    version { taboolib = "6.5.1"; coroutines = "1.8.1" }
+    frameworkVersion = "6.5.1"
+    coroutinesVersion = "1.8.1"
+    install(Bukkit, I18n) // I18n 已包含 minecraft-chat 与 basic-configuration
 }
 ```
 

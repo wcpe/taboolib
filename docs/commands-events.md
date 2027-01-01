@@ -4,15 +4,14 @@
 
 ## 先安装对应模块
 
-在 `build.gradle.kts` 的 `taboolib.env` 中保留 `install(Basic, Bukkit)`。命令帮助需要额外安装 `CommandHelper`：
+在 `build.gradle.kts` 的 `taboolib` 中保留 `install(Basic, Bukkit)`。命令帮助需要额外安装 `CommandHelper`：
 
 ```kotlin
 import io.izzel.taboolib.gradle.*
 taboolib {
-    env {
-        install(Basic, Bukkit, CommandHelper)
-        sharedTabooLib = true
-    }
+    frameworkVersion = "6.5.1"
+    coroutinesVersion = "1.8.1"
+    install(Basic, Bukkit, CommandHelper)
 }
 ```
 

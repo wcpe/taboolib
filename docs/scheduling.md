@@ -8,10 +8,9 @@
 ```kotlin
 import io.izzel.taboolib.gradle.*
 taboolib {
-    env {
-        install(Basic, Bukkit)
-        sharedTabooLib = true
-    }
+    frameworkVersion = "6.5.1"
+    coroutinesVersion = "1.8.1"
+    install(Basic, Bukkit)
 }
 ```
 

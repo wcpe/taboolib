@@ -1,6 +1,6 @@
 # Bukkit 菜单与物品界面
 
-本文对应构建插件 3.1.0 的 `BukkitUI` 组合，包含 `bukkit-ui`、`bukkit-ui-12100`、`bukkit-ui-legacy`、`bukkit-util`、`bukkit-xseries`、`bukkit-nms`、`minecraft-chat`。先按[模块索引](modules.md)选择组合；项目基础配置见[入门](getting-started.md)，调度规则见[调度指南](scheduling.md)。
+本文对应构建插件 3.2.0 的 `BukkitUI` 组合，包含 `bukkit-ui`、`bukkit-ui-12100`、`bukkit-ui-legacy`、`bukkit-util`、`bukkit-xseries`、`bukkit-nms`、`minecraft-chat`。先按[模块索引](modules.md)选择组合；项目基础配置见[入门](getting-started.md)，调度规则见[调度指南](scheduling.md)。
 
 ## 1. 安装模块与调用前提
 
@@ -10,18 +10,13 @@ import io.izzel.taboolib.gradle.BukkitUI
 import io.izzel.taboolib.gradle.Basic
 
 taboolib {
-    env {
-        install(Basic, Bukkit, BukkitUI)
-        sharedTabooLib = true
-    }
-    version {
-        taboolib = "6.5.1"
-        coroutines = "1.8.1"
-    }
+    frameworkVersion = "6.5.1"
+    coroutinesVersion = "1.8.1"
+    install(Basic, Bukkit, BukkitUI)
 }
 ```
 
-`BukkitUI` 已带菜单、物品构建和跨版本材质所需模块，不要只安装 `bukkit-ui` 后再手工猜包。业务插件仍需安装 Bukkit 平台和 Provider；菜单调用必须发生在服务端允许的实体归属线程。
+`BukkitUI` 已带菜单、物品构建和跨版本材质所需模块，不要只安装 `bukkit-ui` 后再手工猜包。共享模式还要安装 Provider。菜单调用必须发生在服务端允许的实体归属线程。
 
 ## 2. Chest：行、槽位和物品
 

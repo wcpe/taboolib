@@ -11,17 +11,15 @@
 | 只做算术、条件和对象属性表达式 | Jexl | `Jexl` | `compileToExpression`/`compileToScript`，可调严格和安全选项 |
 | Kether 内计算表达式 | Kether 自带 `calc`/`invoke` | `Kether` | 内部使用 Jexl 3.2.1，不等同于独立 `JexlCompiler` 配置 |
 
-三个模块都应使用构建插件 **3.1.0**、框架 **6.5.1**。`Kether` 的模块定义还包含聊天、国际化、Bukkit NMS 和配置等前置；`JavaScript`、`Jexl` 需要显式 `install(JavaScript)`、`install(Jexl)`。运行时声明的版本为 Nashorn Core **15.4**、Commons JEXL **3.2.1**；构建插件会按模块的运行时依赖规则处理，不要把未重定位的同名库手工塞进最终插件。
+以下示例使用构建插件 **3.2.0**、框架 **6.5.1**。`Kether` 的模块定义还包含聊天、国际化、Bukkit NMS 和配置等前置；`JavaScript`、`Jexl` 需要显式 `install(JavaScript)`、`install(Jexl)`。运行时声明的版本为 Nashorn Core **15.4**、Commons JEXL **3.2.1**；构建插件会按模块的运行时依赖规则处理，不要把未重定位的同名库手工塞进最终插件。
 
 ```kotlin
 import io.izzel.taboolib.gradle.*
 
 taboolib {
-    env {
-        install(Bukkit, Kether, JavaScript, Jexl)
-        sharedTabooLib = true
-    }
-    version { taboolib = "6.5.1"; coroutines = "1.8.1" }
+    frameworkVersion = "6.5.1"
+    coroutinesVersion = "1.8.1"
+    install(Bukkit, Kether, JavaScript, Jexl)
 }
 ```
 

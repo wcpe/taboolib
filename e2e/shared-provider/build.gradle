@@ -10,6 +10,13 @@ def fixtureVersion = providers.gradleProperty('frameworkVersion').getOrElse('6.5
 
 subprojects { probe ->
     repositories {
+        // 发布验收限定框架的唯一来源，不能回退到开发者的本地仓库。
+        if (providers.gradleProperty('consumerRepo').isPresent()) {
+            exclusiveContent {
+                forRepository { maven { url = uri(providers.gradleProperty('consumerRepo').get()) } }
+                filter { includeGroup 'top.wcpe.taboolib' }
+            }
+        }
         if (providers.gradleProperty('fixtureRepo').isPresent()) {
             maven { url = uri(providers.gradleProperty('fixtureRepo').get()) }
         }
@@ -135,7 +142,10 @@ tasks.register('sharedProviderE2e', JavaExec) {
     }
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'suite.runner.SharedDriver'
-    systemProperty 'runRoot', file('../../.tmp/shared-provider-test')
+    systemProperty 'runRoot', file(providers.gradleProperty('runRoot').getOrElse('../../.tmp/shared-provider-test'))
+    if (project.hasProperty('candidateId')) {
+        systemProperty 'candidateId', project.property('candidateId')
+    }
     systemProperty 'botCache', new File(gradle.gradleUserHomeDir, 'caches/mc-testkit-jars')
     systemProperty 'offline', gradle.startParameter.offline
     ['serverJar', 'seed', 'serverJava', 'modules', 'providerJar', 'mcbotBin', 'pluginsDir'].each { key ->

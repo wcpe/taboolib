@@ -1,39 +1,56 @@
 name: 发布到 maven.wcpe.top
 
-# 仅推送版本标签时发布，去掉 v 后即 Maven 版本号。
+# 推送标签才会正式发布。手动运行始终使用文件仓库预演。
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 预演版本号（不带 v，不会上传）
+        required: true
+        type: string
 
-# 同一 tag 的发布串行排队，避免并发互相覆盖
 concurrency:
-  group: publish-${{ github.ref }}
+  group: publish-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   publish:
-    if: github.event.deleted == false
+    if: github.event_name == 'workflow_dispatch' || github.event.deleted == false
     runs-on: ubuntu-latest
+    timeout-minutes: 150
     permissions:
       contents: read
+    outputs:
+      provider_sha: ${{ steps.accept.outputs.provider_sha }}
     steps:
-      - name: 从发布标签提取版本
+      - name: 核对标签或预演版本
+        env:
+          DRY_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           export LC_ALL=C
           number='(0|[1-9][0-9]*)'
           part="(${number}|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
           pattern="^v${number}\.${number}\.${number}(-${part}(\.${part})*)?$"
-          if [[ $GITHUB_REF_TYPE != tag || ! $GITHUB_REF_NAME =~ $pattern ]]; then
-            echo '::error::仅接受 vX.Y.Z 或带预发布标识的版本标签，例如 v6.4.0-rc.1。'
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            tag="v$DRY_VERSION"
+          else
+            [[ $GITHUB_REF_TYPE == tag ]]
+            tag="$GITHUB_REF_NAME"
+          fi
+          if [[ ! $tag =~ $pattern || $tag == *-SNAPSHOT ]]; then
+            echo '::error::仅接受正式版或预发布版本，快照使用独立工作流。'
             exit 1
           fi
-          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
+          echo "WORK=$GITHUB_WORKSPACE/.tmp/release" >> "$GITHUB_ENV"
       - name: 检出代码
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           fetch-depth: 0
           fetch-tags: true
 
@@ -57,23 +74,89 @@ jobs:
           ./gradlew build -Pversion="$VERSION" \
             --no-daemon --parallel --max-workers=4 --console=plain --full-stacktrace --warn
 
-      - name: 发布全部模块
+      - name: 准备可选的 AfyBroker 环境
         env:
-          # Gradle 会把 ORG_GRADLE_PROJECT_xxx 环境变量映射为工程属性 xxx，
-          # 对应 build.gradle.kts 里的 findProperty("wcpeUsername" / "wcpePassword")
+          AFYBROKER_URL: ${{ secrets.AFYBROKER_URL }}
+          AFYBROKER_SHA256: ${{ vars.AFYBROKER_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z $AFYBROKER_URL && -z $AFYBROKER_SHA256 ]]; then exit 0; fi
+          mkdir -p "$WORK"
+          [[ $AFYBROKER_URL == https://* && $AFYBROKER_SHA256 =~ ^[0-9a-f]{64}$ ]] &&
+            curl -q --proto '=https' --proto-redir '=https' --fail --silent --location --max-time 120 "$AFYBROKER_URL" -o "$WORK/afybroker.jar" &&
+            [[ $(sha256sum "$WORK/afybroker.jar" | cut -d' ' -f1) == "$AFYBROKER_SHA256" ]] || {
+              echo '::error::AfyBroker 环境验证失败，阻断发布。'
+              exit 1
+            }
+
+      - name: 暂存所有候选构件并验证当前与上一正式版消费者
+        id: accept
+        run: |
+          set -euo pipefail
+          umask 077
+          ./gradlew stageRelease -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-parallel --console=plain --warn --max-workers=4
+          bash .github/scripts/verify-shared.sh "$WORK"
+          ./gradlew verifyRelease -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-parallel --console=plain --max-workers=4
+          echo "provider_sha=$(sha256sum "$WORK/TabooLibProvider-$VERSION.jar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: 预演发布和逐件回读
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED_SHA: ${{ steps.accept.outputs.provider_sha }}
+        run: |
+          set -euo pipefail
+          ./gradlew publishCandidate -PreleaseRehearsal -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-parallel --console=plain --warn --max-workers=4
+          IFS=$'\t' read -r _ _ previous _ < "$WORK/manifest.tsv"
+          java .github/scripts/ReleaseGate.java rehearse "$WORK" "$VERSION" "$GITHUB_SHA" "$previous"
+          mkdir "$WORK/attachment"
+          asset="TabooLibProvider-$VERSION.jar"
+          cp "$WORK/$asset" "$WORK/attachment/$asset"
+          bash .github/scripts/check-release-asset.sh "$WORK/attachment/$asset" "$EXPECTED_SHA"
+          echo '文件仓库、附件副本预演及逐件回读通过，未向正式仓库上传。' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 核对正式版尚未发布
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$WORK/releases"
+          if grep -Fxq "$GITHUB_REF_NAME" "$WORK/releases"; then
+            echo '::error::Release 已存在，请按恢复说明手工核对。'
+            exit 1
+          fi
+
+      - name: 复核候选摘要并发布全部模块
+        if: github.event_name == 'push'
+        env:
           ORG_GRADLE_PROJECT_wcpeUsername: ${{ secrets.WCPE_USERNAME }}
           ORG_GRADLE_PROJECT_wcpePassword: ${{ secrets.WCPE_PASSWORD }}
-        run: ./gradlew publish -Pversion="$VERSION" --no-daemon --parallel --max-workers=4 --console=plain --full-stacktrace
+        run: |
+          set -euo pipefail
+          if ! ./gradlew publishCandidate -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-parallel --max-workers=4 --console=plain --warn > "$WORK/upload.log" 2>&1; then
+            echo '::error::正式仓库预检或上传未完成，请先核对已写入的构件，禁止盲目重发。'
+            exit 1
+          fi
 
-      - name: 上传提供者插件制品
+      - name: 逐件回读正式 Maven 仓库
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          IFS=$'\t' read -r _ _ previous _ < "$WORK/manifest.tsv"
+          java .github/scripts/ReleaseGate.java readback "$WORK" "$VERSION" "$GITHUB_SHA" "$previous"
+          echo 'Maven 全部主包、源码包及 POM 回读一致。' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 传递已验收的提供者插件
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:
           name: taboolib-provider
-          path: provider/build/libs/TabooLibProvider-${{ env.VERSION }}.jar
+          include-hidden-files: true
+          path: .tmp/release/TabooLibProvider-${{ env.VERSION }}.jar
           if-no-files-found: error
-
   # Maven 发布成功后，复用触发本次发布的标签生成 GitHub Release。
   release:
+    if: github.event_name == 'push'
     needs: publish
     runs-on: ubuntu-latest
     permissions:
@@ -84,6 +167,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           # 归纳变更日志需要完整历史与 tag，才能对比上一发布
+          persist-credentials: false
           fetch-depth: 0
           fetch-tags: true
 
@@ -159,36 +243,26 @@ jobs:
 
           echo "notes_file=${notes}" >> "$GITHUB_OUTPUT"
 
-      - name: 为已有标签创建或更新 Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NOTES_FILE: ${{ steps.notes.outputs.notes_file }}
-        run: |
-          set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          flag=--latest
-          if [[ $tag == *-* ]]; then
-            flag=--prerelease
-          fi
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --notes-file "$NOTES_FILE" "$flag"
-          else
-            gh release create "$tag" --verify-tag --title "$tag" --notes-file "$NOTES_FILE" "$flag"
-          fi
-
-      - name: 下载提供者插件制品
+      - name: 下载已验收的提供者插件
         uses: actions/download-artifact@v8
         with:
           name: taboolib-provider
           path: release-assets
 
-      - name: 附加提供者插件到 Release
+      - name: 附件校验、创建 Release 并回读
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES_FILE: ${{ steps.notes.outputs.notes_file }}
+          EXPECTED_SHA: ${{ needs.publish.outputs.provider_sha }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
-          version="${tag#v}"
-          provider="release-assets/TabooLibProvider-${version}.jar"
-          test -f "$provider"
-          gh release upload "$tag" "$provider" --clobber --repo "$GITHUB_REPOSITORY"
+          asset="TabooLibProvider-${tag#v}.jar"
+          provider="release-assets/$asset"
+          bash .github/scripts/check-release-asset.sh "$provider" "$EXPECTED_SHA"
+          flag=--latest
+          if [[ $tag == *-* ]]; then flag=--prerelease; fi
+          gh release create "$tag" "$provider" --verify-tag --title "$tag" --notes-file "$NOTES_FILE" "$flag"
+          gh release download "$tag" --pattern "$asset" --dir readback
+          bash .github/scripts/check-release-asset.sh "readback/$asset" "$EXPECTED_SHA"
+          echo "GitHub 附件回读一致，SHA-256 为 $EXPECTED_SHA。" >> "$GITHUB_STEP_SUMMARY"

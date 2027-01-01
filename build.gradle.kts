@@ -268,3 +268,6 @@ fun PublishingExtension.applyToSub(subProject: Project) {
         }
     }
 }
+
+// 仅正式发布及其本地预演使用候选仓库，快照保持原有流程。
+apply(from = ".github/scripts/release.gradle")

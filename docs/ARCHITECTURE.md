@@ -479,10 +479,47 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 |---|---|
 | 本地构建 | 优先使用 `-Pversion`。未指定时先找当前提交的有效版本标签，再用可达标签、提交距离和短哈希生成开发版本。没有匹配标签时回退到 `0.0.0-dev` |
 | 本地联调 | `./gradlew publishToMavenLocal -PdevLocal` 向本地 Maven 发布带 `-local` 后缀的构件。该选项作用于发布版本，Provider jar 中的元数据仍使用项目版本 |
-| [正式发布](https://github.com/wcpe/taboolib/blob/main/.github/workflows/publish.yml) | 推送有效的 `vX.Y.Z` 标签触发，也支持符合校验规则的预发布后缀。工作流以标签版本完成 `build`，再发布到 `maven-tabooproject-release` 并创建 GitHub Release |
+| [正式发布](https://github.com/wcpe/taboolib/blob/main/.github/workflows/publish.yml) | 推送有效的 `vX.Y.Z` 标签触发，也支持符合校验规则的预发布后缀。工作流以标签版本完成 `build` 和候选验收，再发布到 `maven-tabooproject-release` 并创建 GitHub Release |
 | [快照发布](https://github.com/wcpe/taboolib/blob/main/.github/workflows/snapshot.yml) | 仅手动触发，必须显式填写完整版本，如 `X.Y.Z-SNAPSHOT`。工作流以指定版本完成 `build`，再发布到 `maven-snapshots`。上传的工作流产物名称包含提交短哈希，不创建 Release |
 
 开发版本只标识当前构建。快照工作流禁止自动推导下一版本。远程发布非快照构件时，根构建脚本还会检查当前提交是否有与发布版本匹配的标签。
+
+#### 正式候选验收
+
+在发布工作流手动填写未使用的版本号可做预演。手动运行只向隔离文件仓库写入，不需要正式发布凭证，不创建标签、Release 或快照。推送标签才执行正式上传，仍须通过原有版本校验。两个路径均先执行完整构建，再用同版本单独执行 `stageRelease`。不要将组装和暂存合并成并行任务，避免多个源码归档任务同时写入同名文件。
+
+`stageRelease` 从各 Maven 发布对象收集主 JAR、源码包和 POM。Provider 只含主包与 POM。每轮使用空的 `.tmp/release/` 或用 `-PreleaseDir` 指定全新工作目录。`manifest.tsv` 首行记录版本、提交、上一正式版、模块数，其余行记录每份文件的 SHA-256 和 Maven 相对路径。上下游都不应使用日常开发仓库中的同坐标副本。依赖基线取第一父提交可达的最高稳定标签，需完整拉取标签与历史。
+
+| 必需场景 | 消费者、操作与判定 |
+|---|---|
+| Paper 和 Folia 1.20.1 玩家 | 当前与上一正式版分别编译双消费者和独立插件，使用同一个候选 Provider。验证入服、重连、交互、停用和端口回收 |
+| Paper 和 Folia 1.20.1 无人服 | 当前消费者混装，验证不需要玩家的生命周期、模块及上下文检查。玩家交互不适用 |
+| BungeeCord、Velocity | 当前消费者验证按需 Kether，旧消费者验证基础场景。代理不执行游戏服、玩家和独立 Bukkit 插件检查 |
+| AfyBroker | 同上。仓库机密 `AFYBROKER_URL` 和变量 `AFYBROKER_SHA256` 提供受信任的启动包与摘要。两者均未配置时单列未执行，不计入通过。配置不全、下载或校验失败均阻断 |
+
+每组独立启动并在同一目录重启。驱动验证原始回执后记录候选清单摘要、实际运行的提供者摘要、平台、消费者版本和轮次。`verifyRelease` 再核对两轮回执、服务端实际安装的插件、补全模块和全部待发布文件。这里覆盖共享发布的必要场景，不替代 #61 的逐项适用性分类和 #62 的旧版本、无人服扩展矩阵，未执行的版本不计入验收结果。
+
+本地预演需要 JDK 21 和全新目录。先将 `VERSION` 设为预演版本号，不带 `v` 前缀。默认沿用实机回归的服务端准备任务。可在离线环境设置 `REHEARSAL_FIXTURES` 指向受控测试资源目录，其中包括已缓存的构建插件与上一正式版的 Maven 仓库 `repository/`、`mcbot`、按平台命名的启动包及同名种子目录（`paper`、`folia`、`bungee`、`velocity`、`afybroker`）。离线配置须提供五个平台。插件打包和运行期的其他依赖也需预热。
+
+```bash
+mkdir -p .tmp
+work=$(mktemp -d "$PWD/.tmp/rehearsal.XXXXXXXX")
+flags=(--no-parallel -Pversion="$VERSION" "-PreleaseDir=$work" -PreleaseRehearsal)
+./gradlew build "${flags[@]}"
+./gradlew stageRelease "${flags[@]}"
+bash .github/scripts/verify-shared.sh "$work"
+./gradlew verifyRelease "${flags[@]}"
+./gradlew publishCandidate "${flags[@]}"
+previous=$(head -1 "$work/manifest.tsv" | cut -f3)
+java .github/scripts/ReleaseGate.java rehearse "$work" "$VERSION" "$(git rev-parse HEAD)" "$previous"
+```
+
+#### 正式交付及恢复
+
+1. 正式上传前核对版本和提交，检查全部输入与清单，并检查 Maven 目标文件和同名 Release 不存在。每个上传任务再次核对本次验收状态与自己的文件摘要。凭证只在对应的上传步骤提供，禁止把原始日志、服务端目录或配置作为附件。
+2. 上传后从 Maven 发布仓库逐个取回并核对所有主包、源码包及 POM。GitHub 只传递经过验收的同一份 Provider 主包，创建 Release 前校验一次，再从 Release 下载校验一次。公开摘要只记录版本、提交、摘要和脱敏后的验证结果。
+3. 若中途失败，先停止重发。保留受控的候选清单，对照标签提交和公开清单摘要，逐件确认远端状态。对于暂时不可读的仓库先恢复访问，再以 `readback` 模式只读复核。任何同坐标摘要冲突均须停止，由维护者决定撤销错误发布或改用新版本，不移动标签或覆盖现有文件。
+4. 若 Maven 已部分写入，禁止直接重跑全部发布。由仓库管理员按清单确认仅缺少的文件并恢复仓库元数据，无法确认原始字节时改发新版本。若 Maven 完整而仅缺 GitHub 附件，从已核验的 Maven Provider 取回同一包，按正式命名补传缺失附件并再次下载比对。已有同名附件时不使用覆盖参数。恢复记录只保留坐标、状态和摘要。
 
 ### 7.4 依赖解析与构建耗时
 

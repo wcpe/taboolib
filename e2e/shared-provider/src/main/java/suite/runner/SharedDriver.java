@@ -225,6 +225,9 @@ public final class SharedDriver {
                 "-Dshared.test.live=" + evidence.live(), "-Dshared.test.player=" + evidence.player(),
                 "-Dshared.test.platform=" + platform.toUpperCase(Locale.ROOT),
                 "-Dtaboolib.cache.mode=instance", "-jar", server.toString());
+        if (System.getProperty("candidateId") != null) {
+            command.command().add(1, "-Dshared.test.candidate=" + System.getProperty("candidateId"));
+        }
         isolate(command, home);
         if (!proxy) {
             command.command().add("--nogui");
@@ -296,6 +299,13 @@ public final class SharedDriver {
             }
         }
         evidence.verify(child.exitValue(), released(), executionFailure);
+        if (System.getProperty("candidateId") != null) {
+            // 必须在完整回执通过之后才登记本轮版本、平台及场景。
+            String binding = String.join("\t", System.getProperty("candidateId"), platform,
+                    System.getProperty("expectedFrameworkVersion"), mixed ? "mixed" : "proxy", playerVersion == null ? "-" : playerVersion,
+                    Integer.toString(round));
+            Files.writeString(evidence.directory().resolve("candidate.tsv"), binding + "\n");
+        }
         System.out.printf("共享回归 %s 第 %d 轮通过%n", platform, round);
     }
 

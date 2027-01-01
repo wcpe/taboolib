@@ -4,25 +4,20 @@ import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.zip.GZIPOutputStream;
 
-public class MetricsBase {
+public class MetricsBase implements AutoCloseable {
 
     /**
      * The version of the Metrics class.
      */
     public static final String METRICS_VERSION = "2.2.1";
-
-    private static final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1, task -> new Thread(task, "bStats-Metrics"));
 
     private static final String REPORT_URL = "https://bStats.org/api/v2/data/%s";
 
@@ -50,9 +45,9 @@ public class MetricsBase {
 
     private final boolean logResponseStatusText;
 
-    private final Set<CustomChart> customCharts = new HashSet<>();
+    private final Set<CustomChart> customCharts = new CopyOnWriteArraySet<>();
 
-    private final boolean enabled;
+    private final MetricsTasks tasks;
 
     /**
      * Creates a new MetricsBase class instance.
@@ -92,7 +87,6 @@ public class MetricsBase {
         this.platform = platform;
         this.serverUUID = serverUUID;
         this.serviceId = serviceId;
-        this.enabled = enabled;
         this.appendPlatformDataConsumer = appendPlatformDataConsumer;
         this.appendServiceDataConsumer = appendServiceDataConsumer;
         this.submitTaskConsumer = submitTaskConsumer;
@@ -103,24 +97,36 @@ public class MetricsBase {
         this.logSentData = logSentData;
         this.logResponseStatusText = logResponseStatusText;
         checkRelocation();
+        tasks = enabled ? new MetricsTasks(customCharts::clear) : null;
         if (enabled) {
             startSubmitting();
         }
     }
 
     public void addCustomChart(CustomChart chart) {
-        this.customCharts.add(chart);
+        if (tasks != null && !tasks.isClosed()) {
+            customCharts.add(chart);
+            if (tasks.isClosed()) customCharts.remove(chart);
+        }
+    }
+
+    @Override
+    public void close() {
+        if (tasks != null) tasks.close();
     }
 
     private void startSubmitting() {
         final Runnable submitTask = () -> {
-            if (!enabled || !checkServiceEnabledSupplier.get()) {
-                // Submitting data or service is disabled
-                scheduler.shutdown();
+            if (!checkServiceEnabledSupplier.get()) {
+                tasks.close();
+                return;
+            }
+            // 有效性回调可能与停用交错，甚至自行关闭实例。
+            if (tasks.isClosed()) {
                 return;
             }
             if (submitTaskConsumer != null) {
-                submitTaskConsumer.accept(this::submitData);
+                submitTaskConsumer.accept(() -> tasks.runIfOpen(this::submitData));
             } else {
                 this.submitData();
             }
@@ -133,8 +139,7 @@ public class MetricsBase {
         // WARNING: Modifying this code will get your plugin banned on bStats. Just don't do it!
         long initialDelay = (long) (1000 * 60 * (3 + Math.random() * 3));
         long secondDelay = (long) (1000 * 60 * (Math.random() * 30));
-        scheduler.schedule(submitTask, initialDelay, TimeUnit.MILLISECONDS);
-        scheduler.scheduleAtFixedRate(submitTask, initialDelay + secondDelay, 1000 * 60 * 30, TimeUnit.MILLISECONDS);
+        tasks.start(submitTask, initialDelay, secondDelay, 1000 * 60 * 30);
     }
 
     private void submitData() {
@@ -152,7 +157,7 @@ public class MetricsBase {
         baseJsonBuilder.appendField("serverUUID", serverUUID);
         baseJsonBuilder.appendField("metricsVersion", METRICS_VERSION);
         JsonBuilder.JsonObject data = baseJsonBuilder.build();
-        scheduler.execute(() -> {
+        tasks.execute(() -> {
             try {
                 // Send the data
                 sendData(data);
@@ -171,6 +176,8 @@ public class MetricsBase {
         }
         String url = String.format(REPORT_URL, platform);
         HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(10000);
+        connection.setReadTimeout(10000);
         // Compress the data to save bandwidth
         byte[] compressedData = compress(data.toString());
         connection.setRequestMethod("POST");

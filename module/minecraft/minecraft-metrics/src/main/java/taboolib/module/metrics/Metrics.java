@@ -1,6 +1,8 @@
 package taboolib.module.metrics;
 
 import kotlin.Unit;
+import taboolib.common.LifeCycle;
+import taboolib.common.TabooLibContext;
 import taboolib.common.platform.Platform;
 import taboolib.common.platform.function.AdapterKt;
 import taboolib.common.platform.function.ExecutorKt;
@@ -16,7 +18,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
 
-public class Metrics {
+public class Metrics implements AutoCloseable {
 
     private static final String SERVER_ID = "serverUuid";
     private MetricsBase metricsBase;
@@ -55,6 +57,7 @@ public class Metrics {
         if (config == null) {
             return;
         }
+        TabooLibContext owner = TabooLibContext.current();
         metricsBase = new MetricsBase(
                 platform,
                 config.getString(SERVER_ID),
@@ -66,7 +69,7 @@ public class Metrics {
                     task.run();
                     return Unit.INSTANCE;
                 }),
-                () -> true,
+                () -> !owner.stopped && owner.currentLifeCycle != LifeCycle.DISABLE,
                 (message, error) -> IOKt.warning(message),
                 IOKt::info,
                 config.getBoolean("logFailedRequests", false),
@@ -120,6 +123,14 @@ public class Metrics {
     public void addCustomChart(CustomChart chart) {
         if (metricsBase != null) {
             metricsBase.addCustomChart(chart);
+        }
+    }
+
+    /** 提前关闭当前统计实例。插件停用时也会自动释放。 */
+    @Override
+    public void close() {
+        if (metricsBase != null) {
+            metricsBase.close();
         }
     }
 

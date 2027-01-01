@@ -94,8 +94,8 @@ public final class SharedFrameworkCheck {
     /**
      * 直读插件 jar 内的指定条目；不存在或读取失败返回 null。
      */
-    private static Properties readJarEntry(File pluginFile, String entryName) {
-        if (pluginFile == null || !pluginFile.isFile()) {
+    static Properties readJarEntry(File pluginFile, String entryName) {
+        if (pluginFile == null) {
             return null;
         }
         try (java.util.jar.JarFile jar = new java.util.jar.JarFile(pluginFile)) {
@@ -108,8 +108,8 @@ public final class SharedFrameworkCheck {
                 props.load(in);
             }
             return props;
-        } catch (Throwable ex) {
-            PrimitiveIO.debug("读取插件 jar 条目 {0} 失败（{1}）：{2}", entryName, pluginFile.getName(), ex.toString());
+        } catch (java.io.IOException | RuntimeException ex) {
+            PrimitiveIO.debug("读取插件条目 {0} 失败（{1}）", entryName, ex.getClass().getSimpleName());
             return null;
         }
     }

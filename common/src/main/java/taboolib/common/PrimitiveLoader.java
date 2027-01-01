@@ -675,6 +675,8 @@ public class PrimitiveLoader {
 
     /** 消费者共用提供者的加载器。同一进程重载提供者时，旧加载器的登记不能继承。 */
     private static final Set<String> supplementedModules = new HashSet<>();
+    // 探针命中仅表示消费者已经能找到该类，不代表由提供者加载。
+    private static final Set<String> loadedSupplements = new java.util.concurrent.CopyOnWriteArraySet<>();
 
     /**
      * 共享框架下的模块补全（由平台入口构造函数经反射调用）。
@@ -754,6 +756,17 @@ public class PrimitiveLoader {
         platformModules = loaded;
     }
 
+    /** 查询只复制已登记的模块，不等待可能正在下载依赖的补全操作。 */
+    static Set<String> supplementedSnapshot() {
+        return new HashSet<>(loadedSupplements);
+    }
+
+    static Set<String> bundledSnapshot() {
+        Set<String> modules = new HashSet<>(platformModules);
+        Collections.addAll(modules, PrimitiveSettings.BUNDLED_MODULES);
+        return modules;
+    }
+
     static boolean isBundledModule(String module) {
         for (String bundled : PrimitiveSettings.BUNDLED_MODULES) {
             if (module.equals(bundled.trim())) {
@@ -807,6 +820,7 @@ public class PrimitiveLoader {
         boolean suppressed = TabooLibContext.suppressInference(true);
         try {
             loadFile(jarFile, false, false, rule, false);
+            loadedSupplements.add(module);
         } finally {
             TabooLibContext.suppressInference(suppressed);
         }

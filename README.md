@@ -52,6 +52,23 @@ Gradle 插件 ID 为 `top.wcpe.taboolib`，框架模块坐标形如 `top.wcpe.ta
 - **数据存储**：[关系数据库与持久化](docs/database.md) · [玩家数据](module/database/database-player/README.md) · [Redis](docs/redis.md) · [玩家作用域与依赖注入](module/database/database-ioc/README.md)
 - **进阶**：[脚本引擎](docs/scripts.md) · [Incision](module/incision/README.md)
 
+## 查看共享运行时状态
+
+在 Bukkit 系列服务端（包括 Paper 和 Folia）安装共享 Provider 后，输入 `/taboolib` 即可查看运行概况。需要明细时，输入 `/taboolib help` 查看分组帮助，或按 Tab 补全一级子命令。本机控制台省略开头的 `/`。玩家需要 `taboolib.diagnostics` 权限，默认授予管理员。代理端和独立插件不注册此命令。
+
+| 分类 | 命令 | 用途 |
+|---|---|---|
+| 概况 | `/taboolib` | 查看框架与平台版本、共享插件数、内嵌和补全模块数、缓存模式及启动时远程下载的 JAR 数量 |
+| 帮助 | `/taboolib help` | 查看分组帮助 |
+| 运行环境 | `/taboolib version` | 查看框架实际运行版本和平台版本 |
+| 共享插件 | `/taboolib plugins` | 查看共享消费者及各自声明的框架版本 |
+| 模块与缓存 | `/taboolib modules` | 查看内嵌模块和实际按需加载的模块 |
+| 模块与缓存 | `/taboolib cache` | 查看缓存模式和启动阶段的 JAR 命中计数 |
+
+消费者卸载后会从列表移除，已加载的模块仍由 Provider 持有。版本不同本身不代表不兼容，无法确认的值显示为“未知”。
+
+命令只读内存快照，不加载新模块、不联网、不检查更新、不写配置，也不上报统计。
+
 ## 构建框架
 
 在仓库根目录使用 JDK 21 和自带的 Gradle Wrapper，按需逐条执行。

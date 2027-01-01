@@ -131,6 +131,9 @@ public class BukkitPlugin extends JavaPlugin {
 
     @Override
     public void onLoad() {
+        if (pluginContext != null && pluginContext.isSharedConsumer()) {
+            pluginContext.recordConsumer(getName());
+        }
         withContext(() -> {
             // 生命周期任务
             TabooLib.lifeCycle(LifeCycle.LOAD);

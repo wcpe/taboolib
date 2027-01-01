@@ -15,6 +15,7 @@ public final class CacheStatistics {
     private static final Set<String> relocations = new HashSet<>();
     private static final Set<String> downloads = new HashSet<>();
     private static int relocationHits;
+    private static int remoteDownloads;
     private static String summary;
 
     private CacheStatistics() {
@@ -51,8 +52,13 @@ public final class CacheStatistics {
     public static synchronized void remote(String repository, String relativePath) {
         if (summary != null || repository == null || relativePath == null || !relativePath.endsWith(".jar")) return;
         if (repository.regionMatches(true, 0, "http://", 0, 7) || repository.regionMatches(true, 0, "https://", 0, 8)) {
-            downloads.add(PrimitiveIO.getHash(relativePath));
+            if (downloads.add(PrimitiveIO.getHash(relativePath))) remoteDownloads++;
         }
+    }
+
+    /** 引导结束后只保留计数，不再持有去重用的构件摘要。 */
+    static synchronized int remoteDownloads() {
+        return remoteDownloads;
     }
 
     public static synchronized String snapshot() {
@@ -60,7 +66,7 @@ public final class CacheStatistics {
         String mode = RuntimeCache.isShared() ? "共享模式" : "实例模式";
         return "依赖缓存统计（" + mode + "，单位 JAR） Maven 命中 " + maven.size()
                 + "，Gradle 命中 " + gradle.size() + "，共享重定位命中 " + relocationHits
-                + "，远程下载 " + downloads.size();
+                + "，远程下载 " + remoteDownloads;
     }
 
     /** 只有首次完成引导时返回需要打印的消息，后续消费者不再重复输出。 */

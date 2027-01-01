@@ -99,11 +99,13 @@ val providerMetadataDir = layout.buildDirectory.dir("generated/provider-resource
 val generateProviderMetadata = tasks.register("generateProviderMetadata") {
     val outputDir = providerMetadataDir
     val versionText = project.version.toString()
+    val coreNames = moduleNames(coreModulePaths)
     val bundledNames = moduleNames(providerModulePaths - coreModulePaths.toSet())
     val bukkitNames = moduleNames(bukkitModules)
     val velocityNames = moduleNames(velocityModules)
     outputs.dir(outputDir)
     inputs.property("version", versionText)
+    inputs.property("core", coreNames)
     inputs.property("bundled", bundledNames)
     inputs.property("bukkit", bukkitNames)
     inputs.property("velocity", velocityNames)
@@ -135,6 +137,15 @@ val generateProviderMetadata = tasks.register("generateProviderMetadata") {
             |api-version: 1.13
             |description: TabooLib 共享运行时提供者插件
             |folia-supported: true
+            |commands:
+            |  taboolib:
+            |    description: 查看共享框架、消费者、模块和启动缓存统计
+            |    usage: /taboolib [help|version|plugins|modules|cache]
+            |    permission: taboolib.diagnostics
+            |permissions:
+            |  taboolib.diagnostics:
+            |    description: 查看本机共享运行时诊断
+            |    default: op
             |""".trimMargin())
         for ((name, entry) in mapOf("bungee.yml" to "BungeePlugin", "broker.yml" to "AfyBrokerPlugin")) {
             writeText(name, """
@@ -161,6 +172,7 @@ val generateProviderMetadata = tasks.register("generateProviderMetadata") {
             |disable-on-unsupported-version=true
             |disable-when-primitive-loader-error=false
             |module=
+            |bundled-core=$coreNames
             |bundled-modules=$bundledNames
             |bundled-modules.BUKKIT=$bukkitNames
             |bundled-modules.VELOCITY=$velocityNames

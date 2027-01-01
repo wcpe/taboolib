@@ -128,3 +128,32 @@ test('已发布组合领先仓库后拒绝上游撤回，定时检查不重复�
     assert.equal(publishedRun({...run, ...value}), false)
   }
 })
+
+test('历史验收锁定四个正式标签，拒绝缺失的附件和错版响应', async () => {
+  const {historical} = await import('./starter-versions.mjs')
+  const values = KEYS.map(key => baseline[key])
+  const candidate = await historical(values, (repo, _fetch, ref) => {
+    const release = load(currentReleases)(repo)
+    assert.equal(ref, 'tags/' + release.tag_name)
+    return release
+  })
+  assert.deepEqual(candidate.components, baseline)
+  assert.equal(candidate.status, 'candidate')
+  await assert.rejects(historical(values, load(releases({taboolib: release('6.5.1')}))))
+  await assert.rejects(historical(values, load(releases({plugin: release('3.2.0')}))))
+  await assert.rejects(historical(values.slice(1), load(currentReleases)))
+})
+
+test('仅同模板同工具链的实测组合可选，候选、摘要冲突与损坏记录不可发布', async () => {
+  const {catalog} = await import('./starter-catalog.mjs')
+  const {checkCatalog} = await import('./verify-starter.mjs')
+  const {readVerified} = await import('./starter-versions.mjs')
+  const current = readVerified()
+  const old = {...current, starter: {...current.starter, version: '0.0.1'}}
+  const other = {...current, toolchain: {...current.toolchain, jdk: '17'}}
+  assert.deepEqual(catalog(current, [current, old, other]).map(row => row.available), [true, false, false])
+  checkCatalog(current, [current, old, other])
+  assert.throws(() => checkCatalog(current, [{...current, status: 'candidate'}]))
+  assert.throws(() => checkCatalog(current, [{...current, providerSha256: 'a'.repeat(64)}]))
+  assert.throws(() => checkCatalog(current, [{...current, projects: {...current.projects, shared: 'b'.repeat(64)}}]))
+})

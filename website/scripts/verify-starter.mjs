@@ -5,7 +5,8 @@ import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rm
 import {dirname, join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {createZip, filesFor, preset, presets, versions} from '@wcpe/taboolib-starter'
-import {CANDIDATE, KEYS, VERSION_FILE, compareVersions, digest, readVerified, report, validateBaseline} from './starter-versions.mjs'
+import {CANDIDATE, KEYS, VERSION_FILE, compareVersions, digest, historical, readVerified, report, validateBaseline} from './starter-versions.mjs'
+import {canGenerate} from './starter-catalog.mjs'
 import {examples} from './starter-examples.mjs'
 import {PAPER, PresetFailure, prepare, run, sha} from '../../e2e/starter/paper.mjs'
 
@@ -13,6 +14,7 @@ class VerificationFailure extends Error {}
 
 const site = dirname(dirname(VERSION_FILE))
 const root = dirname(site)
+const archive = join(site, 'static/starter-compatibility.json')
 const ids = ['embedded', 'embedded-ioc', 'shared', 'shared-ioc']
 const {kotlin, coroutines, gradle, jdk} = versions
 const toolchain = {kotlin, coroutines, gradle, jdk}
@@ -32,12 +34,15 @@ function generator() {
   return starter
 }
 
+// 一次站点校验中所有记录使用同一个安装目录，模板能力只需探测一次。
+let installed
 function inputs(candidate) {
   if (candidate.status !== 'candidate' || !digest(candidate.providerSha256)) throw new Error('候选版本无效')
   if (![kotlin, coroutines, gradle].every(v => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v)) ||
       typeof jdk !== 'string' || !/^\d+$/.test(jdk)) throw new Error('工具链版本无效')
+  installed ??= generator()
   return {status: 'candidate', components: validateBaseline(candidate.components), toolchain,
-    starter: generator(), providerSha256: candidate.providerSha256, paper: PAPER}
+    starter: installed, providerSha256: candidate.providerSha256, paper: PAPER}
 }
 
 function generate(id, components) {
@@ -51,6 +56,27 @@ export function checkVerified(manifest) {
   const projects = Object.fromEntries(ids.map(id => [id, generate(id, expected.components).hash]))
   if (!isDeepStrictEqual(manifest, {...expected, status: 'verified', projects})) {
     throw new Error('生成器、工具链或预设工程与验收记录不一致，请重新联合验收')
+  }
+}
+
+// 历史组合只用于显式选择。相同框架版本必须指向同一份正式附件。
+export function checkCatalog(current, history) {
+  checkVerified(current)
+  if (!Array.isArray(history)) throw new Error('历史清单格式错误')
+  const providers = new Map([[current.components.taboolib, current.providerSha256]])
+  for (const entry of history) {
+    const {taboolib} = validateBaseline(entry.components)
+    const {starter, toolchain, projects} = entry
+    if (![entry.providerSha256, starter.sha256, ...ids.map(id => projects[id])].every(digest) ||
+        (starter.patchSha256 !== undefined && !digest(starter.patchSha256)) ||
+        !/^\d+\.\d+\.\d+-\d+$/.test(entry.paper) || !/^\d+$/.test(toolchain.jdk) ||
+        ![starter.version, toolchain.kotlin, toolchain.coroutines, toolchain.gradle].every(v => /^\d+\.\d+\.\d+$/.test(v))) {
+      throw new Error('历史组合缺少有效的版本和摘要')
+    }
+    if (providers.has(taboolib) && providers.get(taboolib) !== entry.providerSha256) throw new Error('同版 Provider 摘要冲突')
+    providers.set(taboolib, entry.providerSha256)
+    if (entry.status !== 'verified') throw new Error('候选组合不得归档')
+    if (canGenerate(current, entry)) checkVerified(entry)
   }
 }
 
@@ -110,12 +136,14 @@ function buildProject(work, env, id, {project, zip}, plan) {
 
 async function main(mode) {
   const previous = readVerified()
-  if (mode === '--check') return checkVerified(previous)
-  if (!['--latest', '--pinned'].includes(mode)) throw new Error('需要指定版本来源')
-  const candidate = mode === '--latest' ? JSON.parse(readFileSync(CANDIDATE)) : {...previous, status: 'candidate'}
+  if (mode === '--check') return checkCatalog(previous, JSON.parse(readFileSync(archive, 'utf8')))
+  const record = mode === '--record'
+  if (!record && !['--latest', '--pinned'].includes(mode)) throw new Error('需要指定版本来源')
+  const candidate = record ? await historical(process.argv.slice(3)) :
+    mode === '--latest' ? JSON.parse(readFileSync(CANDIDATE)) : {...previous, status: 'candidate'}
   const plan = inputs(candidate)
-  for (const key of KEYS) {
-    if (compareVersions(plan.components[key], previous.components[key]) < 0) throw new Error('候选版本不能回退')
+  if (!record && KEYS.some(key => compareVersions(plan.components[key], previous.components[key]) < 0)) {
+    throw new Error('候选版本不能回退')
   }
   if (plan.components.taboolib === previous.components.taboolib && plan.providerSha256 !== previous.providerSha256) {
     throw new Error('同版本 Provider 摘要不匹配')
@@ -139,6 +167,16 @@ async function main(mode) {
       build: (id, data, current) => buildProject(work, env, id, data, current),
       launch: server,
       promote(result) {
+        if (record) {
+          const history = JSON.parse(readFileSync(archive, 'utf8'))
+          checkCatalog(previous, [...history, result])
+          if (!history.some(entry => isDeepStrictEqual(entry, result))) {
+            const temp = join(work, 'history.json')
+            writeFileSync(temp, JSON.stringify([...history, result], null, 2) + '\n')
+            renameSync(temp, archive)
+          }
+          return
+        }
         const files = ['docs/getting-started.md', 'docs/starter.md', 'README.md'].map(file => {
           const path = join(root, file)
           const source = readFileSync(path, 'utf8')

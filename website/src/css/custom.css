@@ -36,6 +36,11 @@ html[data-theme='dark'] {
 .footer__links { margin-bottom: 0; }
 .markdown { line-height: 1.9; overflow-wrap: anywhere; }
 .markdown table { font-size: .94rem; }
+.markdown .starter-matrix td { white-space: nowrap; }
+@media (max-width: 540px) {
+  .markdown .starter-matrix { font-size: .82rem; }
+  .markdown .starter-matrix :is(td, th) { padding: .55rem .4rem; }
+}
 .markdown h1:first-child { font-size: clamp(1.9rem, 4vw, 2.65rem); }
 .navbar__search-input::placeholder { color: var(--tl-secondary); opacity: 1; }
 

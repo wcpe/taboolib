@@ -56,7 +56,13 @@ gradle.projectsEvaluated {
                 def version = metadata('version')
                 assert version.taboolib == components.taboolib && version.kotlin == tools.kotlin
                 assert version['kotlin-coroutines'] == tools.coroutines
-                assert (version['kotlin-relocation'] == 'shared') == shared
+                // 6.4 系列配套的 3.0 系列使用版本化包名，不能声明固定包名。
+                if (shared && components.taboolib.startsWith('6.4.') && components.plugin.startsWith('3.0.')) {
+                    assert !version.containsKey('kotlin-relocation')
+                    assert version['skip-kotlin-relocate'] == 'false'
+                } else {
+                    assert (version['kotlin-relocation'] == 'shared') == shared
+                }
                 assert version['skip-taboolib-relocate'] == shared.toString()
                 def env = metadata('env')
                 assert env[shared ? 'module' : 'bundled-modules'].split(',').toList().containsAll(['platform-bukkit', 'platform-bukkit-impl'])

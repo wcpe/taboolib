@@ -121,3 +121,22 @@ node scripts/verify-starter.mjs --latest
 ```
 
 生成器补丁只用于 0.1.0。验收会逐项尝试不同于默认值的版本，核对预览数据和 ZIP 都发生变化。仅检查站点与已有回执是否一致时，用 `node scripts/verify-starter.mjs --check`，无需启动测试服。
+
+### 维护历史兼容组合
+
+新项目默认使用 `static/starter-versions.json`。旧项目可用的组合单独保存在 [历史验收清单](static/starter-compatibility.json)。[兼容表](../docs/compatibility.md)、网站生成器中的选项和浏览器下载测试都读取这两份清单。独立 Starter 发行包的默认版本由上游维护，站点的选择不会改写上游发行包。
+
+新增历史组合时，先按上节准备依赖和 Paper 测试环境。在 `website/` 目录运行以下命令，参数依次为框架、构建插件、独立 IoC、IoC 构建插件。
+
+```bash
+node scripts/verify-starter.mjs --record 6.5.0 3.1.0 1.3.2 0.2.2
+pnpm typecheck
+pnpm test:scripts
+pnpm build
+pnpm test
+```
+
+- 命令逐项读取指定正式标签，检查 Provider 附件，再跑四工程构建和两组实服。成功后只追加历史验收记录，相同记录不会重复保存。失败不会改动推荐或历史清单。
+- 提交前核对四份 ZIP、模板和 Provider 摘要。相同框架版本的 Provider 摘要必须一致。模板、补丁、工具链或测试服变化后，旧结果只供查阅。要重新开放下载，使用当前模板重新验收。
+- 发布新推荐组合时，如果旧组合还需要继续提供下载，使用上面的命令将它单独归档。当前推荐始终排在首位，与历史记录重复时只展示一次。撤销历史组合时，删除相应记录并重新验证站点。
+- 在 PR 中提交历史清单及确有必要的迁移说明。附上实际构建与实服结论。浏览器会逐个核对可选组合的四种 ZIP 和预览。常规 PR 的实服任务仅重跑推荐组合，历史组合的实服验证由 `--record` 完成。

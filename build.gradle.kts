@@ -61,6 +61,8 @@ allprojects {
 // 摘要工具只参与根项目测试，不进入任何框架发布件。
 repositories { mavenCentral() }
 sourceSets["test"].java.srcDir(".github/scripts")
+dependencies { testImplementation("org.ow2.asm:asm:9.9") }
+apply(from = ".github/api/check.gradle")
 
 subprojects {
     apply(plugin = "java-library")

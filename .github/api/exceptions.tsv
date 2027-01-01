@@ -1,0 +1,19 @@
+# 正式版	完整差异键	影响范围	迁移方法
+6.5.1	platform-bukkit-impl taboolib/platform/BukkitMetrics 删除类型	实现模块调用方引用 BukkitMetrics	移除默认统计引用，如需统计，在 minecraft-metrics 显式创建 Metrics 并重新编译
+6.5.1	platform-bukkit-impl taboolib/platform/BukkitMetrics$AdvancedBarChart 删除类型	实现模块调用方引用 AdvancedBarChart	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.AdvancedBarChart 并重新编译
+6.5.1	platform-bukkit-impl taboolib/platform/BukkitMetrics$AdvancedPie 删除类型	实现模块调用方引用 AdvancedPie	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.AdvancedPie 并重新编译
+6.5.1	platform-bukkit-impl taboolib/platform/BukkitMetrics$CustomChart 删除类型	实现模块调用方引用 CustomChart	改用可选 minecraft-metrics 的 taboolib.module.metrics.CustomChart 并重新编译
+6.5.1	platform-bukkit-impl taboolib/platform/BukkitMetrics$DrilldownPie 删除类型	实现模块调用方引用 DrilldownPie	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.DrilldownPie 并重新编译
+6.5.1	platform-bukkit-impl taboolib/platform/BukkitMetrics$MultiLineChart 删除类型	实现模块调用方引用 MultiLineChart	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.MultiLineChart 并重新编译
+6.5.1	platform-bukkit-impl taboolib/platform/BukkitMetrics$SimpleBarChart 删除类型	实现模块调用方引用 SimpleBarChart	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.SimpleBarChart 并重新编译
+6.5.1	platform-bukkit-impl taboolib/platform/BukkitMetrics$SimplePie 删除类型	实现模块调用方引用 SimplePie	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.SimplePie 并重新编译
+6.5.1	platform-bukkit-impl taboolib/platform/BukkitMetrics$SingleLineChart 删除类型	实现模块调用方引用 SingleLineChart	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.SingleLineChart 并重新编译
+6.5.1	provider taboolib/platform/BukkitMetrics 删除类型	共享插件引用 BukkitMetrics	移除默认统计引用，如需统计，在 minecraft-metrics 显式创建 Metrics 并重新编译
+6.5.1	provider taboolib/platform/BukkitMetrics$AdvancedBarChart 删除类型	共享插件引用 AdvancedBarChart	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.AdvancedBarChart 并重新编译
+6.5.1	provider taboolib/platform/BukkitMetrics$AdvancedPie 删除类型	共享插件引用 AdvancedPie	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.AdvancedPie 并重新编译
+6.5.1	provider taboolib/platform/BukkitMetrics$CustomChart 删除类型	共享插件引用 CustomChart	改用可选 minecraft-metrics 的 taboolib.module.metrics.CustomChart 并重新编译
+6.5.1	provider taboolib/platform/BukkitMetrics$DrilldownPie 删除类型	共享插件引用 DrilldownPie	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.DrilldownPie 并重新编译
+6.5.1	provider taboolib/platform/BukkitMetrics$MultiLineChart 删除类型	共享插件引用 MultiLineChart	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.MultiLineChart 并重新编译
+6.5.1	provider taboolib/platform/BukkitMetrics$SimpleBarChart 删除类型	共享插件引用 SimpleBarChart	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.SimpleBarChart 并重新编译
+6.5.1	provider taboolib/platform/BukkitMetrics$SimplePie 删除类型	共享插件引用 SimplePie	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.SimplePie 并重新编译
+6.5.1	provider taboolib/platform/BukkitMetrics$SingleLineChart 删除类型	共享插件引用 SingleLineChart	改用可选 minecraft-metrics 的 taboolib.module.metrics.charts.SingleLineChart 并重新编译

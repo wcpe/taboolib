@@ -6,7 +6,6 @@ import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 import taboolib.common.ProviderDiagnostics;
 
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -17,12 +16,10 @@ public final class BukkitPlugin extends taboolib.platform.BukkitPlugin {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!command.getName().equalsIgnoreCase("taboolibdiag")) {
+        if (!command.getName().equalsIgnoreCase("taboolib")) {
             return super.onCommand(sender, command, label, args);
         }
-        boolean console = sender instanceof ConsoleCommandSender;
-        boolean admin = sender instanceof Player && sender.hasPermission("taboolib.diagnostics");
-        for (String line : ProviderDiagnostics.snapshot(console, admin, getServer().getName(), getServer().getBukkitVersion())) {
+        for (String line : ProviderDiagnostics.execute(canDiagnose(sender), getServer().getName(), getServer().getBukkitVersion(), args)) {
             sender.sendMessage(line);
         }
         return true;
@@ -30,7 +27,14 @@ public final class BukkitPlugin extends taboolib.platform.BukkitPlugin {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (command.getName().equalsIgnoreCase("taboolibdiag")) return Collections.emptyList();
+        if (command.getName().equalsIgnoreCase("taboolib")) {
+            return ProviderDiagnostics.complete(canDiagnose(sender), args);
+        }
         return super.onTabComplete(sender, command, alias, args);
+    }
+
+    private static boolean canDiagnose(CommandSender sender) {
+        return sender instanceof ConsoleCommandSender
+                || (sender instanceof Player && sender.hasPermission("taboolib.diagnostics"));
     }
 }

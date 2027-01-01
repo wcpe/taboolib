@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
@@ -42,7 +43,42 @@ class ProviderDiagnosticsTest {
     }
 
     private List<String> snapshot() {
-        return ProviderDiagnostics.snapshot(true, false, "Paper", "1.21.1-R0.1-SNAPSHOT");
+        return ProviderDiagnostics.execute(true, "Paper", "1.21.1-R0.1-SNAPSHOT", "diag");
+    }
+
+    @Test
+    void 主命令提供帮助并按主题查询() {
+        List<String> help = ProviderDiagnostics.execute(true, "Paper", "1.21.1");
+        assertEquals(help, ProviderDiagnostics.execute(true, "Paper", "1.21.1", "help"));
+        assertTrue(help.stream().anyMatch(line -> line.startsWith("/taboolib diag ")));
+        List<String> all = snapshot();
+        for (String topic : new String[]{"version", "plugins", "modules", "cache"}) {
+            assertTrue(help.stream().anyMatch(line -> line.startsWith("/taboolib diag " + topic + " ")));
+            List<String> details = ProviderDiagnostics.execute(true, "Paper", "1.21.1-R0.1-SNAPSHOT", "DIAG", topic);
+            assertFalse(details.isEmpty());
+            assertTrue(all.containsAll(details));
+            assertTrue(details.size() < all.size());
+        }
+        assertEquals(Collections.singletonList(CacheStatistics.snapshot()),
+                ProviderDiagnostics.execute(true, "Paper", "1.21.1", "diag", "CaChe"));
+        assertEquals(help, ProviderDiagnostics.execute(true, "Paper", "1.21.1", "unknown"));
+        assertEquals(help, ProviderDiagnostics.execute(true, "Paper", "1.21.1", "diag", "unknown"));
+        assertEquals(help, ProviderDiagnostics.execute(true, "Paper", "1.21.1", "diag", "plugins", "extra"));
+    }
+
+    @Test
+    void 补全只返回当前层级的静态子命令且遵循权限() {
+        assertEquals(Arrays.asList("help", "diag"), ProviderDiagnostics.complete(true, ""));
+        assertEquals(Collections.singletonList("diag"), ProviderDiagnostics.complete(true, "D"));
+        assertEquals(Arrays.asList("version", "plugins", "modules", "cache"),
+                ProviderDiagnostics.complete(true, "diag", ""));
+        assertEquals(Collections.singletonList("modules"), ProviderDiagnostics.complete(true, "DIAG", "Mo"));
+        assertTrue(ProviderDiagnostics.complete(true, "help", "").isEmpty());
+        assertTrue(ProviderDiagnostics.complete(true, "diag", "cache", "").isEmpty());
+        assertTrue(ProviderDiagnostics.complete(false, "").isEmpty());
+        assertTrue(ProviderDiagnostics.complete(false, "diag", "").isEmpty());
+        assertTrue(ProviderDiagnostics.execute(false, "Paper", "1.21.1").isEmpty());
+        assertTrue(ProviderDiagnostics.execute(false, "Paper", "1.21.1", "diag", "plugins").isEmpty());
     }
 
     @Test
@@ -54,8 +90,8 @@ class ProviderDiagnosticsTest {
             TabooLibContext previous = TabooLibContext.getBound();
             String cache = CacheStatistics.snapshot();
             List<String> lines = snapshot();
-            assertEquals(Collections.emptyList(), ProviderDiagnostics.snapshot(false, false, "Paper", "1.21.1"));
-            assertEquals(lines, ProviderDiagnostics.snapshot(false, true, "Paper", "1.21.1-R0.1-SNAPSHOT"));
+            assertEquals(Collections.emptyList(), ProviderDiagnostics.execute(false, "Paper", "1.21.1", "diag"));
+            assertEquals(lines, ProviderDiagnostics.execute(true, "Paper", "1.21.1-R0.1-SNAPSHOT", "DIAG"));
             assertTrue(lines.contains("Alpha 声明版本 6.5.0"));
             assertTrue(lines.contains("Beta 声明版本 未知"));
             assertTrue(lines.contains(cache));
@@ -83,7 +119,7 @@ class ProviderDiagnosticsTest {
         ExecutorService queries = Executors.newFixedThreadPool(2);
         CountDownLatch start = new CountDownLatch(1);
         try {
-            List<String> safe = ProviderDiagnostics.snapshot(true, false, "bad/name", "file:" + temp);
+            List<String> safe = ProviderDiagnostics.execute(true, "bad/name", "file:" + temp, "diag");
             assertTrue(safe.contains("未知 声明版本 未知"));
             assertFalse(safe.toString().contains(temp.toString()));
             Future<?> reader = queries.submit(() -> {

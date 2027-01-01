@@ -138,9 +138,9 @@ val generateProviderMetadata = tasks.register("generateProviderMetadata") {
             |description: TabooLib 共享运行时提供者插件
             |folia-supported: true
             |commands:
-            |  taboolibdiag:
+            |  taboolib:
             |    description: 查看共享框架、消费者、模块和启动缓存统计
-            |    usage: /taboolibdiag
+            |    usage: /taboolib [help|diag]
             |    permission: taboolib.diagnostics
             |permissions:
             |  taboolib.diagnostics:

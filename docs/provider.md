@@ -36,6 +36,8 @@ TabooLib Provider 是装在服务器里的共享运行时。同一台服务器�
 
 ## 安装与验收
 
+> **先确认版本。** 本页安装步骤针对 6.5.1 正式版。主线的 `/taboolib` 诊断、运行时依赖来源策略和取消框架自动统计尚未正式发布。共享瘦包随 Provider 升级引导逻辑，独立包要更新自身引导并重新打包。有关服主开关和旧统计接口的迁移，见[统计说明](minecraft-tools.md#metricsbstats-自定义图表)。
+
 1. 停服，备份现有插件和配置。移走旧的 Provider，包括旧版 Bukkit 或 Velocity 分包。将新 Provider 与业务插件放进该服务器的 `plugins/`，确保目录里只保留一份 Provider。
 2. 首次启动允许访问依赖仓库。6.5.1 默认使用运行账号的 `~/.taboolib/` 缓存依赖和重定位结果。确保每个实例仍可写入自己的 `cache/taboolib/` 和 `assets/`。
 3. 在 Paper 或 Folia 控制台执行 `plugins`，确认 `TabooLib` 和业务插件已启用。Velocity 可用 `velocity plugins` 查看插件列表。BungeeCord 和 AfyBroker 需要确认提供者先于业务插件加载。
@@ -98,6 +100,14 @@ kotlin-relocation=shared
 提供者和消费者的 `taboolib` 版本号可以不同。[共享框架入口](https://github.com/wcpe/taboolib/blob/v6.5.1/common/src/main/java/taboolib/common/SharedFrameworkCheck.java)不会按版本字符串拦截插件。实际兼容性取决于业务插件引用的框架 API、运行库及包名，启动成功后还要验证具体业务操作。
 
 ### 迁移到固定包名
+
+先确认实际部署的文件。以下规则适用于启用默认 Kotlin 重定位的包。若改过打包规则，请同时检查类引用，不能只看文件名或 `skip-taboolib-relocate`。
+
+| 已部署的包 | Kotlin 与协程的目标包 | 升级时要做什么 |
+|---|---|---|
+| 6.5.0 起配套的 Provider 与共享瘦包 | 标记为 `kotlin-relocation=shared`，固定使用 `taboolib.kotlin` 和 `taboolib.kotlinx.coroutines` | 对照声明版本和真实 API 调用，按下方步骤升级 |
+| 6.4.x 等历史共享包 | 使用版本化包名 | 首次迁移时重打全部旧共享包 |
+| 独立内嵌、独立按需加载、历史回退包 | 仍按版本生成包名，例如 Kotlin 2.3.21 和协程 1.8.1 对应 `kotlin2321`、`kotlin2321x.coroutines181` | 自带引导的插件需单独重建。回退包的软依赖不能保证使用 Provider |
 
 从 [6.5.0](https://github.com/wcpe/taboolib/releases/tag/v6.5.0) 起，Provider 和配套共享瘦包使用固定包名 `taboolib.kotlin.*` 和 `taboolib.kotlinx.coroutines.*`。提供者按自身配置加载一套运行库，消费者的 Kotlin 和协程版本标明编译基线。
 

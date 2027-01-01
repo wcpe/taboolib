@@ -1,6 +1,6 @@
 # 粒子、统计与跨服工具
 
-本页覆盖 6.5.1 的 `MinecraftEffect`、`Metrics` 和 `Porticus`。模块入口和依赖组合见 [模块索引](modules.md)；粒子循环涉及调度时请同时阅读 [调度](scheduling.md)，跨服请求若由命令触发则参阅 [命令与事件](commands-events.md)。
+本页以 6.5.1 为安装基线，统计章节另列尚未发布的主线行为。本文介绍 `MinecraftEffect`、`Metrics` 和 `Porticus`。模块入口和依赖组合见 [模块索引](modules.md)；粒子循环涉及调度时请同时阅读 [调度](scheduling.md)，跨服请求若由命令触发则参阅 [命令与事件](commands-events.md)。
 
 ## 前提与安装
 
@@ -66,9 +66,18 @@ Bukkit 的 `sendParticle` 接受 XSeries 粒子名称；`FLAME`、`SMOKE` 等常
 
 ## Metrics：bStats 自定义图表
 
-在 Bukkit、Paper 和 Folia 上，框架启动时不再自动注册 bStats。业务插件可以选择 `Metrics` 模块并主动创建实例。Paper 等服务端或其他插件也可能自行接入 bStats，因此仅凭配置文件存在无法判断 TabooLib 是否在上报。
+### 已发布版本和主线变化
 
-已发布的 6.5.1 及更早版本可能仍会自动注册。共享部署需要更新 Provider，独立部署需要更新框架并重新打包。如果插件直接引用了已移除的 `taboolib.platform.BukkitMetrics`，请改用下面的可选模块。
+| 运行环境 | 默认统计与迁移方式 |
+|---|---|
+| 6.4.7、6.5.0、6.5.1 正式版 | 已核对这三份发布构件。Bukkit、Paper、Folia 的框架入口仍会创建 `BukkitMetrics`。是否发送还取决于配置和运行条件 |
+| 已包含 [#67](https://github.com/wcpe/taboolib/pull/67) 的主线构建 | 框架不再自动注册 bStats。只有业务插件显式接入可选 `Metrics` 模块时，才会启动该插件的统计。此变化尚未正式发布 |
+| 共享瘦包 | 待相应正式版发布后，升级 Provider 并完整重启。旧共享包首次切换到固定包名时仍需[成套迁移](provider.md#迁移到固定包名) |
+| 独立内嵌、按需加载和自带引导的回退包 | 单独替换 Provider 不能更新自带的引导。更新框架、重新构建业务插件并替换实际部署的 JAR |
+
+若业务代码直接调用了已从主线移除的 `taboolib.platform.BukkitMetrics`，需移除调用或迁移到下面的可选模块并重编译。Paper 等服务端和其他插件可能自行接入 bStats，仅凭配置文件存在无法判断 TabooLib 是否发送统计。
+
+### 业务插件主动接入
 
 `Metrics` 的构造函数是 `Metrics(int serviceId, String pluginVersion, Platform runningPlatform)`。`serviceId` 使用 bStats 为你的插件分配的 ID，`pluginVersion` 使用业务插件版本，Bukkit 插件传 `Platform.BUKKIT`。建议在 `ENABLE` 阶段创建一次，不要在每次命令或玩家事件中创建。
 
@@ -87,6 +96,10 @@ fun enableMetrics() {
 ```
 
 可用图表包括 `SimplePie`、`SingleLineChart`、`SimpleBarChart`、`AdvancedPie`、`DrilldownPie`、`MultiLineChart` 和 `AdvancedBarChart`。图表回调返回 `null`、空字符串、空集合或（对单值图）零时，该次图表不发送。回调可能在统计任务线程执行，不能在里面访问未同步的 Bukkit 世界状态或执行阻塞数据库查询；先维护原子快照，再在回调中读取。
+
+### 服主设置
+
+**以下开关保护和键名兼容说明适用于主线。** 6.5.1 的框架默认统计读取 `serverUuid`，可选模块检查 `serverUUID`。旧模块在缺少后一个键时会写入默认启用值。使用旧包时请先备份配置，启动后复查 `enabled`，不要把主线修复当作已发布行为。
 
 业务插件首次接入且没有现成配置时，模块会在插件数据目录的上级创建 `bStats/config.yml`，默认开启统计。服主可在 `plugins/bStats/config.yml` 中设置 `enabled: false`，然后完整重启。关闭时本模块不生成标识、不改写文件，也不安排上报任务。
 

@@ -183,6 +183,13 @@ final class BinaryApiCheck {
                     || !Objects.equals(previous.parent, next.parent) || !next.interfaces.containsAll(previous.interfaces)) {
                 changes.add(id + " 修改类型契约");
             }
+            // 没有成员的标记接口也参与类型转换，不能只比较方法和直接父接口。
+            for (String parent : old.parents) {
+                if (!current.parents.contains(parent)) {
+                    Type declaration = before.declaredTypes.getOrDefault(parent, before.dependencies.get(parent));
+                    if (declaration == null || visible(declaration.flags)) changes.add(id + " 丢失父类型 " + parent);
+                }
+            }
             for (String base : current.unresolved) {
                 if (!old.unresolved.contains(base)) changes.add(id + " 新增未解析父类型 " + base);
             }
@@ -217,7 +224,8 @@ final class BinaryApiCheck {
         }
         ambiguous.forEach(shared::remove);
         Map<String, Hierarchy> result = new TreeMap<>();
-        jars.forEach((name, types) -> result.put(name, new Hierarchy(types, shared)));
+        // 提供者启动时只能看到自身主包和当前平台的补充包，独立发布的模块不保证在场。
+        jars.forEach((name, types) -> result.put(name, new Hierarchy(types, name.equals("provider") ? Map.of() : shared)));
         return result;
     }
 

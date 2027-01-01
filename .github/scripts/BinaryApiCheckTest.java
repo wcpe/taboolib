@@ -158,4 +158,44 @@ class BinaryApiCheckTest {
         assertFalse(methods.containsKey("<init>()V"));
         assertEquals(ACC_PUBLIC, methods.get("read()I").flags());
     }
+
+    @Test void 间接丢失标记接口也会破坏类型关系() {
+        var api = new BinaryApiCheck.Type(ACC_PUBLIC | ACC_INTERFACE, "java/lang/Object", Set.of("taboolib/Hidden"), Map.of());
+        var marker = new BinaryApiCheck.Type(ACC_PUBLIC | ACC_INTERFACE, "java/lang/Object", Set.of(), Map.of());
+        var parent = new BinaryApiCheck.Type(ACC_INTERFACE, "java/lang/Object", Set.of("taboolib/Marker"), Map.of());
+        var reduced = new BinaryApiCheck.Type(ACC_INTERFACE, "java/lang/Object", Set.of(), Map.of());
+        var before = Map.of("taboolib/Api", api, "taboolib/Hidden", parent, "taboolib/Marker", marker);
+        var after = Map.of("taboolib/Api", api, "taboolib/Hidden", reduced, "taboolib/Marker", marker);
+        assertTrue(BinaryApiCheck.compare("demo", before, after).contains("demo taboolib/Api 丢失父类型 taboolib/Marker"));
+    }
+
+    @Test void 提供者不能借独立模块补齐被移除的父接口() throws Exception {
+        var before = hierarchy("taboolib/library/Parent", ACC_PUBLIC, true);
+        var file = Files.createTempFile(dir, "provider", ".jar");
+        try (var jar = new JarOutputStream(Files.newOutputStream(file))) {
+            ClassWriter api = new ClassWriter(0);
+            api.visit(V1_8, ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT, "taboolib/Api", null, "java/lang/Object",
+                    new String[]{"taboolib/library/Parent"});
+            api.visitEnd();
+            jar.putNextEntry(new JarEntry("taboolib/Api.class"));
+            jar.write(api.toByteArray());
+        }
+        var extra = Files.createTempFile(dir, "dependency", ".jar");
+        try (var jar = new JarOutputStream(Files.newOutputStream(extra))) {
+            ClassWriter base = new ClassWriter(0);
+            base.visit(V1_8, ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT, "taboolib/library/Parent", null, "java/lang/Object", null);
+            var method = base.visitMethod(ACC_PUBLIC, "read", "()I", null, null);
+            method.visitCode();
+            method.visitInsn(ICONST_1);
+            method.visitInsn(IRETURN);
+            method.visitMaxs(1, 1);
+            method.visitEnd();
+            base.visitEnd();
+            jar.putNextEntry(new JarEntry("taboolib/library/Parent.class"));
+            jar.write(base.toByteArray());
+        }
+        var after = BinaryApiCheck.load(Map.of("provider", file, "external", extra));
+        var changes = BinaryApiCheck.compare("provider", new BinaryApiCheck.Hierarchy(before, Map.of()), after.get("provider"));
+        assertTrue(changes.contains("provider taboolib/Api 删除成员 read()I"));
+    }
 }

@@ -2,24 +2,29 @@
 # 执行本轮发布的固定场景。只在摘要中输出场景标识、状态和原因。
 set -euo pipefail
 umask 077
-work=$(realpath "$1")
+summary() {
+    echo "$1"
+    if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then echo "$1" >> "$GITHUB_STEP_SUMMARY"; fi
+}
+fail() {
+    summary "$1，阻断发布。"
+    exit 1
+}
+work=$(realpath "$1" 2>/dev/null) || fail "找不到验收目录"
+[[ -r $work/manifest.tsv ]] || fail "缺少候选清单"
 IFS=$'\t' read -r version revision previous count < "$work/manifest.tsv"
 candidate=$(sha256sum "$work/manifest.tsv" | cut -d' ' -f1)
 repo="$work/repo"
 provider="$repo/top/wcpe/taboolib/provider/$version/provider-$version.jar"
 attachment="$work/TabooLibProvider-$version.jar"
-cp "$provider" "$attachment"
-summary() {
-    echo "$1"
-    if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then echo "$1" >> "$GITHUB_STEP_SUMMARY"; fi
-}
+cp "$provider" "$attachment" 2>/dev/null || fail "无法准备候选 Provider"
 summary "候选版本 $version，提交 $revision，模块 $count 个，清单 SHA-256 为 $candidate。"
 summary "Provider SHA-256 为 $(sha256sum "$attachment" | cut -d' ' -f1)。"
 summary "上一正式版消费者为 $previous。玩家场景验证入服与重连，无人服不执行客户端交互，代理不执行游戏服检查。"
 mkdir -p "$work/logs"
 flags=(--console=plain --warn --max-workers=3)
 if [[ -n ${REHEARSAL_FIXTURES:-} ]]; then
-    fixtures=$(realpath "$REHEARSAL_FIXTURES")
+    fixtures=$(realpath "$REHEARSAL_FIXTURES" 2>/dev/null) || fail "测试资源目录不可用"
     flags+=(--offline "-PfixtureRepo=$fixtures/repository")
 else
     for task in prepareE2eFull1201 prepareE2eFoliaThreadModel; do
@@ -34,13 +39,13 @@ fi
 declare -A hashes
 mkdir "$work/servers"
 while IFS=$'\t' read -r platform build hash url; do
-    [[ $platform =~ ^(paper|folia|bungee|velocity)$ && $hash =~ ^[0-9a-f]{64}$ && $url == https://* ]]
+    [[ $platform =~ ^(paper|folia|bungee|velocity)$ && $hash =~ ^[0-9a-f]{64}$ && $url == https://* ]] || fail "固定启动包清单无效"
     target="$work/servers/$platform.jar"
     if [[ -n ${fixtures:-} ]]; then
-        cp "$fixtures/$platform.jar" "$target"
+        cp "$fixtures/$platform.jar" "$target" 2>/dev/null || fail "$platform 未执行：缺少启动包或无法读取"
     else
         curl -q --proto '=https' --proto-redir '=https' --fail --silent --location --max-time 180 --retry 2 \
-            -A "TabooLib-release-validation/1.0 (https://github.com/wcpe/taboolib)" "$url" -o "$target"
+            -A "TabooLib-release-validation/1.0 (https://github.com/wcpe/taboolib)" "$url" -o "$target" || fail "$platform 启动包下载失败"
     fi
     [[ $(sha256sum "$target" | cut -d' ' -f1) == "$hash" ]] || {
         summary "$platform 启动包摘要不符，阻断发布。"; exit 1
@@ -104,13 +109,13 @@ for platform in bungee velocity afybroker; do
             echo '未配置启动包' > "$work/runs/afybroker.skip"
             continue
         fi
-        [[ ${AFYBROKER_SHA256:-} =~ ^[0-9a-f]{64}$ ]]
+        [[ ${AFYBROKER_SHA256:-} =~ ^[0-9a-f]{64}$ ]] || fail "AfyBroker 未提供有效摘要"
         if [[ -n ${fixtures:-} ]]; then
-            cp "$fixtures/afybroker.jar" "$work/servers/afybroker.jar"
+            cp "$fixtures/afybroker.jar" "$work/servers/afybroker.jar" 2>/dev/null || fail "AfyBroker 缺少启动包或无法读取"
         else
-            mv "$work/afybroker.jar" "$work/servers/afybroker.jar"
+            mv "$work/afybroker.jar" "$work/servers/afybroker.jar" 2>/dev/null || fail "AfyBroker 启动包准备失败"
         fi
-        [[ $(sha256sum "$work/servers/afybroker.jar" | cut -d' ' -f1) == "$AFYBROKER_SHA256" ]]
+        [[ $(sha256sum "$work/servers/afybroker.jar" | cut -d' ' -f1) == "$AFYBROKER_SHA256" ]] || fail "AfyBroker 启动包摘要不符"
         hashes[afybroker]=$AFYBROKER_SHA256
         summary "AfyBroker 自备构建，SHA-256 为 $AFYBROKER_SHA256。"
     fi

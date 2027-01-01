@@ -3,6 +3,7 @@ package taboolib.common
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -125,6 +126,14 @@ class ProviderArtifactTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun `共享提供者不携带默认统计实现或可选统计模块`() {
+        ZipFile(artifact).use { jar ->
+            assertNull(jar.getEntry("taboolib/platform/BukkitMetrics.class"))
+            assertNull(jar.getEntry("taboolib/module/metrics/Metrics.class"))
         }
     }
 

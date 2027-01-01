@@ -1,20 +1,24 @@
 package taboolib.module.metrics;
 
 import kotlin.Unit;
-import taboolib.common.io.FileCreateKt;
 import taboolib.common.platform.Platform;
 import taboolib.common.platform.function.AdapterKt;
 import taboolib.common.platform.function.ExecutorKt;
 import taboolib.common.platform.function.IOKt;
-import taboolib.module.configuration.SecuredFile;
+import taboolib.module.configuration.Configuration;
+import taboolib.module.configuration.Type;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
 
-@SuppressWarnings("deprecation")
 public class Metrics {
 
+    private static final String SERVER_ID = "serverUuid";
     private MetricsBase metricsBase;
 
     /**
@@ -27,24 +31,6 @@ public class Metrics {
         if (Platform.CURRENT != runningPlatform) {
             return;
         }
-        // Get the config file
-        File bStatsFolder = new File(IOKt.getDataFolder().getParentFile(), "bStats");
-        File configFile = FileCreateKt.newFile(bStatsFolder, "config.yml", true, false);
-        SecuredFile config = SecuredFile.Companion.loadConfiguration(configFile);
-        if (!config.contains("serverUUID")) {
-            config.set("enabled", true);
-            config.set("serverUUID", UUID.randomUUID().toString());
-            config.set("logFailedRequests", false);
-            config.set("logSentData", false);
-            config.set("logResponseStatusText", false);
-            config.saveToFile(configFile);
-        }
-        // Load the data
-        boolean enabled = config.getBoolean("enabled", true);
-        String serverUUID = config.getString("serverUUID");
-        boolean logErrors = config.getBoolean("logFailedRequests", false);
-        boolean logSentData = config.getBoolean("logSentData", false);
-        boolean logResponseStatusText = config.getBoolean("logResponseStatusText", false);
         String platform;
         switch (runningPlatform) {
             case BUKKIT:
@@ -59,11 +45,21 @@ public class Metrics {
             default:
                 throw new IllegalStateException("Unsupported");
         }
+        Configuration config;
+        try {
+            config = loadConfig(new File(IOKt.getDataFolder().getParentFile(), "bStats/config.yml"));
+        } catch (IOException | RuntimeException ex) {
+            IOKt.warning("无法读写 bStats/config.yml，本次不启用统计（" + ex.getClass().getSimpleName() + "）。");
+            return;
+        }
+        if (config == null) {
+            return;
+        }
         metricsBase = new MetricsBase(
                 platform,
-                serverUUID,
+                config.getString(SERVER_ID),
                 serviceId,
-                enabled,
+                true,
                 json -> appendPlatformData(json, runningPlatform),
                 json -> appendServiceData(json, pluginVersion),
                 task -> ExecutorKt.submit(false, false, 0, 0, r -> {
@@ -73,9 +69,47 @@ public class Metrics {
                 () -> true,
                 (message, error) -> IOKt.warning(message),
                 IOKt::info,
-                logErrors,
-                logSentData,
-                logResponseStatusText);
+                config.getBoolean("logFailedRequests", false),
+                config.getBoolean("logSentData", false),
+                config.getBoolean("logResponseStatusText", false));
+    }
+
+    /** 服主关闭统计时不生成标识、不改写共享配置，也不创建发送任务。 */
+    static Configuration loadConfig(File file) throws IOException {
+        Configuration config = Configuration.Companion.empty(Type.YAML, false);
+        Path path = file.toPath().toAbsolutePath();
+        if (Files.notExists(path)) {
+            Files.createDirectories(path.getParent());
+        } else {
+            // 解析失败交给调用方处理，不能把读取失败当作首次安装。
+            try (Reader reader = Files.newBufferedReader(path)) {
+                config.loadFromReader(reader);
+            }
+            // YAML 根节点不是键值表时解析器会返回空配置，保留原文件。
+            if (config.getKeys(false).isEmpty() && Files.size(path) > 0) {
+                throw new IOException("bStats 配置缺少有效的键值");
+            }
+            if (!config.getBoolean("enabled", true)) {
+                return null;
+            }
+        }
+        String id = config.getString(SERVER_ID);
+        if (id != null && !id.trim().isEmpty()) {
+            return config;
+        }
+        // 兼容旧模块的 serverUUID，保留旧键供同服尚未升级的插件读取。
+        String legacyId = config.getString("serverUUID");
+        config.set(SERVER_ID, legacyId == null || legacyId.trim().isEmpty() ? UUID.randomUUID().toString() : legacyId);
+        if (!config.contains("enabled")) {
+            config.set("enabled", true);
+        }
+        for (String key : new String[]{"logFailedRequests", "logSentData", "logResponseStatusText"}) {
+            if (!config.contains(key)) {
+                config.set(key, false);
+            }
+        }
+        config.saveToFile(file);
+        return config;
     }
 
     /**
@@ -84,7 +118,9 @@ public class Metrics {
      * @param chart The chart to add.
      */
     public void addCustomChart(CustomChart chart) {
-        metricsBase.addCustomChart(chart);
+        if (metricsBase != null) {
+            metricsBase.addCustomChart(chart);
+        }
     }
 
     private void appendPlatformData(JsonBuilder builder, Platform platform) {

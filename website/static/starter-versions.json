@@ -1,6 +1,28 @@
 {
-  "taboolib": "6.5.1",
-  "plugin": "3.2.0",
-  "ioc": "1.3.2",
-  "iocPlugin": "0.2.2"
+  "status": "verified",
+  "components": {
+    "taboolib": "6.5.1",
+    "plugin": "3.2.0",
+    "ioc": "1.3.2",
+    "iocPlugin": "0.2.2"
+  },
+  "toolchain": {
+    "kotlin": "2.3.21",
+    "coroutines": "1.8.1",
+    "gradle": "9.9.3",
+    "jdk": "21"
+  },
+  "starter": {
+    "version": "0.1.0",
+    "sha256": "2b35d432f3bf6ba92b57c80fb48892cb02c855ca8361e3264fd145c18c4c3738",
+    "patchSha256": "842d02a770409cb25916af3fc1648159296d65622137ebc63476610b24fdd681"
+  },
+  "providerSha256": "46ad7216a3d1c3d276301f2edba07b2e626447c32928cc6c7520bbc68ddf444a",
+  "paper": "1.20.1-196",
+  "projects": {
+    "embedded": "c4a2874b5f48b255f96708e6c0efddc24eb53cc330b15639389c75e13d199df8",
+    "embedded-ioc": "85e873125fbd2030c3c598f493bf8057e469ffdafa3f003fb0d038764aeab7e1",
+    "shared": "cc6b3ecfc4c9d547849867aa265c33ebc8f763756ed3e77200e257299c82eb0c",
+    "shared-ioc": "68086df302be3a3096e3563fa9dc77907daddfa3300272e50a86019da79e96b7"
+  }
 }

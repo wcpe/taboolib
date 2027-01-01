@@ -3,7 +3,7 @@ import Layout from '@theme/Layout'
 import Head from '@docusaurus/Head'
 import Link from '@docusaurus/Link'
 import starterVersionsData from '../../static/starter-versions.json'
-import {createZip, filesFor, validate, versions, type Project, type VersionOverrides} from '@wcpe/taboolib-starter'
+import {createZip, filesFor, validate, type Project, type VersionOverrides} from '@wcpe/taboolib-starter'
 import styles from './starter.module.css'
 
 const initial: Project = {
@@ -45,7 +45,9 @@ function parseStarterVersions(value: unknown): StarterVersions {
   if (!versionKeys.every(key => typeof record[key] === 'string' && record[key])) throw new Error('版本配置不完整')
   return Object.fromEntries(versionKeys.map(key => [key, record[key]])) as StarterVersions
 }
-const starterVersions = parseStarterVersions(starterVersionsData)
+if (starterVersionsData.status !== 'verified') throw new Error('生成器需要经过验收的版本清单')
+const starterVersions = parseStarterVersions(starterVersionsData.components)
+const versions = starterVersionsData.toolchain
 
 function ProjectPreview({config, valid, starterVersions}: {config: Project; valid: boolean; starterVersions: StarterVersions}) {
   const [view, setView] = useState<'tree' | 'script'>('tree')
@@ -180,7 +182,7 @@ export default function Starter() {
             <div className={styles.dependencies}>
               <div className={styles.heading}>
                 <h2>依赖版本</h2>
-                <span>JDK {versions.jdk} · Kotlin {versions.kotlin}</span>
+                <span>JDK {versions.jdk} · Kotlin {versions.kotlin} · Gradle {versions.gradle} · 协程 {versions.coroutines}</span>
               </div>
               <dl>{dependencies.map(([name, version]) => <div key={name}><dt>{name}</dt><dd>{version}</dd></div>)}</dl>
               <div className={styles.notice}>

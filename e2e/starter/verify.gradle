@@ -1,0 +1,81 @@
+// 只在验收解压后的独立工程时加载，不修改生成的项目。
+import groovy.json.JsonSlurper
+import groovy.xml.XmlSlurper
+import java.util.jar.JarFile
+
+gradle.projectsEvaluated {
+    def project = gradle.rootProject
+    def versions = new JsonSlurper().parse(new File(System.getenv('STARTER_PLAN')))
+    def components = versions.components
+    def tools = versions.toolchain
+    def preset = System.getenv('STARTER_PRESET')
+    def shared = preset.startsWith('shared')
+    def ioc = preset.endsWith('-ioc')
+    def name = project.name
+    def pkg = "dev.example.${name.toLowerCase(Locale.ROOT)}"
+    def plugins = project.buildscript.configurations.classpath.resolvedConfiguration.resolvedArtifacts.collect { it.moduleVersion.id }
+
+    project.tasks.register('verifyStarterCandidate') {
+        dependsOn 'build'
+        if (ioc) dependsOn 'verifyTaboolibIoc', 'analyzeTaboolibIocBeans'
+        doLast {
+            assert gradle.gradleVersion == tools.gradle
+            assert JavaVersion.current().majorVersion == tools.jdk
+            def resolved = { list, group, id, expected ->
+                assert list.findAll { it.group == group && it.name == id }.collect { it.version }.toSet() == [expected] as Set
+            }
+            resolved(plugins, 'org.jetbrains.kotlin', 'kotlin-gradle-plugin', tools.kotlin)
+            resolved(plugins, 'top.wcpe.taboolib', 'taboolib-gradle-plugin', components.plugin)
+            def libs = project.configurations.compileClasspath.resolvedConfiguration.resolvedArtifacts.collect { it.moduleVersion.id }
+            resolved(libs, 'top.wcpe.taboolib', 'common', components.taboolib)
+            if (ioc) {
+                resolved(plugins, 'top.wcpe.taboolib.ioc', 'taboolib-ioc-gradle-plugin', components.iocPlugin)
+                resolved(libs, 'top.wcpe.taboolib.ioc', 'taboolib-ioc-annotation', components.ioc)
+            }
+            def build = project.layout.buildDirectory.get().asFile
+            def report = new File(build, 'reports/taboolib-ioc/static-diagnosis.json')
+            assert report.isFile() == ioc
+            if (ioc) {
+                def diagnosis = new JsonSlurper().parse(report)
+                assert diagnosis.errorCount == 0
+                assert diagnosis.beanIndex.any { it.ownerClassName == pkg + '.GreetingService' }
+                assert diagnosis.injectionPointIndex.any {
+                    it.ownerClassName == pkg + '.GreetingCommand' && it.declarationName == 'service' &&
+                        it.dependencyType == pkg + '.GreetingService'
+                }
+            }
+            def tests = new XmlSlurper().parse(new File(build, "test-results/test/TEST-${pkg}.GreetingServiceTest.xml"))
+            assert tests.testcase.size() > 0 && tests.@failures == '0' && tests.@errors == '0' && tests.@skipped == '0'
+            def file = new File(build, "libs/${name}-1.0.0.jar")
+            new JarFile(file).withCloseable { jar ->
+                def metadata = { key ->
+                    def props = new Properties()
+                    jar.getInputStream(jar.getJarEntry("META-INF/taboolib/${key}.properties")).withCloseable { props.load(it) }
+                    props
+                }
+                def version = metadata('version')
+                assert version.taboolib == components.taboolib && version.kotlin == tools.kotlin
+                assert version['kotlin-coroutines'] == tools.coroutines
+                assert (version['kotlin-relocation'] == 'shared') == shared
+                assert version['skip-taboolib-relocate'] == shared.toString()
+                def env = metadata('env')
+                assert env[shared ? 'module' : 'bundled-modules'].split(',').toList().containsAll(['platform-bukkit', 'platform-bukkit-impl'])
+                def base = pkg.replace('.', '/') + '/'
+                for (def entry in ['Entry', 'GreetingCommand', 'GreetingService']) {
+                    assert jar.getJarEntry(base + entry + '.class')
+                }
+                assert (jar.getJarEntry(base + 'taboolib/common/PrimitiveLoader.class') != null) == !shared
+                assert (jar.getJarEntry('META-INF/taboolib/bundled.properties') != null) == !shared
+                assert (jar.getJarEntry(base + 'ioc/bean/BeanContainer.class') != null) == ioc
+                def index = jar.getJarEntry('META-INF/taboolib-ioc/index-v1.txt')
+                assert (index != null) == ioc
+                if (ioc) {
+                    def rows = jar.getInputStream(index).withCloseable { it.getText('UTF-8').readLines().collect { row -> row.split('\\t').toList() } }
+                    assert rows.any { it.take(2) == ['c', pkg + '.GreetingService'] }
+                    assert rows.any { it.take(4) == ['f', pkg + '.GreetingCommand', 'service', pkg + '.GreetingService'] }
+                }
+            }
+            new File(build, 'starter-verified').text = preset
+        }
+    }
+}

@@ -4,8 +4,8 @@
   "private": true,
   "description": "TabooLib 中文文档站",
   "scripts": {
-    "start": "docusaurus start",
-    "build": "docusaurus build",
+    "start": "node scripts/verify-starter.mjs --check && docusaurus start",
+    "build": "node scripts/verify-starter.mjs --check && docusaurus build",
     "serve": "docusaurus serve",
     "clear": "docusaurus clear",
     "typecheck": "tsc --noEmit",

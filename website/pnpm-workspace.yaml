@@ -6,5 +6,5 @@ onlyBuiltDependencies:
   - esbuild
 
 patchedDependencies:
-  '@wcpe/taboolib-starter@*': patches/@wcpe+taboolib-starter@0.1.0.patch
+  '@wcpe/taboolib-starter@0.1.0': patches/@wcpe+taboolib-starter@0.1.0.patch
   docusaurus-lunr-search@3.6.0: patches/docusaurus-lunr-search@3.6.0.patch

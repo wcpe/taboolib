@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@wcpe/taboolib-starter@*':
+  '@wcpe/taboolib-starter@0.1.0':
     hash: 842d02a770409cb25916af3fc1648159296d65622137ebc63476610b24fdd681
     path: patches/@wcpe+taboolib-starter@0.1.0.patch
   docusaurus-lunr-search@3.6.0:

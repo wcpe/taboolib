@@ -8,6 +8,7 @@ on:
     paths:
       - '**/*.md'
       - 'website/**'
+      - 'e2e/starter/**'
       - '.github/workflows/docs-sync.yml'
   schedule:
     # 每日检查独立生成器正式版；无更新时不构建、不部署。
@@ -32,6 +33,9 @@ concurrency:
 jobs:
   build:
     name: 构建文档
+    permissions:
+      contents: read
+      actions: read
     if: >-
       github.event_name == 'pull_request' ||
       (github.repository == 'wcpe/taboolib' &&
@@ -46,20 +50,21 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       publish: ${{ steps.gate.outputs.publish }}
-    timeout-minutes: 10
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: website
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 2
           # workflow_run 只检出受信任的 main，不执行上游运行的代码或附件。
           ref: ${{ github.event_name == 'workflow_run' && 'main' || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: 刷新四个生成器正式依赖版本
+      - name: 只解析四个正式版和 Provider 摘要
         id: versions
         if: >-
           github.event_name == 'schedule' || github.event_name == 'workflow_run' ||
@@ -91,6 +96,43 @@ jobs:
       - name: 安装锁定依赖
         if: steps.gate.outputs.publish == 'true'
         run: pnpm install --frozen-lockfile
+      - name: 判断是否验收 Starter 工程
+        id: starter
+        if: steps.gate.outputs.publish == 'true'
+        env:
+          VERIFY: ${{ steps.versions.outputs.verify }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            if ! git diff --quiet HEAD^ HEAD -- ../e2e/starter ../.github/workflows/docs-sync.yml \
+              scripts/*starter*.mjs tests/starter.spec.ts src/pages/starter.tsx vendor patches package.json \
+              pnpm-lock.yaml pnpm-workspace.yaml static/starter-versions.json; then
+              echo 'mode=--pinned' >> "$GITHUB_OUTPUT"
+            fi
+          elif [[ "$VERIFY" == true ]]; then
+            echo 'mode=--latest' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-java@v5
+        if: steps.starter.outputs.mode != ''
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: 准备隔离的 Paper 测试资源
+        if: steps.starter.outputs.mode != ''
+        working-directory: .
+        run: |
+          ./gradlew :e2e:harness:prepareE2eFull1201 --no-daemon --console=plain --max-workers=3 --warn \
+            -Pversion=6.5.0-e2e >/dev/null 2>&1 || { echo '无法准备 Paper 测试资源，保留原推荐组合'; exit 1; }
+      - name: 逐个构建四种下载工程并验收共享和内嵌部署
+        if: steps.starter.outputs.mode != ''
+        env:
+          MODE: ${{ steps.starter.outputs.mode }}
+        run: |
+          node scripts/verify-starter.mjs "$MODE"
+          if [[ "$MODE" == --pinned ]] && ! git diff --quiet -- static/starter-versions.json; then
+            echo '预设实测结果与已提交的清单不符，请在本地验收并提交新清单'
+            exit 1
+          fi
       - name: 检查类型
         if: steps.gate.outputs.publish == 'true'
         run: pnpm typecheck
@@ -111,6 +153,15 @@ jobs:
           path: website/build
           if-no-files-found: error
           overwrite: true
+      - name: 保存主线推荐清单供后续检查回退
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.gate.outputs.publish == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: starter-main
+          path: website/build/starter-versions.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
       - name: 保存待发布的主分支站点
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.gate.outputs.publish == 'true'
         uses: actions/upload-artifact@v7

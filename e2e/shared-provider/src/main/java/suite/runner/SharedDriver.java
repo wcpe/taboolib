@@ -29,6 +29,7 @@ public final class SharedDriver {
             "paper", "stop", "folia", "stop", "velocity", "shutdown", "bungee", "end", "afybroker", "stop");
     private final String platform = System.getProperty("platform", "paper");
     private final boolean proxy = !Set.of("paper", "folia").contains(platform);
+    private final boolean reload = Boolean.getBoolean("reloadConsumer");
     private final boolean mixed = Boolean.getBoolean("mixed");
     private final String playerVersion = System.getProperty("playerVersion");
     private final Path server;
@@ -45,6 +46,9 @@ public final class SharedDriver {
     }
 
     SharedDriver() throws IOException {
+        if (reload && (proxy || playerVersion != null)) {
+            throw new IllegalArgumentException("消费者重载仅适用于无人 Paper 或 Folia 场景");
+        }
         if (!STOP.containsKey(platform) || proxy && (mixed || playerVersion != null) ||
                 playerVersion == null && Boolean.getBoolean("live")) {
             throw new IllegalArgumentException("请检查平台、混用与玩家模式的组合");
@@ -231,6 +235,7 @@ public final class SharedDriver {
                 "-Xms256m", "-Xmx1800m", "-XX:ActiveProcessorCount=3", "-Dfile.encoding=UTF-8", "-Duser.language=zh", "-Duser.country=CN",
                 "-Duser.home=" + home, "-Djava.io.tmpdir=" + home.resolve("tmp"), "-Dio.netty.eventLoopThreads=2", "-Dterminal.jline=false",
                 "-Dterminal.ansi=false", "-Dshared.test.results=" + evidence.directory(), "-Dshared.test.mixed=" + mixed,
+                "-Dshared.test.reload=" + reload,
                 "-Dshared.test.live=" + evidence.live(), "-Dshared.test.player=" + evidence.player(),
                 "-Dshared.test.platform=" + platform.toUpperCase(Locale.ROOT),
                 "-Dtaboolib.cache.mode=instance", "-jar", server.toString());
@@ -273,7 +278,7 @@ public final class SharedDriver {
     private void run(int round) throws Exception {
         Evidence evidence = new Evidence(Files.createDirectory(home.resolve("results-" + round)), proxy, mixed,
                 modules.contains("bukkit-nms-ai"), modules.contains("minecraft-kether"), playerVersion != null,
-                playerVersion != null && (round == 2 || Boolean.getBoolean("live")));
+                playerVersion != null && (round == 2 || Boolean.getBoolean("live")), reload);
         System.out.printf("共享回归 %s 第 %d 轮，记录目录 %s%n", platform, round, home.getFileName());
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(Long.getLong("timeout", 420));
         String binding = binding(round);

@@ -9,7 +9,7 @@ import java.util.Properties;
 
 /** 逐轮核对插件产生的真实回执。未触发的回调也要计为失败。 */
 record Evidence(Path directory, boolean proxy, boolean mixed, boolean extended, boolean proxyKether,
-                boolean player, boolean live) {
+                boolean player, boolean live, boolean reload) {
     List<String> plugins() {
         return proxy ? List.of("ProxyAlpha", "ProxyBeta") : List.of("SharedAlpha", "SharedBeta");
     }
@@ -32,6 +32,10 @@ record Evidence(Path directory, boolean proxy, boolean mixed, boolean extended, 
             required.add(plugin + "-disable");
         }
         if (!proxy) required.add("SharedAlpha-done");
+        if (reload) {
+            required.add("SharedBetaReloaded-active");
+            required.add("SharedBetaReloaded-disable");
+        }
         if (player) {
             required.addAll(List.of("SharedAlpha-join", "SharedBeta-join", "SharedAlpha-quit",
                     live ? "SharedAlpha-peerDisabled" : "SharedBeta-quit", "SharedAlpha-reconnect",
@@ -79,6 +83,10 @@ record Evidence(Path directory, boolean proxy, boolean mixed, boolean extended, 
     List<String> missing(String plugin, Properties record) {
         List<String> keys = new ArrayList<>(List.of("load", "enable", "active", "framework", "config", "resource",
                 "language", "peer", "disable", "shutdown"));
+        if (plugin.equals("SharedBetaReloaded")) {
+            return List.of("load", "enable", "active", "reloadScan", "disable", "shutdown").stream()
+                    .filter(key -> !"PASS".equals(record.getProperty(key))).toList();
+        }
         if (proxy) {
             keys.addAll(List.of("modules", "task", "event", "chain"));
             if (proxyKether) keys.addAll(List.of("ketherBuiltin", "ketherLocale"));
@@ -90,6 +98,10 @@ record Evidence(Path directory, boolean proxy, boolean mixed, boolean extended, 
                     "chainAsync", "chainGlobal", "chainResult", "ketherSettings", "classLookup"));
             if (mixed) keys.add("standalone");
             boolean alpha = plugin.equals("SharedAlpha");
+            if (reload) {
+                keys.addAll(List.of("scanOrder", "sameName"));
+                if (alpha) keys.addAll(List.of("reloadPeer", "reloadAction", "reloadCleanup"));
+            }
             if (alpha) {
                 if (mixed) keys.add("independentCleanup");
                 if (extended) keys.add("TestIncision");

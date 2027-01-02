@@ -56,7 +56,11 @@ private const val EXTENDED = @extended@
 @Awake
 object SharedProbe : Plugin(), OpenListener {
 
-    private val report = ProbeReport(ID) { Bukkit.getVersion() }
+    // 每轮使用独立回执目录，重载后的实例不得覆盖首次停用记录。
+    private val reload = java.lang.Boolean.getBoolean("shared.test.reload")
+    private val replacement = reload && ID == "SharedBeta" &&
+        File(System.getProperty("shared.test.results"), "$ID-disable.properties").isFile
+    private val report = ProbeReport(if (replacement) "${ID}Reloaded" else ID) { Bukkit.getVersion() }
     private val owner = report.owner
     private val outcomes = report.outcomes
     private val phases = report.phases
@@ -150,6 +154,15 @@ object SharedProbe : Plugin(), OpenListener {
             check(expectedPlatform == "PAPER" || expectedPlatform == "FOLIA")
             check(schedulerService!!.isRegionized() == (expectedPlatform == "FOLIA")) { "调度方式与指定的测试平台不符" }
         }
+        if (replacement) {
+            checkCase("reloadScan") {
+                verifyScanOrder()
+                verifyDuplicate()
+                check(KetherShell.eval(ACTION, ScriptOptions(useCache = false)).getNow(null) == ID)
+            }
+            save("active")
+            return
+        }
         checkCase("framework") {
             check(SharedFrameworkCheck.isForeignFramework(BukkitPlugin::class.java, owner.owner!!.javaClass))
             check(owner.pluginClassLoader === javaClass.classLoader)
@@ -191,6 +204,8 @@ object SharedProbe : Plugin(), OpenListener {
             check(Kether.isAllowToleranceParser == (ID == "SharedAlpha"))
             check(ID in KetherTransfer.namespace && PEER !in KetherTransfer.namespace)
         }
+        checkCase("scanOrder") { verifyScanOrder() }
+        checkCase("sameName") { verifyDuplicate() }
         checkCase("classLookup") {
             check(TabooLib.getClass(javaClass.name, false) === javaClass)
             check(TabooLib.getClass(javaClass.name) === javaClass)
@@ -379,6 +394,7 @@ object SharedProbe : Plugin(), OpenListener {
 
     private fun unloadPeer() {
         val target = checkNotNull(Bukkit.getPluginManager().getPlugin(PEER))
+        val previousContext = checkNotNull(TabooLibContext.findByOwner(target))
         val handle = getOpenContainer(PEER)
         val pendingPeer = runCatching { handle?.call("shared.pending", emptyArray())?.value as? CompletableFuture<*> }.getOrNull()
         checkCase("disablePeer") {
@@ -455,10 +471,50 @@ object SharedProbe : Plugin(), OpenListener {
                 check(node == ID)
             }
             when {
+                reload -> reloadPeer(previousContext)
                 liveDisable -> save("peerDisabled")
                 playerMode -> prepareReconnect()
                 else -> save("done")
             }
+        }
+    }
+
+    /** 仅供无人测试服。由宿主重新创建插件与加载器，保留提供者和另一个消费者。 */
+    private fun reloadPeer(previous: TabooLibContext) {
+        val manager = Bukkit.getPluginManager()
+        var loaded: org.bukkit.plugin.Plugin? = null
+        checkCase("reloadPeer") {
+            detachDisabledBeta(previous)
+            val plugin = checkNotNull(manager.loadPlugin(checkNotNull(previous.sourceFile)))
+            loaded = plugin
+            val context = checkNotNull(TabooLibContext.findByOwner(plugin))
+            check(plugin.name == PEER && plugin !== previous.owner && context !== previous)
+            check(context.pluginClassLoader !== previous.pluginClassLoader)
+            if (context.currentLifeCycle == LifeCycle.INIT) plugin.onLoad()
+            check(context.currentLifeCycle == LifeCycle.LOAD)
+            manager.enablePlugin(plugin)
+            check(plugin.isEnabled)
+        }
+        if (loaded == null) {
+            save("done")
+            return
+        }
+        submit(delay = 10) {
+            checkCase("reloadAction") {
+                val plugin = checkNotNull(loaded)
+                check(TabooLibContext.findByOwner(plugin)?.currentLifeCycle == LifeCycle.ACTIVE)
+                check(KetherShell.eval("verify-beta", ScriptOptions(useCache = false)).getNow(null) == PEER)
+                verifyOwner()
+            }
+            checkCase("reloadCleanup") {
+                val plugin = checkNotNull(loaded)
+                manager.disablePlugin(plugin)
+                check(!plugin.isEnabled && TabooLibContext.findByOwner(plugin) == null)
+                check(!Kether.scriptRegistry.getParser("verify-beta").isPresent)
+                check(KetherShell.eval(ACTION, ScriptOptions(useCache = false)).getNow(null) == ID)
+                verifyOwner()
+            }
+            save("done")
         }
     }
 

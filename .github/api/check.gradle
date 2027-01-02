@@ -1,3 +1,6 @@
+// ABI 工具沿用根项目测试类路径，不进入框架发布件。
+sourceSets.test.java.srcDirs('build-tools/abi/src/main/java', 'build-tools/abi/src/test/java')
+
 // 仅在执行检查任务时解析上一正式版，避免配置阶段访问仓库。
 def stableTag = buildVersions.previousRelease
 
@@ -23,7 +26,7 @@ def verify = tasks.register('checkBinaryApi', JavaExec) {
     group = 'verification'
     description = '比较上一正式版的模块和 Provider，并运行旧消费者'
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'BinaryApiCheck'
+    mainClass = 'taboolib.abi.BinaryApiCheck'
     maxHeapSize = '512m'
     def version = stableTag.get()
     def lock = file(".github/api/${version}.sha256")

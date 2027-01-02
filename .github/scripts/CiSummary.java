@@ -66,9 +66,11 @@ final class CiSummary {
                 | --- | --- |
                 | 全量构建、单测、发布坐标和 Incision 原生校验 | %s%s |
                 | 四个平台的 Provider 构件校验 | %s |
-                | 上传 `test-reports` | %s |
+                | 本地候选构件与清单校验 | %s |
+                | 上传本平台测试报告 | %s |
 
-                """.formatted(status(build), duration, provider, status(env.getOrDefault("REPORT_RESULT", ""))));
+                """.formatted(status(build), duration, provider,
+                status(env.getOrDefault("CANDIDATE_RESULT", "")), status(env.getOrDefault("REPORT_RESULT", ""))));
         if (tests > 0) {
             text.append("""
                     | 用例总数 | 通过 | 失败 | 错误 | 跳过 |

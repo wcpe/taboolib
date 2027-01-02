@@ -210,7 +210,7 @@ fun URL.getClasses(classLoader: ClassLoader = projectClassLoader()): Map<String,
         srcFile.walk().filter { it.extension == "class" }.forEach {
             val className = it.path.substringAfter(srcFile.path).drop(1).replace('/', '.').replace('\\', '.').substringBeforeLast(".class")
             val lc = LazyClass.of(className) { Class.forName(className, false, classLoader) }
-            classes[className] = ReflexClass.of(lc, it.inputStream())
+            classes[className] = it.inputStream().use { input -> ReflexClass.of(lc, input) }
         }
         scanState().addTaboolibInjectClasses(computeTaboolibInjectClasses(classes))
     }

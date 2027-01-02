@@ -16,7 +16,8 @@
   --error: #ffa8b2;
   background: radial-gradient(ellipse at 85% 5%, #162b50, transparent 60%), #0c1422;
 }
-.shell { max-width: 1080px; margin: 0 auto; }
+.shell { min-width: 0; max-width: 1080px; margin: 0 auto; padding: 0; border: 0; }
+.shell:disabled :is(input, select, button, label) { cursor: not-allowed; }
 .page h1, .page h2, .page p, .page dd, .page dl { margin: 0; }
 .page h1 { font-size: clamp(2rem, 3.3vw, 2.6rem); letter-spacing: -.04em; line-height: 1.25; }
 .page h2 { font-size: 1.17rem; letter-spacing: -.02em; }

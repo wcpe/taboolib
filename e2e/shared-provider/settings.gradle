@@ -18,4 +18,8 @@ pluginManagement {
 }
 
 rootProject.name = 'SharedProviderTest'
-include 'Alpha', 'Beta', 'Standalone', 'ProxyAlpha', 'ProxyBeta'
+if (providers.gradleProperty('iocFirst').isPresent()) {
+    include 'IocAlpha', 'IocBeta'
+} else {
+    include 'Alpha', 'Beta', 'Standalone', 'ProxyAlpha', 'ProxyBeta'
+}

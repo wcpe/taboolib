@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     # GitHub runner 首次下载完整依赖和编译全部子项目通常超过 20 分钟，避免把冷缓存
     # 构建误判为失败。后续命中 Gradle 缓存时仍会明显低于该上限。
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -76,6 +76,9 @@ jobs:
           ./gradlew build \
             --no-daemon --parallel --max-workers=6 --profile --console=plain --full-stacktrace "${flags[@]}"
           echo "全量构建、单测、Provider、发布坐标和 Incision 原生校验通过"
+
+      - name: 验证双 IoC 插件的隔离与重启
+        run: bash .github/scripts/verify-ioc.sh
 
       - name: 收集测试报告
         id: reports

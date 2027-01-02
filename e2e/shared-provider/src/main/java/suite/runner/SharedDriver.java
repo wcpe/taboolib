@@ -29,6 +29,7 @@ public final class SharedDriver {
             "paper", "stop", "folia", "stop", "velocity", "shutdown", "bungee", "end", "afybroker", "stop");
     private final String platform = System.getProperty("platform", "paper");
     private final boolean proxy = !Set.of("paper", "folia").contains(platform);
+    private final String iocFirst = System.getProperty("iocFirst");
     private final boolean mixed = Boolean.getBoolean("mixed");
     private final String playerVersion = System.getProperty("playerVersion");
     private final Path server;
@@ -45,6 +46,10 @@ public final class SharedDriver {
     }
 
     SharedDriver() throws IOException {
+        if (iocFirst != null && (!IocEvidence.PLUGINS.contains(iocFirst) || !platform.equals("paper") ||
+                playerVersion != null || mixed || System.getProperty("candidateId") != null)) {
+            throw new IllegalArgumentException("双容器回归仅支持独立的 Paper 无人服场景");
+        }
         if (!STOP.containsKey(platform) || proxy && (mixed || playerVersion != null) ||
                 playerVersion == null && Boolean.getBoolean("live")) {
             throw new IllegalArgumentException("请检查平台、混用与玩家模式的组合");
@@ -106,7 +111,9 @@ public final class SharedDriver {
                 }
             }
         }
-        for (String name : proxy ? List.of("ProxyAlpha", "ProxyBeta") : List.of("SharedAlpha", "SharedBeta")) {
+        var plugins = proxy ? List.of("ProxyAlpha", "ProxyBeta") : List.of("SharedAlpha", "SharedBeta");
+        if (iocFirst != null) plugins = IocEvidence.PLUGINS;
+        for (String name : plugins) {
             var jar = installPlugin(name);
             modules.addAll(Arrays.asList(metadata(jar, "env").getProperty("module").split(",")));
         }
@@ -114,6 +121,10 @@ public final class SharedDriver {
         Files.copy(provider, home.resolve("plugins").resolve(provider.getFileName()));
         if (System.getProperty("modules") != null) supplyModules(required("modules"));
         configure();
+        if (iocFirst != null) {
+            Files.createDirectories(home.resolve("plugins/bStats"));
+            Files.writeString(home.resolve("plugins/bStats/config.yml"), "enabled: false\n");
+        }
     }
 
     private Path installPlugin(String name) throws IOException {
@@ -225,7 +236,7 @@ public final class SharedDriver {
                 System.getProperty("expectedFrameworkVersion"), mixed, playerVersion, round, sha);
     }
 
-    private Process start(Evidence evidence, String binding) throws IOException {
+    private Process start(Evidence evidence, String binding, IocEvidence ioc) throws IOException {
         var command = new ProcessBuilder(System.getProperty("serverJava",
                 Path.of(System.getProperty("java.home"), "bin/java").toString()),
                 "-Xms256m", "-Xmx1800m", "-XX:ActiveProcessorCount=3", "-Dfile.encoding=UTF-8", "-Duser.language=zh", "-Duser.country=CN",
@@ -235,6 +246,7 @@ public final class SharedDriver {
                 "-Dshared.test.platform=" + platform.toUpperCase(Locale.ROOT),
                 "-Dtaboolib.cache.mode=instance", "-jar", server.toString());
         if (binding != null) command.command().add(1, "-Dshared.test.candidate=" + binding);
+        if (ioc != null) command.command().add(1, "-Dshared.test.survivor=" + ioc.survivor());
         isolate(command, home);
         if (!proxy) {
             command.command().add("--nogui");
@@ -277,14 +289,20 @@ public final class SharedDriver {
         System.out.printf("共享回归 %s 第 %d 轮，记录目录 %s%n", platform, round, home.getFileName());
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(Long.getLong("timeout", 420));
         String binding = binding(round);
-        Process child = start(evidence, binding);
+        var ioc = iocFirst == null ? null : new IocEvidence(evidence.directory(), iocFirst, round);
+        Process child = start(evidence, binding, ioc);
         Thread cleanup = new Thread(() -> child.destroyForcibly(), "shared-server-cleanup");
         Runtime.getRuntime().addShutdownHook(cleanup);
         Exception executionFailure = null;
         try {
             boolean joined = false;
             boolean rejoined = false;
-            while (child.isAlive() && (proxy ? !evidence.ready() : !evidence.exists("SharedAlpha-done"))) {
+            while (child.isAlive()) {
+                if (ioc != null) {
+                    if (ioc.finished()) break;
+                } else if (proxy ? evidence.ready() : evidence.exists("SharedAlpha-done")) {
+                    break;
+                }
                 if (System.nanoTime() >= deadline) throw new IllegalStateException("等待共享插件回执超时");
                 if (playerVersion != null && !joined && evidence.ready()) {
                     McbotPlayer.visit(evidence, port, playerVersion, false, deadline);
@@ -306,7 +324,8 @@ public final class SharedDriver {
                 Runtime.getRuntime().removeShutdownHook(cleanup);
             }
         }
-        evidence.verify(child.exitValue(), released(), executionFailure);
+        if (ioc == null) evidence.verify(child.exitValue(), released(), executionFailure);
+        else ioc.verify(child.exitValue(), released(), executionFailure);
         if (binding != null) ReleaseReceipt.seal(evidence.directory(), binding);
         System.out.printf("共享回归 %s 第 %d 轮通过%n", platform, round);
     }
@@ -315,6 +334,7 @@ public final class SharedDriver {
         int rounds = Integer.parseInt(System.getProperty("rounds", "2"));
         if (rounds != 1 && rounds != 2) throw new IllegalArgumentException("只支持一轮或两轮");
         SharedDriver driver = new SharedDriver();
+        if (driver.iocFirst != null && rounds != 2) throw new IllegalArgumentException("双容器回归必须完整重启");
         driver.prepare();
         for (int round = 1; round <= rounds; round++) driver.run(round);
     }

@@ -1,5 +1,15 @@
 import org.apache.tools.ant.filters.ReplaceTokens
 
+buildscript {
+    if (project.hasProperty('iocFirst')) {
+        repositories {
+            maven { url = uri('https://maven.wcpe.top/repository/maven-releases/') }
+            mavenCentral()
+        }
+        dependencies { classpath 'top.wcpe.taboolib.ioc:taboolib-ioc-gradle-plugin:0.2.2' }
+    }
+}
+
 plugins {
     id 'java'
     id 'org.jetbrains.kotlin.jvm' version '2.3.21' apply false
@@ -8,7 +18,7 @@ plugins {
 
 sourceSets.main.java.srcDir('../../build-tools/release/src/shared/java')
 
-def fixtureVersion = providers.gradleProperty('frameworkVersion').getOrElse('6.5.0')
+def fixtureVersion = providers.gradleProperty('frameworkVersion').getOrElse(project.hasProperty('iocFirst') ? '6.5.1' : '6.5.0')
 
 subprojects { probe ->
     repositories {
@@ -36,6 +46,11 @@ subprojects { probe ->
 
     group = "suite.${probe.name.toLowerCase(Locale.ROOT)}"
     version = '1.0'
+    if (project.hasProperty('iocFirst')) {
+        ext.iocFramework = fixtureVersion
+        apply from: rootProject.file('ioc/consumer.gradle')
+        return
+    }
     def standalone = probe.name == 'Standalone'
     def proxy = probe.name.startsWith('Proxy')
     def proxyKether = proxy && providers.gradleProperty('proxyKether').getOrElse('false').toBoolean()
@@ -154,7 +169,7 @@ tasks.register('sharedProviderE2e', JavaExec) {
     ['serverJar', 'seed', 'serverJava', 'modules', 'providerJar', 'mcbotBin', 'pluginsDir'].each { key ->
         if (project.hasProperty(key)) systemProperty key, file(project.property(key))
     }
-    ['platform', 'playerVersion', 'serverVersion', 'rounds', 'timeout', 'live', 'mixed'].each { key ->
+    ['iocFirst', 'platform', 'playerVersion', 'serverVersion', 'rounds', 'timeout', 'live', 'mixed'].each { key ->
         if (project.hasProperty(key)) systemProperty key, project.property(key)
     }
 }

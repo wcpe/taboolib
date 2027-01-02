@@ -31,6 +31,23 @@ common=("-PfixtureRepo=$repo" -PframeworkVersion=6.5.0-e2e-local "-Pmodules=$PWD
 - `-Pmodules` 可指向已构建的框架根目录或与 Provider 同版本的 Maven 仓库，省略时由框架自行补全。可用 `-PpluginsDir` 指定已打包的测试插件目录，`-Pextended=false` 只编译基础场景。覆盖构建插件版本用 `-PtaboolibPluginVersion`。
 - 每轮默认限时 420 秒，可通过 `-Ptimeout` 指定秒数。用 `--offline` 时须提供服务端 JAR 并预先缓存机器人或用 `-PmcbotBin` 指定本地发行版。服务端自身下载依赖仍需要网络或完整的测试种子。
 
+## 双 IoC 插件隔离与重启
+
+“测试”工作流在主线、PR 和手动构建通过后运行此场景。单独运行根工程的 `build` 仍不启动测试服。使用本次源码构建的 Provider，两个共享插件分别用框架 6.5.1、构建插件 3.1.0、独立 IoC 1.3.2 和 IoC 构建插件 0.2.2 打包。普通共享回归不引入 IoC 构建依赖。
+
+在仓库根目录执行以下命令。脚本复用 mc-testkit 的测试种子，并核对[已登记的 Paper 启动包](../../build-tools/release/servers.tsv)摘要。需要已接受服务端使用许可的测试环境。
+
+```bash
+./gradlew :provider:providerJar
+bash .github/scripts/verify-ioc.sh
+```
+
+默认要求 `provider/build/libs/` 只有一份通用 Provider。本地另有缓存时，可依次传入指定的 Provider JAR、由 `prepareE2eFull1201` 准备的种子目录和 Paper JAR。
+
+- 两个项目分别生成和重定位私有容器。用 `-PiocFirst=IocAlpha` 和 `-PiocFirst=IocBeta` 切换加载顺序，驱动会核对实际加载与启用顺序。每种顺序运行两轮，第二轮完整重启并复用世界和缓存，交换先停用的插件。
+- 两个插件使用同名服务和同路径配置，检查条件装配和注入结果，双向调用后核对上下文恢复。停用时检查销毁次数、容器清理、旧句柄失效与注册表、调用栈缓存的残留引用，再次调用仍在运行的插件。
+- 每轮在 `.tmp/shared-ioc.*/<先加载的插件>/run-*/results-*/` 保存事件顺序与 `result.properties`。缺项、重复、乱序、执行异常、进程退出异常或端口未释放都会使回归失败。CI 摘要只包含固定阶段及结果，不上传世界、配置和原始控制台日志。
+
 ## 代理
 
 ```bash

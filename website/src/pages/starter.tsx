@@ -2,6 +2,8 @@ import React, {useMemo, useState} from 'react'
 import Layout from '@theme/Layout'
 import Head from '@docusaurus/Head'
 import Link from '@docusaurus/Link'
+import history from '../../static/starter-compatibility.json'
+import {catalog, componentKey} from '../../scripts/starter-catalog.mjs'
 import starterVersionsData from '../../static/starter-versions.json'
 import {createZip, filesFor, validate, type Project, type VersionOverrides} from '@wcpe/taboolib-starter'
 import styles from './starter.module.css'
@@ -46,8 +48,9 @@ function parseStarterVersions(value: unknown): StarterVersions {
   return Object.fromEntries(versionKeys.map(key => [key, record[key]])) as StarterVersions
 }
 if (starterVersionsData.status !== 'verified') throw new Error('生成器需要经过验收的版本清单')
-const starterVersions = parseStarterVersions(starterVersionsData.components)
-const versions = starterVersionsData.toolchain
+const combinations = catalog(starterVersionsData, history).filter(row => row.available)
+const sameIocPlugin = combinations.every(({entry}) =>
+  entry.components.iocPlugin === starterVersionsData.components.iocPlugin)
 
 function ProjectPreview({config, valid, starterVersions}: {config: Project; valid: boolean; starterVersions: StarterVersions}) {
   const [view, setView] = useState<'tree' | 'script'>('tree')
@@ -79,6 +82,10 @@ function ProjectPreview({config, valid, starterVersions}: {config: Project; vali
 }
 
 export default function Starter() {
+  const [selection, setSelection] = useState(0)
+  const selected = combinations[selection].entry
+  const starterVersions = useMemo(() => parseStarterVersions(selected.components), [selected])
+  const versions = selected.toolchain
   const [config, setConfig] = useState<Project>(initial)
   const [status, setStatus] = useState<'idle' | 'saved' | 'failed'>('idle')
   const [manual, setManual] = useState({packageName: false, command: false})
@@ -98,8 +105,7 @@ export default function Starter() {
       update({[field]: value})
     }
   }
-  function download(event: React.FormEvent) {
-    event.preventDefault()
+  function download() {
     if (!valid) return
     try {
       const zip = createZip(config, starterVersions)
@@ -133,7 +139,8 @@ export default function Starter() {
           </div>
           <Link to="/docs/starter/"><Icon name="book" />入门指南<Icon name="arrow" /></Link>
         </header>
-        <form onSubmit={download} className={styles.columns} noValidate>
+        {/* 静态页也不允许浏览器原生提交表单。 */}
+        <div role="form" aria-label="创建插件" className={styles.columns}>
           <div className={styles.form}>
             <section>
               <div className={styles.heading}>
@@ -141,6 +148,7 @@ export default function Starter() {
                 <button type="button" className={styles.reset} onClick={() => {
                   setManual({packageName: false, command: false})
                   setConfig(initial)
+                  setSelection(0)
                   setStatus('idle')
                 }}><Icon name="reset" />重置</button>
               </div>
@@ -149,9 +157,12 @@ export default function Starter() {
                   <label htmlFor={'starter-' + key}>{label}</label>
                   <div className={styles.input} data-invalid={Boolean(errors[key])}>
                     {key === 'command' && <span>/</span>}
-                    <input id={'starter-' + key} name={key} value={config[key]} placeholder={placeholder}
+                    <input id={'starter-' + key} value={config[key]} placeholder={placeholder}
                       autoComplete="off" spellCheck={false} autoCapitalize="none" required
                       aria-invalid={!!errors[key]} aria-describedby={errors[key] ? key+'-error' : undefined}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.repeat) download()
+                      }}
                       onChange={event => change(key, event.target.value)} />
                   </div>
                   {errors[key] && <small className={styles.error} id={key+'-error'}>{errors[key]}</small>}
@@ -159,6 +170,25 @@ export default function Starter() {
               </div>
             </section>
             <section>
+              <div className={styles.combination}>
+                <div className={styles.heading}>
+                  <label htmlFor="starter-combination">版本组合</label>
+                  <Link to="/docs/compatibility/">兼容与升级说明</Link>
+                </div>
+                <select id="starter-combination" value={selection} onChange={event => {
+                  setSelection(Number(event.target.value))
+                  setStatus('idle')
+                }}>
+                  {combinations.map(({entry, label}, index) =>
+                    <option key={componentKey(entry)} value={index}>
+                      {label} · {entry.components.taboolib} / {entry.components.plugin}
+                      {' · IoC ' + entry.components.ioc}{!sameIocPlugin && ' / ' + entry.components.iocPlugin}
+                    </option>)}
+                </select>
+                <small>框架 / 构建插件 · IoC 构建插件 {starterVersions.iocPlugin}</small>
+                {starterVersions.taboolib.startsWith('6.4.') && config.mode === 'shared' &&
+                  <small>旧共享包使用版本化包名，勿与 6.5 系列 Provider 混装。</small>}
+              </div>
               <h2>打包方式</h2>
               <div role="radiogroup" aria-label="打包方式" className={styles.modes}>
                 {modes.map(({key, title, hint}) => <label key={key} className={styles.mode} data-active={config.mode === key}>
@@ -190,14 +220,14 @@ export default function Starter() {
                 {shared ? <span>需安装 <a href={'https://github.com/wcpe/taboolib/releases/download/v'+starterVersions.taboolib+'/TabooLibProvider-'+starterVersions.taboolib+'.jar'}>Provider {starterVersions.taboolib}</a>，同服只需一份。</span> :
                   <span>无需安装 Provider，首次启动可能下载运行库。</span>}
               </div>
-              <button type="submit" className={styles.submit} disabled={!valid}><Icon name="download" />下载工程 ZIP</button>
+              <button type="button" onClick={download} className={styles.submit} disabled={!valid}><Icon name="download" />下载工程 ZIP</button>
               <div role="status" className={styles.status}>
                 {status === 'saved' ? <><Icon name="check" />已生成 {config.name}.zip</> : status === 'failed' ? '生成失败，请重试或更换浏览器。' :
                   <><Icon name="lock" />仅在浏览器中生成，不上传表单内容</>}
               </div>
             </div>
           </aside>
-        </form>
+        </div>
       </div>
     </main>
   </Layout>

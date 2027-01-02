@@ -87,6 +87,23 @@
 .input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #427bef20; }
 .input[data-invalid='true'] { border-color: var(--error); }
 .error { color: var(--error); font-size: .8rem; line-height: 1.5; margin-top: .32rem; display: block; }
+.combination { margin-bottom: 1.4rem; }
+.combination label { font-size: 1.17rem; font-weight: 700; }
+.combination a { font-size: .88rem; }
+.combination select {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: .8rem 0 .35rem;
+  padding: .65rem .55rem;
+  border: 1px solid var(--tl-border);
+  border-radius: 9px;
+  font: inherit;
+  font-size: .9rem;
+  color: inherit;
+  background: var(--card);
+}
+.combination small { font-size: .8rem; color: var(--tl-secondary); }
 .modes { margin: 1.1rem 0 1.35rem; gap: .9rem; }
 .mode {
   position: relative;

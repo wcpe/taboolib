@@ -128,3 +128,98 @@ test('已发布组合领先仓库后拒绝上游撤回，定时检查不重复�
     assert.equal(publishedRun({...run, ...value}), false)
   }
 })
+
+test('历史验收锁定四个正式标签，拒绝缺失的附件和错版响应', async () => {
+  const {historical} = await import('./starter-versions.mjs')
+  const values = KEYS.map(key => baseline[key])
+  const candidate = await historical(values, (repo, _fetch, ref) => {
+    const release = load(currentReleases)(repo)
+    assert.equal(ref, 'tags/' + release.tag_name)
+    return release
+  })
+  assert.deepEqual(candidate.components, baseline)
+  assert.equal(candidate.status, 'candidate')
+  await assert.rejects(historical(values, load(releases({taboolib: release('6.5.1')}))))
+  await assert.rejects(historical(values, load(releases({plugin: release('3.2.0')}))))
+  await assert.rejects(historical(values.slice(1), load(currentReleases)))
+})
+
+test('仅同模板同工具链的实测组合可选，候选、摘要冲突与损坏记录不可发布', async () => {
+  const {catalog} = await import('./starter-catalog.mjs')
+  const {checkCatalog} = await import('./verify-starter.mjs')
+  const {readVerified} = await import('./starter-versions.mjs')
+  const current = readVerified()
+  const old = {...current, starter: {...current.starter, version: '0.0.1'}}
+  const other = {...current, toolchain: {...current.toolchain, jdk: '17'}}
+  assert.deepEqual(catalog(current, [current, old, other]).map(row => row.available), [true, false, false])
+  checkCatalog(current, [current, old, other])
+  assert.throws(() => checkCatalog(current, [{...current, status: 'candidate'}]))
+  assert.throws(() => checkCatalog(current, [{...current, providerSha256: 'a'.repeat(64)}]))
+  assert.throws(() => checkCatalog(current, [{...current, projects: {...current.projects, shared: 'b'.repeat(64)}}]))
+})
+
+test('旧模板也执行字段白名单，不向站点带出额外字段', async () => {
+  const {checkCatalog} = await import('./verify-starter.mjs')
+  const {readVerified} = await import('./starter-versions.mjs')
+  const current = readVerified()
+  const archived = {...current, starter: {...current.starter, version: '0.0.1'}}
+  for (const key of ['components', 'starter', 'toolchain', 'projects']) {
+    assert.throws(() => checkCatalog(current, [{...archived, [key]: {...archived[key], extra: '保留字段'}}]))
+  }
+  assert.throws(() => checkCatalog(current, [{...archived, extra: '保留字段'}]))
+})
+
+test('同版本补丁更新后优先可下载的回执，候选和重复组合不进新增复验列表', async () => {
+  const {catalog} = await import('./starter-catalog.mjs')
+  const {changedReceipts} = await import('./starter-receipts.mjs')
+  const {readVerified} = await import('./starter-versions.mjs')
+  const current = readVerified()
+  const patched = {...current, starter: {...current.starter, patchSha256: 'c'.repeat(64)}}
+  const old = {...current, components: {...current.components, ioc: '1.3.0'}}
+  const next = {...old, starter: patched.starter}
+  assert.deepEqual(catalog(patched, [current, old, next]).map(row => row.entry), [patched, next])
+  assert.deepEqual(changedReceipts(patched, [old, next, next], current, [old]), [next])
+  assert.deepEqual(changedReceipts(patched, [next], patched, [next]), [])
+  assert.throws(() => changedReceipts(patched, [old], patched, []), /无法复验/)
+  assert.throws(() => changedReceipts(patched, [{...next, status: 'candidate'}], current, []))
+})
+
+test('连续提升 IoC 和框架时，旧推荐一直可选，人工维护的组合可以独立撤下', async () => {
+  const {retained} = await import('./starter-receipts.mjs')
+  const {readVerified} = await import('./starter-versions.mjs')
+  const {catalog} = await import('./starter-catalog.mjs')
+  const first = readVerified()
+  const second = {...first, components: {...first.components, iocPlugin: '0.3.0'}}
+  const third = {...second, components: {...second.components, taboolib: '6.6.0'}}
+  const manual = {...first, components: {...first.components, ioc: '1.3.0'}}
+  const once = retained(second, first, [first], [manual])
+  assert.deepEqual(once.history, [manual, first])
+  const twice = retained(third, first, [second, ...once.promoted], [])
+  assert.deepEqual(catalog(third, twice.history).map(row => row.entry), [third, second, first])
+  assert.deepEqual(retained(third, third, [third, ...twice.promoted], []).history, twice.history)
+})
+
+test('升级检查保留旧共享组合，不能跨过 6.4 到 6.5 的包名迁移边界', async () => {
+  const {upgradeSource} = await import('./verify-starter.mjs')
+  const {readVerified} = await import('./starter-versions.mjs')
+  const target = readVerified()
+  const older = {...target, components: {...target.components, taboolib: '6.5.0', ioc: '1.3.0'}}
+  const legacy = {...older, components: {...older.components, taboolib: '6.4.7'}}
+  assert.equal(upgradeSource(target, [legacy, target, older]), older)
+  assert.equal(upgradeSource(target, [legacy]), undefined)
+  assert.equal(upgradeSource(older, [target]), undefined)
+})
+
+test('升级框架时逐个复验旧 IoC，保留新构建插件并去重已覆盖的组合', async () => {
+  const {missingRuntimes} = await import('./starter-receipts.mjs')
+  const {readVerified} = await import('./starter-versions.mjs')
+  const first = readVerified()
+  const current = {...first, components: {...first.components, taboolib: '8.0.0', ioc: '2.0.0', iocPlugin: '1.0.0'}}
+  const old = {...first, components: {...first.components, ioc: '1.0.0'}}
+  const covered = {...current, components: {...current.components, ioc: first.components.ioc}}
+  assert.deepEqual(missingRuntimes(current, [first, old, old, covered]), [{
+    status: 'candidate', components: {...current.components, ioc: '1.0.0'}, providerSha256: current.providerSha256,
+  }])
+  const stale = {...covered, starter: {...covered.starter, version: '0.0.1'}}
+  assert.equal(missingRuntimes(current, [first, stale]).length, 1)
+})

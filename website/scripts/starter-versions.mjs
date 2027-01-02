@@ -81,7 +81,7 @@ export function resolveVersions(releases, baseline) {
   return Object.fromEntries(KEYS.map(key => [key, releaseVersion(key, releases[key], current[key])]))
 }
 
-export async function loadRelease(repository, fetchImpl = globalThis.fetch) {
+export async function loadRelease(repository, fetchImpl = globalThis.fetch, ref = 'latest') {
   if (typeof fetchImpl !== 'function') throw new Error('当前运行环境不支持 fetch')
   const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN
   const headers = {
@@ -89,8 +89,8 @@ export async function loadRelease(repository, fetchImpl = globalThis.fetch) {
     'user-agent': 'wcpe-taboolib-docs-sync',
   }
   if (token) headers.authorization = `Bearer ${token}`
-  const response = await fetchImpl(`https://api.github.com/repos/${repository}/releases/latest`, {headers})
-  if (!response?.ok) throw new Error(`读取 ${repository} 最新发布失败，状态码 ${response?.status ?? '未知'}`)
+  const response = await fetchImpl(`https://api.github.com/repos/${repository}/releases/${ref}`, {headers})
+  if (!response?.ok) throw new Error(`读取 ${repository} 发布信息失败，状态码 ${response?.status ?? '未知'}`)
   return response.json()
 }
 
@@ -101,6 +101,23 @@ export const readVerified = () => {
   if (manifest.status !== 'verified' || !digest(manifest.providerSha256)) throw new Error('缺少已验证的推荐版本')
   validateBaseline(manifest.components)
   return manifest
+}
+
+// 历史组合逐个核对指定的正式标签和附件，仅用于独立复验。
+export async function historical(values, fetchRelease = loadRelease) {
+  if (values.length !== KEYS.length) throw new Error('须提供四项正式版本')
+  const components = validateBaseline(Object.fromEntries(KEYS.map((key, i) => [key, values[i]])))
+  let providerSha256
+  for (const key of KEYS) {
+    const version = components[key]
+    const release = await fetchRelease(REPOSITORIES[key], globalThis.fetch, 'tags/v' + version)
+    if (releaseVersion(key, release, version) !== version) throw new Error('标签与指定版本不一致')
+    if (key === 'taboolib') {
+      providerSha256 = /^sha256:([a-f0-9]{64})$/.exec(providerAsset(release, version).digest)?.[1]
+      if (!providerSha256) throw new Error('历史 Provider 缺少有效摘要')
+    }
+  }
+  return {status: 'candidate', components, providerSha256}
 }
 
 export async function plan(previous, fetchRelease = loadRelease) {
@@ -151,7 +168,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const published = process.env.GITHUB_ACTIONS === 'true' ? await lastPublished(dirname(CANDIDATE)) : previous
     const {changed, verify} = comparePublished(candidate, previous, published)
     mkdirSync(dirname(CANDIDATE), {recursive: true})
-    writeFileSync(CANDIDATE, JSON.stringify(candidate))
+    const {promoted = [], ...live} = published
+    const prior = live.status === 'verified' ? [live, ...promoted] : []
+    writeFileSync(CANDIDATE, JSON.stringify({...candidate, prior}))
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'changed=' + changed + '\nverify=' + verify + '\n')
     report('候选版本 ' + JSON.stringify(candidate.components) + (changed ? '，与已发布版本不同' : '，版本无变化'))
   } catch (error) {

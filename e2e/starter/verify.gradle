@@ -30,7 +30,14 @@ gradle.projectsEvaluated {
             resolved(libs, 'top.wcpe.taboolib', 'common', components.taboolib)
             if (ioc) {
                 resolved(plugins, 'top.wcpe.taboolib.ioc', 'taboolib-ioc-gradle-plugin', components.iocPlugin)
-                resolved(libs, 'top.wcpe.taboolib.ioc', 'taboolib-ioc-annotation', components.ioc)
+                def group = 'top.wcpe.taboolib.ioc'
+                resolved(libs, group, 'taboolib-ioc-annotation', components.ioc)
+                def bundled = project.configurations.taboo.resolvedConfiguration.resolvedArtifacts.collect { it.moduleVersion.id }
+                for (def id in ['taboolib-ioc', 'taboolib-ioc-api', 'taboolib-ioc-core']) {
+                    resolved(bundled, group, id, components.ioc)
+                }
+                def testing = project.configurations.testRuntimeClasspath.resolvedConfiguration.resolvedArtifacts.collect { it.moduleVersion.id }
+                resolved(testing, group, 'taboolib-ioc-test', components.ioc)
             }
             def build = project.layout.buildDirectory.get().asFile
             def report = new File(build, 'reports/taboolib-ioc/static-diagnosis.json')
@@ -56,7 +63,13 @@ gradle.projectsEvaluated {
                 def version = metadata('version')
                 assert version.taboolib == components.taboolib && version.kotlin == tools.kotlin
                 assert version['kotlin-coroutines'] == tools.coroutines
-                assert (version['kotlin-relocation'] == 'shared') == shared
+                // 6.4 系列配套的 3.0 系列使用版本化包名，不能声明固定包名。
+                if (shared && components.taboolib.startsWith('6.4.') && components.plugin.startsWith('3.0.')) {
+                    assert !version.containsKey('kotlin-relocation')
+                    assert version['skip-kotlin-relocate'] == 'false'
+                } else {
+                    assert (version['kotlin-relocation'] == 'shared') == shared
+                }
                 assert version['skip-taboolib-relocate'] == shared.toString()
                 def env = metadata('env')
                 assert env[shared ? 'module' : 'bundled-modules'].split(',').toList().containsAll(['platform-bukkit', 'platform-bukkit-impl'])
@@ -71,6 +84,7 @@ gradle.projectsEvaluated {
                 assert (index != null) == ioc
                 if (ioc) {
                     def rows = jar.getInputStream(index).withCloseable { it.getText('UTF-8').readLines().collect { row -> row.split('\\t').toList() } }
+                    assert rows.first() == ['v', '1']
                     assert rows.any { it.take(2) == ['c', pkg + '.GreetingService'] }
                     assert rows.any { it.take(4) == ['f', pkg + '.GreetingCommand', 'service', pkg + '.GreetingService'] }
                 }

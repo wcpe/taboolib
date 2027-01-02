@@ -1,5 +1,8 @@
 import path from 'node:path'
 import type {Config} from '@docusaurus/types'
+import current from './static/starter-versions.json'
+import history from './static/starter-compatibility.json'
+import {catalog, compatibilityTable} from './scripts/starter-catalog.mjs'
 import {sections} from './navigation'
 
 const repo = 'https://github.com/wcpe/taboolib'
@@ -34,6 +37,7 @@ const config: Config = {
       blog: false,
       docs: {
         path: docsRoot,
+        beforeDefaultRemarkPlugins: [[compatibilityTable, {rows: catalog(current, history)}]],
         include: [...slugs.keys()],
         routeBasePath: 'docs',
         sidebarPath: './sidebars.ts',

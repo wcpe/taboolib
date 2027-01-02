@@ -11,7 +11,7 @@ import java.io.*;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.*;
-import java.security.MessageDigest;
+import taboolib.artifacts.Digests;
 import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -267,7 +267,7 @@ final class BinaryApiCheck {
     }
 
     static String digest(Path path) throws Exception {
-        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));
+        return Digests.hash(path);
     }
 
     static void verifyBaseline(Path lock, Map<String, Path> old) throws Exception {

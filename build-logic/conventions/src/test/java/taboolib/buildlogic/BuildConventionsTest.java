@@ -71,6 +71,34 @@ class BuildConventionsTest {
     }
 
     @Test
+    void 隔离工作树中的预发布标签与稳定基线分开解析() throws Exception {
+        git("init", "--quiet");
+        git("add", "settings.gradle", "build.gradle");
+        git("commit", "-m", "正式版本");
+        git("tag", "v1.2.0");
+        git("commit", "--allow-empty", "-m", "预发布版本");
+        git("tag", "v1.3.0-rc.1");
+        Path checkout = temp.resolve("独立 工作树");
+        git("worktree", "add", "--detach", checkout.toString(), "HEAD");
+        root = checkout;
+        Files.createDirectories(root.resolve("child"));
+        assertTrue(Files.isRegularFile(root.resolve(".git")));
+        assertEquals("1.3.0-rc.1", version("probe", "baseline"));
+        assertEquals("1.2.0", Files.readString(root.resolve("previous.txt")));
+        assertEquals("1.4.0-SNAPSHOT", version("probe", "baseline", "-Pversion=1.4.0-SNAPSHOT"));
+        assertEquals("1.2.0", Files.readString(root.resolve("previous.txt")));
+    }
+
+    @Test
+    void 历史只有当前提交时不能使用当前标签做基线() throws Exception {
+        git("init", "--quiet");
+        git("commit", "--allow-empty", "-m", "唯一提交");
+        git("tag", "v1.0.0");
+        assertEquals("1.0.0", version("probe"));
+        assertEquals(TaskOutcome.FAILED, runner("baseline").buildAndFail().task(":baseline").getOutcome());
+    }
+
+    @Test
     void 项目版本与兼容基线分别处理正式标签和预发布标签() throws Exception {
         git("init", "--quiet");
         git("commit", "--allow-empty", "-m", "初始版本");

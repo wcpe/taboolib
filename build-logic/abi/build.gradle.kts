@@ -23,6 +23,7 @@ repositories {
 val analyzer = sourceSets.create("analyzer")
 dependencies {
     implementation(project(":conventions"))
+    add(analyzer.implementationConfigurationName, project(":artifacts"))
     add(analyzer.implementationConfigurationName, "org.ow2.asm:asm:9.9")
     testImplementation(analyzer.runtimeClasspath)
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
@@ -37,7 +38,7 @@ val analyzerJar = tasks.register<Jar>("analyzerJar") {
 tasks.processResources {
     into("taboolib-abi") {
         from(analyzerJar) { rename { "analyzer.jar" } }
-        from(configurations[analyzer.runtimeClasspathConfigurationName]) { rename { "asm.jar" } }
+        from(configurations[analyzer.runtimeClasspathConfigurationName]) { rename("asm-.*[.]jar", "asm.jar") }
     }
 }
 

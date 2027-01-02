@@ -37,6 +37,7 @@ class ReleasePluginTest {
                     group = 'top.wcpe.taboolib'
                     if (project.name != 'provider') java.withSourcesJar()
                     publishing.publications.create('maven', MavenPublication) {
+                        if (project.hasProperty('duplicate')) artifactId = 'common'
                         artifact tasks.jar
                         if (project.name != 'provider') artifact tasks.sourcesJar
                     }
@@ -51,12 +52,14 @@ class ReleasePluginTest {
         git("commit", "--allow-empty", "-m", "上一正式版");
         git("tag", "v" + PREVIOUS);
         git("commit", "--allow-empty", "-m", "当前候选");
-        var result = runner(":verifyStagedRelease").build();
+        var result = runner(":verifyStagedRelease", "-PcandidateComparison").build();
         for (String task : List.of(":stageRelease", ":releaseToolsClasses", ":verifyStagedRelease")) {
             assertEquals(SUCCESS, result.task(task).getOutcome());
         }
         candidate = ReleaseGate.read(work, VERSION, git("rev-parse", "HEAD"), PREVIOUS);
         assertEquals(5, candidate.files().size());
+        var index = Files.readAllLines(work.resolve("comparison.tsv"));
+        assertEquals(candidate.files().keySet(), CandidateComparison.compare(index, index).keySet());
     }
 
     private String git(String... args) throws Exception {
@@ -140,6 +143,13 @@ class ReleasePluginTest {
                 && task.getOutcome() == FAILED));
         assertFalse(Files.exists(work.resolve("delivery")));
         assertEquals(FAILED, runner(":verifyPublishedRelease").buildAndFail().task(":verifyPublishedRelease").getOutcome());
+    }
+
+    @Test
+    void 发布和接口检查一样拒绝重复的构件坐标() {
+        var result = runner(":stageRelease", "-Pduplicate").buildAndFail();
+        assertNull(result.task(":stageRelease"));
+        assertNull(result.task(":common:jar"));
     }
 
     @Test

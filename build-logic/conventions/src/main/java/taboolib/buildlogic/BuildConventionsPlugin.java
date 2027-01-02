@@ -11,7 +11,7 @@ public final class BuildConventionsPlugin implements Plugin<Project> {
         if (project != project.getRootProject()) {
             throw new GradleException("构建约定插件只能应用于根工程");
         }
-        var versions = new BuildVersions(project.getProviders(), project.getRootDir());
+        var versions = new BuildVersions(project.getProviders(), project.getRootDir(), project.getObjects());
         project.getExtensions().add("buildVersions", versions);
         String version = versions.projectVersion();
         project.allprojects(module -> module.setVersion(version));

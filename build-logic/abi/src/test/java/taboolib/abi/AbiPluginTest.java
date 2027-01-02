@@ -35,7 +35,7 @@ class AbiPluginTest {
                     doLast {
                         assert configurations.testRuntimeClasspath.files.empty
                         assert classpath.files.empty
-                        assert jvmArgs.contains('analyzer.jar' + File.pathSeparator + 'asm.jar')
+                        assert jvmArgs.contains(['analyzer.jar', 'asm.jar', 'artifacts.jar'].join(File.pathSeparator))
                         assert args == ['inputs.txt']
                     }
                 }

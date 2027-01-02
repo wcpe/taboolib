@@ -6,6 +6,10 @@ plugins {
 group = "taboolib.buildlogic"
 version = "1"
 
+dependencies {
+    implementation(project(":artifacts"))
+}
+
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(21))
 }

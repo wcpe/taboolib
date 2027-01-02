@@ -97,8 +97,9 @@ jobs:
         run: |
           $wrapper = if ($IsWindows) { '.\gradlew.bat' } else { './gradlew' }
           $stage = ".tmp/ci-release-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-          & $wrapper verifyStagedRelease "-PreleaseDir=$stage" --no-daemon --no-parallel --max-workers=4 --console=plain --warn
+          & $wrapper verifyStagedRelease -PcandidateComparison "-PreleaseDir=$stage" --no-daemon --no-parallel --max-workers=4 --console=plain --warn
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "$stage/comparison.tsv" build/reports/comparison.tsv
 
       - name: 收集测试报告
         id: reports
@@ -109,6 +110,7 @@ jobs:
           name: test-reports-${{ runner.os }}
           path: |
             build/reports/profile
+            build/reports/comparison.tsv
             **/build/reports/tests/test
             **/build/test-results/test
           retention-days: 7
@@ -122,3 +124,25 @@ jobs:
           REPORT_RESULT: ${{ steps.reports.outcome == 'success' && !steps.reports.outputs.artifact-id && 'skipped' || steps.reports.outcome }}
         shell: pwsh
         run: java .github/scripts/CiSummary.java >> $env:GITHUB_STEP_SUMMARY
+
+  compare:
+    name: 双平台候选对照
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: test-reports-*
+          path: .tmp/comparison
+      - name: 核对版本、提交、构件集合和逐件差异
+        run: bash gradlew -p build-logic :release:compareCandidates --no-daemon --console=plain --warn

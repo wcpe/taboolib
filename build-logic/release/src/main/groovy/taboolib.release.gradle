@@ -1,5 +1,7 @@
 import java.nio.file.Files
-import java.security.MessageDigest
+import taboolib.artifacts.Artifacts
+import taboolib.artifacts.Digests
+import taboolib.buildlogic.PublishedModule
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 
 plugins {
@@ -12,34 +14,16 @@ def stage = new File(work, 'repo')
 def manifest = new File(work, 'manifest.tsv')
 def revision = buildVersions.revision
 def previous = buildVersions.previousRelease
-def filesOf = { sub, pub ->
-    def v = pub.version
-    def id = pub.artifactId
-    if (pub.groupId != 'top.wcpe.taboolib' || v != rootProject.version.toString() ||
-            !(id ==~ /[a-z0-9-]+/) || !(v ==~ /[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?/)) {
-        throw new GradleException('候选发布坐标不符合要求')
-    }
-    def prefix = "top/wcpe/taboolib/$id/$v/$id-$v"
-    def paths = [:]
-    paths[prefix + '.pom'] = sub.tasks.named('generatePomFileForMavenPublication').get().destination
-    pub.artifacts.each { art ->
-        if (art.extension != 'jar' || (art.classifier && art.classifier != 'sources')) {
-            throw new GradleException("未处理的发布类型：$id")
-        }
-        def path = prefix + (art.classifier ? '-sources.jar' : '.jar')
-        if (paths.put(path, art.file) != null) throw new GradleException("重复的发布构件：$id")
-    }
-    paths
-}
-def digest = { File f -> MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
+def filesOf = { PublishedModule module -> module.releaseFiles(rootProject.version.toString()) }
+def digest = { File f -> Digests.hash(f.toPath()) }
 def publications = [:]
 def approvedBatches = new java.util.concurrent.ConcurrentHashMap<String, String>()
 def checkInputs = tasks.register('checkReleaseInputs') {
     doLast {
         def expected = manifest.readLines('UTF-8').drop(1).toSet()
         def actual = [] as Set
-        publications.each { sub, pub ->
-            filesOf(sub, pub).each { path, source -> actual.add(digest(source) + '\t' + path) }
+        publications.values().each { module ->
+            filesOf(module).each { path, source -> actual.add(digest(source) + '\t' + path) }
         }
         if (actual != expected) throw new GradleException('发布输入与候选清单不一致，禁止开始上传')
     }
@@ -49,19 +33,17 @@ def prepare = tasks.register('stageRelease') {
     description = '组装隔离的正式候选仓库和摘要，不向远端上传'
     doLast {
         if (stage.exists() || manifest.exists()) throw new GradleException('请使用新的候选目录，不得混用上一次构件')
-        def entries = new TreeMap()
-        publications.each { sub, pub ->
-            filesOf(sub, pub).each { path, source ->
+        def entries = [:]
+        publications.values().each { module ->
+            filesOf(module).each { path, source ->
                 def target = new File(stage, path)
                 Files.createDirectories(target.parentFile.toPath())
                 Files.copy(source.toPath(), target.toPath())
                 entries[path] = digest(target)
             }
         }
-        manifest.withWriter('UTF-8') { writer ->
-            writer.write([rootProject.version, revision.get(), previous.get(), publications.size()].join('\t') + '\n')
-            entries.each { path, hash -> writer.write(hash + '\t' + path + '\n') }
-        }
+        Files.writeString(manifest.toPath(), Artifacts.manifest(rootProject.version.toString(),
+                revision.get(), previous.get(), publications.size(), entries))
         logger.lifecycle("已生成 ${publications.size()} 个模块的 ${entries.size()} 个候选文件")
     }
 }
@@ -70,7 +52,7 @@ def prepare = tasks.register('stageRelease') {
 def owner = getClass()
 def tools = tasks.register('releaseToolsClasses') {
     doLast {
-        for (String name : ['gate.jar', 'receipt.jar']) {
+        for (String name : ['gate.jar', 'receipt.jar', 'artifacts.jar']) {
             def resource = owner.getResourceAsStream('/taboolib-release/' + name)
             if (resource == null) throw new GradleException('缺少发布验收工具')
             resource.withCloseable { stream ->
@@ -87,7 +69,7 @@ def validationTask = { String name, String mode ->
         mainClass = 'taboolib.release.ReleaseGate'
         // Windows 启动器使用相对类路径，工作目录等参数由验收器按 UTF-8 读取。
         workingDir = tools.get().temporaryDir
-        jvmArgs '-cp', 'gate.jar' + File.pathSeparator + 'receipt.jar'
+        jvmArgs '-cp', ['gate.jar', 'receipt.jar', 'artifacts.jar'].join(File.pathSeparator)
         args mode + '.txt'
         environment = environment.findAll { key, value -> !key.startsWith('ORG_GRADLE_PROJECT_') }
         doFirst {
@@ -101,7 +83,7 @@ def validationTask = { String name, String mode ->
     }
 }
 
-validationTask('verifyStagedRelease', 'manifest').configure {
+validationTask('verifyStagedRelease', rootProject.hasProperty('candidateComparison') ? 'inventory' : 'manifest').configure {
     description = '组装并逐件核对本地候选构件'
     dependsOn prepare
 }
@@ -128,10 +110,10 @@ def upload = tasks.register('publishCandidate') {
     description = '仅上传通过验收的候选构件'
 }
 gradle.projectsEvaluated {
-    rootProject.subprojects.each { sub ->
-        def pub = sub.publishing.publications.findByName('maven')
-        if (!pub) return
-        publications[sub] = pub
+    publications.putAll(PublishedModule.discover(rootProject))
+    publications.values().each { module ->
+        def sub = module.project()
+        def pub = module.publication()
         [prepare, checkInputs].each { batch ->
             batch.configure {
                 dependsOn sub.tasks.named('generatePomFileForMavenPublication')
@@ -160,7 +142,7 @@ gradle.projectsEvaluated {
                     throw new GradleException('缺少本次构建的验收结果，拒绝发布')
                 }
                 def approved = manifest.readLines('UTF-8').drop(1).toSet()
-                filesOf(sub, pub).each { path, source ->
+                filesOf(module).each { path, source ->
                     if (!approved.contains(digest(source) + '\t' + path)) {
                         throw new GradleException("实际发布文件与候选摘要不符：${pub.artifactId}")
                     }

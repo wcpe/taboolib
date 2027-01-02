@@ -3,7 +3,7 @@ package taboolib.release;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
-import java.security.*;
+import taboolib.artifacts.Digests;
 import java.util.*;
 
 /** 两端共用相同的封存格式，原始回执不离开实机作业。 */
@@ -11,11 +11,7 @@ public final class ReleaseReceipt {
     private ReleaseReceipt() {}
 
     public static String hash(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        } catch (NoSuchAlgorithmException e) {
-            throw new AssertionError(e);
-        }
+        return Digests.hash(bytes);
     }
 
     public static String binding(String candidate, String platform, String consumer, boolean mixed,
@@ -34,7 +30,7 @@ public final class ReleaseReceipt {
                 if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || !name.matches("[A-Za-z0-9.-]+")) {
                     throw new IOException("回执文件无效");
                 }
-                lines.add(name + "\t" + hash(Files.readAllBytes(path)));
+                lines.add(name + "\t" + Digests.hash(path));
             }
         }
         return String.join("\n", lines) + "\n";

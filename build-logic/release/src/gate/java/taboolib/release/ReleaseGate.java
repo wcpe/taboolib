@@ -1,5 +1,8 @@
 package taboolib.release;
 
+import taboolib.artifacts.Artifacts;
+import taboolib.artifacts.Digests;
+
 import java.io.*;
 import java.net.URI;
 import java.net.http.*;
@@ -11,7 +14,7 @@ import java.util.zip.ZipFile;
 
 /** 只接受正式候选目录，输出不含本机路径、服务端日志或远端响应正文。 */
 final class ReleaseGate {
-    static final String GROUP = "top/wcpe/taboolib/";
+    static final String GROUP = Artifacts.PREFIX;
     static final URI RELEASE = URI.create("https://maven.wcpe.top/repository/maven-tabooproject-release/");
     static final List<String> GAMES = List.of("paper", "folia");
 
@@ -25,7 +28,7 @@ final class ReleaseGate {
     }
 
     static String path(String name, String version) {
-        return GROUP + name + "/" + version + "/" + name + "-" + version;
+        return Artifacts.path(name, version);
     }
 
     static String sha(byte[] bytes) throws Exception {
@@ -34,7 +37,7 @@ final class ReleaseGate {
 
     static String sha(Path file) throws Exception {
         require(Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS), "缺少验收文件");
-        return sha(Files.readAllBytes(file));
+        return Digests.hash(file);
     }
 
     static void require(boolean ok, String message) {
@@ -216,7 +219,7 @@ final class ReleaseGate {
             require(sha(c.root.resolve("servers/" + entry.getKey() + ".jar")).equals(entry.getValue()), "验收启动包不符");
         }
         validateProof(c, hosts, receipts);
-        Files.write(c.root.resolve("verified.tsv"), receipts);
+        Files.writeString(c.root.resolve("verified.tsv"), String.join("\n", receipts) + "\n");
         System.out.println("已核对 " + c.files.size() + " 个候选文件及 " + receipts.size() + " 轮实机回执。");
     }
 
@@ -322,7 +325,8 @@ final class ReleaseGate {
         try {
             if (args.length == 1) args = Files.readAllLines(Path.of(args[0])).toArray(String[]::new);
             Candidate c = read(Path.of(args[1]), args[2], args[3], args[4]);
-            if (args[0].equals("manifest")) {
+            if (args[0].equals("manifest") || args[0].equals("inventory")) {
+                if (args[0].equals("inventory")) CandidateComparison.write(c);
                 System.out.println("已核对候选清单，SHA-256 为 " + c.id);
                 return;
             }

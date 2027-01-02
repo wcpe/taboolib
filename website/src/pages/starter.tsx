@@ -2,6 +2,7 @@ import React, {useMemo, useState} from 'react'
 import Layout from '@theme/Layout'
 import Head from '@docusaurus/Head'
 import Link from '@docusaurus/Link'
+import useIsBrowser from '@docusaurus/useIsBrowser'
 import history from '../../static/starter-compatibility.json'
 import {catalog, componentKey} from '../../scripts/starter-catalog.mjs'
 import starterVersionsData from '../../static/starter-versions.json'
@@ -82,6 +83,8 @@ function ProjectPreview({config, valid, starterVersions}: {config: Project; vali
 }
 
 export default function Starter() {
+  // React 接管静态页面前，原生控件的变化不会写入用于预览和下载的配置。
+  const ready = useIsBrowser()
   const [selection, setSelection] = useState(0)
   const selected = combinations[selection].entry
   const starterVersions = useMemo(() => parseStarterVersions(selected.components), [selected])
@@ -106,7 +109,7 @@ export default function Starter() {
     }
   }
   function download() {
-    if (!valid) return
+    if (!ready || !valid) return
     try {
       const zip = createZip(config, starterVersions)
       const url = URL.createObjectURL(new Blob([zip], {type: 'application/zip'}))
@@ -131,7 +134,7 @@ export default function Starter() {
       <meta name="description" content="选择内嵌或共享模式，按需启用 IoC，在浏览器中生成可直接构建的 Kotlin 插件工程。" />
     </Head>
     <main className={styles.page}>
-      <div className={styles.shell}>
+      <fieldset className={styles.shell} disabled={!ready}>
         <header className={styles.head}>
           <div>
             <h1>创建插件</h1>
@@ -140,7 +143,7 @@ export default function Starter() {
           <Link to="/docs/starter/"><Icon name="book" />入门指南<Icon name="arrow" /></Link>
         </header>
         {/* 静态页也不允许浏览器原生提交表单。 */}
-        <div role="form" aria-label="创建插件" className={styles.columns}>
+        <div role="form" aria-label="创建插件" aria-busy={!ready} className={styles.columns}>
           <div className={styles.form}>
             <section>
               <div className={styles.heading}>
@@ -222,13 +225,14 @@ export default function Starter() {
               </div>
               <button type="button" onClick={download} className={styles.submit} disabled={!valid}><Icon name="download" />下载工程 ZIP</button>
               <div role="status" className={styles.status}>
-                {status === 'saved' ? <><Icon name="check" />已生成 {config.name}.zip</> : status === 'failed' ? '生成失败，请重试或更换浏览器。' :
+                {!ready ? '正在加载生成器，请确保已启用 JavaScript。' :
+                  status === 'saved' ? <><Icon name="check" />已生成 {config.name}.zip</> : status === 'failed' ? '生成失败，请重试或更换浏览器。' :
                   <><Icon name="lock" />仅在浏览器中生成，不上传表单内容</>}
               </div>
             </div>
           </aside>
         </div>
-      </div>
+      </fieldset>
     </main>
   </Layout>
 }

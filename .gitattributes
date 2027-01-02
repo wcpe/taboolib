@@ -1,0 +1,3 @@
+# 原生校验按源文件字节核对摘要，检出时不得转换为 CRLF。
+/module/incision/src/main/c/incision_jvmti.c text eol=lf
+/gradlew text eol=lf

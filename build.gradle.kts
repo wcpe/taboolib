@@ -7,6 +7,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompilerExecutionStrategy
 val reflexVersion = project.property("reflexVersion").toString()
 
 plugins {
+    id("taboolib.build-conventions")
     `maven-publish`
     java
     // Gradle 9.9.3 已移除旧 API；构建插件升级到 1.9.24，编译语言/元数据仍保持 1.8。
@@ -16,37 +17,13 @@ plugins {
     id("top.wcpe.mc-testkit") version "0.28.0" apply false
 }
 
-// 只接受 vX.Y.Z 和点分预发布标签；纯数字段不允许前导零。
-val numberPart = "(?:0|[1-9][0-9]*)"
-val prereleasePart = "(?:$numberPart|[0-9]*[A-Za-z-][A-Za-z0-9-]*)"
-val releaseTag = Regex("""v$numberPart\.$numberPart\.$numberPart(?:-$prereleasePart(?:\.$prereleasePart)*)?""")
-
-fun git(vararg args: String): String? {
-    if (!rootDir.resolve(".git").exists()) return null
-    return try {
-        val output = providers.exec {
-            commandLine("git", *args)
-            isIgnoreExitValue = true
-        }
-        if (output.result.get().exitValue == 0) output.standardOutput.asText.get().trim().ifEmpty { null } else null
-    } catch (_: GradleException) {
-        null
-    }
+val headTags = buildVersions.headTags
+tasks.check {
+    dependsOn(gradle.includedBuild("build-logic").task(":check"))
 }
-
-fun versionTags(filter: String) = git("tag", "--list", "v*", filter, "HEAD").orEmpty().lines().filter { releaseTag.matches(it) }
-
-// 显式版本优先；非标签提交从最近的有效标签追加提交距离和短哈希。
-val headTags = versionTags("--points-at")
-val resolvedVersion = providers.gradleProperty("version").orNull?.trim()?.takeIf { it.isNotEmpty() }
-    ?: headTags.firstOrNull()?.drop(1)
-    ?: versionTags("--merged").takeIf { it.isNotEmpty() }?.let { tags ->
-        git("describe", "--tags", "--long", "--abbrev=7", *tags.map { "--match=$it" }.toTypedArray())?.drop(1)
-    } ?: "0.0.0-dev"
 
 allprojects {
     group = rootProject.group
-    version = resolvedVersion
     tasks.withType<PublishToMavenRepository>().configureEach {
         val tags = headTags
         doFirst {

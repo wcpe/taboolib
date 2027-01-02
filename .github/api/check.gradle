@@ -1,12 +1,5 @@
 // 仅在执行检查任务时解析上一正式版，避免配置阶段访问仓库。
-def stableTag = providers.provider {
-    def tags = providers.exec {
-        commandLine 'git', 'tag', '--merged', 'HEAD^', '--sort=-version:refname', '--list', 'v*'
-    }.standardOutput.asText.get().readLines()
-    def tag = tags.find { it ==~ /v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)/ }
-    if (!tag) throw new GradleException('找不到上一正式版，请获取完整历史和发布标签')
-    tag.substring(1)
-}
+def stableTag = buildVersions.previousRelease
 
 def baseline = configurations.create('apiBaseline') {
     canBeConsumed = false

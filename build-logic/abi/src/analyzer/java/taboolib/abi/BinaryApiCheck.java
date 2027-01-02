@@ -1,3 +1,5 @@
+package taboolib.abi;
+
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.FieldVisitor;
@@ -18,7 +20,21 @@ import static org.objectweb.asm.Opcodes.*;
 
 /** 检查实际交付的 JVM 链接面，不把编译目录、源码签名或第三方库当作发布接口。 */
 final class BinaryApiCheck {
-    record Type(int flags, String parent, Set<String> interfaces, Map<String, Integer> members) {}
+    // 名称和描述符分开保存。仅在输出已有报告和匹配迁移例外时拼接旧格式的差异键。
+    record Signature(String name, String descriptor) implements Comparable<Signature> {
+        boolean method() { return descriptor.startsWith("("); }
+
+        @Override public int compareTo(Signature other) {
+            int order = name.compareTo(other.name);
+            return order != 0 ? order : descriptor.compareTo(other.descriptor);
+        }
+
+        @Override public String toString() {
+            return name + (method() ? "" : ":") + descriptor;
+        }
+    }
+
+    record Type(int flags, String parent, Set<String> interfaces, Map<Signature, Integer> members) {}
 
     static boolean exported(String name) {
         return (name.startsWith("taboolib/") || name.startsWith("top/wcpe/shared/taboolib/"))
@@ -36,15 +52,20 @@ final class BinaryApiCheck {
     }
 
     private static void scan(InputStream stream, Map<String, Type> types, String prefix) throws IOException {
+        var platforms = new HashSet<String>();
         try (var zip = new ZipInputStream(stream)) {
             for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
                 String path = entry.getName();
                 if (prefix.isEmpty() && path.matches("META-INF/libraries/taboolib/[A-Z]+\\.jar")) {
                     String platform = path.substring(path.lastIndexOf('/') + 1, path.length() - 4);
+                    if (!platforms.add(platform)) throw new IOException("重复的平台补充包：" + platform);
                     scan(new ByteArrayInputStream(zip.readAllBytes()), types, platform + "/");
                 } else if (path.endsWith(".class") && !path.startsWith("META-INF/")) {
                     ClassReader reader = new ClassReader(zip.readAllBytes());
-                    types.put(prefix + reader.getClassName(), parse(reader));
+                    String id = prefix + reader.getClassName();
+                    if (types.putIfAbsent(id, parse(reader)) != null) {
+                        throw new IOException("同一归属下存在重复类型：" + id);
+                    }
                 }
             }
         }
@@ -55,20 +76,27 @@ final class BinaryApiCheck {
         class Reader extends ClassVisitor {
             Reader() { super(Opcodes.ASM9); }
             int flags = reader.getAccess();
-            final Map<String, Integer> members = new TreeMap<>();
+            final Map<Signature, Integer> members = new TreeMap<>();
+            final Set<Signature> seen = new HashSet<>();
+
+            private void add(String member, String descriptor, int access) {
+                var key = new Signature(member, descriptor);
+                if (!seen.add(key)) throw new IllegalArgumentException("同一类型中存在重复成员：" + name);
+                if (visible(access)) members.put(key, access);
+            }
 
             @Override public void visitInnerClass(String inner, String owner, String simple, int access) {
                 if (name.equals(inner)) flags = access;
             }
 
             @Override public FieldVisitor visitField(int access, String field, String desc, String sig, Object value) {
-                if (visible(access)) members.put(field + ":" + desc, access);
+                add(field, desc, access);
                 return null;
             }
 
             @Override public MethodVisitor visitMethod(int access, String method, String desc, String sig, String[] exceptions) {
                 // 桥接方法及 Kotlin 默认参数入口可能已有调用方。
-                if (visible(access)) members.put(method + desc, access);
+                add(method, desc, access);
                 return null;
             }
         }
@@ -87,8 +115,12 @@ final class BinaryApiCheck {
     }
 
     /** 非公开和重定位类型只用于解析父链，不自动成为独立的稳定 API。 */
-    record Member(String owner, int flags, boolean fromInterface) {}
-    record Surface(Map<String, Member> members, Set<String> parents, Set<String> unresolved) {}
+    record Member(String owner, int flags, boolean fromInterface) {
+        boolean inheritedByChild(Signature key) {
+            return !key.method() || (!key.name().equals("<init>") && !(fromInterface && (flags & ACC_STATIC) != 0));
+        }
+    }
+    record Surface(Map<Signature, Member> members, Set<String> parents, Set<String> unresolved) {}
 
     static final class Hierarchy {
         final Map<String, Type> declaredTypes;
@@ -110,7 +142,7 @@ final class BinaryApiCheck {
             if (known != null) return known;
             if (!visiting.add(id)) throw new IllegalStateException("父类型存在循环");
             Type type = declaredTypes.getOrDefault(id, dependencies.get(id));
-            Map<String, Member> members = new TreeMap<>();
+            Map<Signature, Member> members = new TreeMap<>();
             Set<String> parents = new HashSet<>();
             Set<String> unresolved = new TreeSet<>();
             if (type == null && id.startsWith("java/")) {
@@ -135,9 +167,7 @@ final class BinaryApiCheck {
                     parents.addAll(inherited.parents);
                     unresolved.addAll(inherited.unresolved);
                     inherited.members.forEach((key, value) -> {
-                        if (key.startsWith("<init>(")) return;
-                        if (value.fromInterface && (value.flags & ACC_STATIC) != 0 && key.contains("(")) return;
-                        members.merge(key, value, this::moreSpecific);
+                        if (value.inheritedByChild(key)) members.merge(key, value, this::moreSpecific);
                     });
                 }
                 boolean face = (type.flags & ACC_INTERFACE) != 0;
@@ -157,9 +187,17 @@ final class BinaryApiCheck {
         }
     }
 
-    private static String prefix(String name) {
+    static String prefix(String name) {
         int slash = name.indexOf('/');
         return slash > 0 && name.substring(0, slash).matches("[A-Z]+") ? name.substring(0, slash + 1) : "";
+    }
+
+    static boolean apiType(String id, int flags) {
+        return visible(flags) && (flags & ACC_SYNTHETIC) == 0 && exported(id.substring(prefix(id).length()));
+    }
+
+    static boolean experimental(String id) {
+        return id.contains("/experimental/");
     }
 
     static Set<String> compare(String module, Map<String, Type> old, Map<String, Type> current) {
@@ -169,11 +207,10 @@ final class BinaryApiCheck {
     static Set<String> compare(String module, Hierarchy before, Hierarchy after) {
         Set<String> changes = new TreeSet<>();
         before.declaredTypes.forEach((name, previous) -> {
-            if (!visible(previous.flags) || (previous.flags & ACC_SYNTHETIC) != 0
-                    || !exported(name.substring(prefix(name).length()))) return;
+            if (!apiType(name, previous.flags)) return;
             String id = module + " " + name;
             Type next = after.declaredTypes.get(name);
-            if (next == null || !visible(next.flags)) {
+            if (next == null || !apiType(name, next.flags)) {
                 changes.add(id + " 删除类型");
                 return;
             }
@@ -299,7 +336,7 @@ final class BinaryApiCheck {
         boolean ok = true;
         for (String change : changes) {
             String migration = accepted.remove(change);
-            boolean experimental = change.split(" ")[1].contains("/experimental/");
+            boolean experimental = experimental(change.split(" ")[1]);
             if (migration == null && !experimental) ok = false;
             String status = migration != null ? "已确认" : experimental ? "实验接口" : "阻断";
             lines.add("- " + status + " `" + change + "`" + (migration == null ? "" : "，" + migration));
@@ -309,6 +346,8 @@ final class BinaryApiCheck {
     }
 
     public static void main(String[] args) throws Exception {
+        // 构建插件通过 UTF-8 参数文件传入路径，保留原有直接调用入口。
+        if (args.length == 1) args = Files.readAllLines(Path.of(args[0])).toArray(String[]::new);
         var old = new TreeMap<String, Path>();
         var current = new TreeMap<String, Path>();
         for (int i = 4; i < args.length; i += 3) {

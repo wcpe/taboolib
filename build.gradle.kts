@@ -8,6 +8,7 @@ val reflexVersion = project.property("reflexVersion").toString()
 
 plugins {
     id("taboolib.build-conventions")
+    id("taboolib.abi")
     `maven-publish`
     java
     // Gradle 9.9.3 已移除旧 API；构建插件升级到 1.9.24，编译语言/元数据仍保持 1.8。
@@ -38,8 +39,6 @@ allprojects {
 // 摘要工具只参与根项目测试，不进入任何框架发布件。
 repositories { mavenCentral() }
 sourceSets["test"].java.srcDir(".github/scripts")
-dependencies { testImplementation("org.ow2.asm:asm:9.9") }
-apply(from = ".github/api/check.gradle")
 
 subprojects {
     apply(plugin = "java-library")

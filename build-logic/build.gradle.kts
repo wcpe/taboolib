@@ -4,5 +4,5 @@ plugins {
 
 // 独立执行 check 与由主工程调用时，验收相同的插件模块。
 tasks.check {
-    dependsOn(":conventions:check")
+    dependsOn(":conventions:check", ":abi:check")
 }

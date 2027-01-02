@@ -1,6 +1,7 @@
 rootProject.name = "TabooLib"
 
 pluginManagement {
+    includeBuild("build-logic")
     // 这三个插件的标记只含 POM，直接按请求版本解析实现，避免再探测不存在的标记 JAR。
     resolutionStrategy.eachPlugin {
         val version = requested.version ?: return@eachPlugin

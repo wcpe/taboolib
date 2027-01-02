@@ -26,13 +26,24 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # 同时覆盖 Wrapper、Gradle 和原生校验等独立 JVM 的标准流。
+      JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8
     # GitHub runner 首次下载完整依赖和编译全部子项目通常超过 20 分钟，避免把冷缓存
     # 构建误判为失败。后续命中 Gradle 缓存时仍会明显低于该上限。
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
+      - name: 允许 Windows 检出长路径
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+
       - name: 检出代码
         id: checkout
         uses: actions/checkout@v5
@@ -60,22 +71,34 @@ jobs:
                 (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
 
       - name: 授予 gradlew 执行权限
+        if: runner.os == 'Linux'
         run: chmod +x ./gradlew
 
       - name: 全量构建、运行测试并校验发布构件
         id: build
+        shell: pwsh
         env:
           VERBOSE: ${{ runner.debug == '1' || (github.event_name == 'workflow_dispatch' && inputs.verbose) }}
         run: |
-          flags=(--warn)
-          if [[ "$VERBOSE" == true ]]; then
-            echo "已启用详细构建日志"
-            flags=(--info --warning-mode=all)
-          fi
-          trap 'echo "duration=$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
-          ./gradlew build \
-            --no-daemon --parallel --max-workers=6 --profile --console=plain --full-stacktrace "${flags[@]}"
-          echo "全量构建、单测、Provider、发布坐标和 Incision 原生校验通过"
+          $wrapper = if ($IsWindows) { '.\gradlew.bat' } else { './gradlew' }
+          $flags = @('--warn')
+          if ($env:VERBOSE -eq 'true') { $flags = @('--info', '--warning-mode=all') }
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          try {
+            & $wrapper build --no-daemon --parallel --max-workers=6 --profile --console=plain --full-stacktrace @flags
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            "duration=$([int]$watch.Elapsed.TotalSeconds)" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: 在隔离目录组装并校验候选清单
+        id: candidate
+        shell: pwsh
+        run: |
+          $wrapper = if ($IsWindows) { '.\gradlew.bat' } else { './gradlew' }
+          $stage = ".tmp/ci-release-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          & $wrapper verifyStagedRelease "-PreleaseDir=$stage" --no-daemon --no-parallel --max-workers=4 --console=plain --warn
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 收集测试报告
         id: reports
@@ -83,7 +106,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-reports
+          name: test-reports-${{ runner.os }}
           path: |
             build/reports/profile
             **/build/reports/tests/test
@@ -93,7 +116,9 @@ jobs:
       - name: 汇总构建和测试结果
         if: always() && steps.checkout.outcome == 'success'
         env:
+          CANDIDATE_RESULT: ${{ steps.candidate.outcome }}
           BUILD_RESULT: ${{ steps.build.outcome }}
           BUILD_SECONDS: ${{ steps.build.outputs.duration }}
           REPORT_RESULT: ${{ steps.reports.outcome == 'success' && !steps.reports.outputs.artifact-id && 'skipped' || steps.reports.outcome }}
-        run: java .github/scripts/CiSummary.java >> "$GITHUB_STEP_SUMMARY"
+        shell: pwsh
+        run: java .github/scripts/CiSummary.java >> $env:GITHUB_STEP_SUMMARY

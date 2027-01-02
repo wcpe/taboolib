@@ -13,14 +13,8 @@ dependencies.add('testImplementation', releaseTools.output)
 def work = file(findProperty('releaseDir') ?: '.tmp/release')
 def stage = new File(work, 'repo')
 def manifest = new File(work, 'manifest.tsv')
-def revision = providers.exec { commandLine 'git', 'rev-parse', 'HEAD' }.standardOutput.asText.map { it.trim() }
-def previous = providers.exec {
-    commandLine 'git', 'tag', '--merged', 'HEAD^', '--sort=-version:refname', '--list', 'v*'
-}.standardOutput.asText.map { tags ->
-    def tag = tags.readLines().find { it ==~ /v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)/ }
-    if (!tag) throw new GradleException('缺少上一正式版标签，请获取完整发布历史')
-    tag.substring(1)
-}
+def revision = buildVersions.revision
+def previous = buildVersions.previousRelease
 def filesOf = { sub, pub ->
     def v = pub.version
     def id = pub.artifactId
@@ -68,10 +62,23 @@ def prepare = tasks.register('stageRelease') {
             }
         }
         manifest.withWriter('UTF-8') { writer ->
-            writer.println([rootProject.version, revision.get(), previous.get(), publications.size()].join('\t'))
-            entries.each { path, hash -> writer.println(hash + '\t' + path) }
+            writer.write([rootProject.version, revision.get(), previous.get(), publications.size()].join('\t') + '\n')
+            entries.each { path, hash -> writer.write(hash + '\t' + path + '\n') }
         }
         logger.lifecycle("已生成 ${publications.size()} 个模块的 ${entries.size()} 个候选文件")
+    }
+}
+
+// 仅验证当前构建的本地清单，不触发发布、正式仓库探测或实服启动。
+tasks.register('verifyStagedRelease', JavaExec) {
+    group = 'verification'
+    description = '组装并逐件核对本地候选构件'
+    dependsOn prepare
+    classpath = releaseTools.runtimeClasspath
+    mainClass = 'taboolib.release.ReleaseGate'
+    environment = environment.findAll { key, value -> !key.startsWith('ORG_GRADLE_PROJECT_') }
+    doFirst {
+        args 'manifest', work, rootProject.version, revision.get(), previous.get()
     }
 }
 

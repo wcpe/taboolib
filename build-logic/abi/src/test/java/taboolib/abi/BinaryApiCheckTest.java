@@ -1,3 +1,6 @@
+package taboolib.abi;
+
+import taboolib.abi.BinaryApiCheck.Signature;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassWriter;
@@ -135,7 +138,7 @@ class BinaryApiCheckTest {
 
     @Test void 跨模块父接口参与解析但不会单独导出() {
         var parent = new BinaryApiCheck.Type(ACC_INTERFACE | ACC_ABSTRACT, "java/lang/Object", Set.of(),
-                Map.of("read()I", ACC_PUBLIC, "utility()I", ACC_PUBLIC | ACC_STATIC));
+                Map.of(new Signature("read", "()I"), ACC_PUBLIC, new Signature("utility", "()I"), ACC_PUBLIC | ACC_STATIC));
         var api = new BinaryApiCheck.Type(ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT, "java/lang/Object",
                 Set.of("taboolib/library/Parent"), Map.of());
         var types = Map.of("taboolib/Api", api);
@@ -147,16 +150,16 @@ class BinaryApiCheckTest {
     }
 
     @Test void 类自身的具体实现优先且父构造器不会继承() {
-        var base = new BinaryApiCheck.Type(ACC_PUBLIC, "java/lang/Object", Set.of(), Map.of("<init>()V", ACC_PUBLIC));
+        var base = new BinaryApiCheck.Type(ACC_PUBLIC, "java/lang/Object", Set.of(), Map.of(new Signature("<init>", "()V"), ACC_PUBLIC));
         var parent = new BinaryApiCheck.Type(ACC_INTERFACE | ACC_ABSTRACT, "java/lang/Object", Set.of(),
-                Map.of("read()I", ACC_PUBLIC | ACC_ABSTRACT));
+                Map.of(new Signature("read", "()I"), ACC_PUBLIC | ACC_ABSTRACT));
         var api = new BinaryApiCheck.Type(ACC_PUBLIC, "taboolib/internal/Base", Set.of("taboolib/internal/Required"),
-                Map.of("read()I", ACC_PUBLIC));
+                Map.of(new Signature("read", "()I"), ACC_PUBLIC));
         var graph = new BinaryApiCheck.Hierarchy(Map.of("taboolib/Api", api, "taboolib/internal/Base", base,
                 "taboolib/internal/Required", parent), Map.of());
         var methods = graph.surface("taboolib/Api").members();
-        assertFalse(methods.containsKey("<init>()V"));
-        assertEquals(ACC_PUBLIC, methods.get("read()I").flags());
+        assertFalse(methods.containsKey(new Signature("<init>", "()V")));
+        assertEquals(ACC_PUBLIC, methods.get(new Signature("read", "()I")).flags());
     }
 
     @Test void 间接丢失标记接口也会破坏类型关系() {

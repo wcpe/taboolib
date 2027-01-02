@@ -114,6 +114,67 @@ test('窄屏下保留自定义包名、阻止非法路径并支持重置', async
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+for (const width of [1280, 360]) {
+  test('脚本延迟时保护表单，就绪后两种模式下载与预览一致 · ' + width, async ({page}) => {
+    await page.setViewportSize({width, height: 900})
+    let resume!: () => void
+    const scripts = new Promise<void>(resolve => { resume = resolve })
+    await page.route('**/*', async route => {
+      if (route.request().resourceType() === 'script') await scripts
+      await route.continue()
+    })
+    const form = page.getByRole('form', {name: '创建插件'})
+    const embedded = form.getByRole('radio', {name: '内嵌模式'})
+    const shared = form.getByRole('radio', {name: '共享模式'})
+    const ioc = form.getByRole('switch')
+    const combo = form.getByLabel('版本组合')
+    const download = form.getByRole('button', {name: '下载工程 ZIP'})
+    try {
+      await page.goto('/starter/', {waitUntil: 'commit'})
+      await expect(embedded).toBeVisible()
+      const initialIoc = await ioc.isChecked()
+      // 跳过 Playwright 的就绪等待，直接在静态控件的位置点击。
+      await embedded.click({force: true})
+      await ioc.click({force: true})
+      await expect(shared).toBeChecked()
+      await expect(form).toHaveAttribute('aria-busy', 'true')
+      await expect(ioc).toBeChecked({checked: initialIoc})
+      await expect(form.locator('input:enabled, select:enabled, button:enabled')).toHaveCount(0)
+    } finally {
+      resume()
+    }
+
+    await expect(download).toBeEnabled()
+    await expect(form).toHaveAttribute('aria-busy', 'false')
+    await expect(shared).toBeChecked()
+    await expect(combo).toHaveValue('0')
+    await form.getByRole('button', {name: '构建脚本'}).click()
+    for (const [id, index] of [['embedded', available.length - 1], ['shared-ioc', 0]] as const) {
+      const project = preset(id)
+      const {components, projects} = available[index].entry
+      await combo.selectOption(String(index))
+      await form.getByLabel('插件名称').fill(project.name)
+      await form.getByLabel('示例命令').fill(project.command)
+      const radio = project.mode === 'shared' ? shared : embedded
+      await radio.check()
+      await ioc.setChecked(project.ioc)
+      await expect(combo).toHaveValue(String(index))
+      await expect(ioc).toBeChecked({checked: project.ioc})
+      await expect(radio).toBeChecked()
+      await expect(form.locator('label[data-active="true"] input')).toHaveValue(project.mode)
+      await expect(form.getByLabel('构建脚本内容')).toHaveText(String(filesFor(project, components)['build.gradle.kts']))
+      const provider = form.getByRole('link', {name: /^Provider /})
+      if (project.mode === 'shared') await expect(provider).toHaveText('Provider ' + components.taboolib)
+      else await expect(provider).toHaveCount(0)
+      const pending = page.waitForEvent('download')
+      if (project.mode === 'embedded') await download.click()
+      else await form.getByLabel('示例命令').press('Enter')
+      const bytes = await readFile(await (await pending).path())
+      expect(createHash('sha256').update(bytes).digest('hex')).toBe(projects[id])
+    }
+  })
+}
+
 test.describe('脚本未运行时的隐私保护', () => {
   test.use({javaScriptEnabled: false})
   for (const action of ['点击', '回车']) {
@@ -129,12 +190,15 @@ test.describe('脚本未运行时的隐私保护', () => {
         requests.push(request.method())
         return route.abort()
       })
-      await page.getByLabel('插件名称').fill('ExamplePlugin')
-      await page.getByLabel('作者').fill('ExampleAuthor')
+      const author = page.getByLabel('作者')
       const button = page.getByRole('button', {name: '下载工程 ZIP'})
+      await expect(author).toBeDisabled()
+      await expect(button).toBeDisabled()
       expect(await button.evaluate(el => (el as HTMLButtonElement).form === null)).toBe(true)
-      if (action === '回车') await page.getByLabel('作者').press('Enter')
-      else if (await button.isEnabled()) await button.click()
+      if (action === '回车') {
+        await author.click({force: true})
+        await page.keyboard.press('Enter')
+      } else await button.click({force: true})
       await expect(page).toHaveURL(/\/starter\/$/)
       expect(requests).toEqual([])
     })

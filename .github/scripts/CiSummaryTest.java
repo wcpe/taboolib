@@ -54,6 +54,15 @@ class CiSummaryTest {
     }
 
     @Test
+    void 候选校验单独报告且跳过不能算通过() throws Exception {
+        String failed = CiSummary.summary(root, Map.of("BUILD_RESULT", "success", "CANDIDATE_RESULT", "failure"));
+        assertTrue(failed.contains("本地候选构件与清单校验 | ❌ 失败"));
+        String skipped = CiSummary.summary(root, Map.of("CANDIDATE_RESULT", "skipped"));
+        assertTrue(skipped.contains("本地候选构件与清单校验 | 已跳过"));
+        assertFalse(skipped.contains("✅"));
+    }
+
+    @Test
     void 摘要不泄露路径或报告正文() throws Exception {
         report("private-path", "Private", """
                 <testsuite name="private-name" tests="1" failures="0" errors="0" skipped="0">

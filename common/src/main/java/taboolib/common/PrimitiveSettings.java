@@ -3,6 +3,7 @@ package taboolib.common;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
@@ -286,8 +287,8 @@ public class PrimitiveSettings {
         // 从插件内部提取配置文件
         URL url = PrimitiveSettings.class.getClassLoader().getResource("META-INF/taboolib/" + name + ".properties");
         if (url != null) {
-            try {
-                prop.load(url.openStream());
+            try (InputStream input = url.openStream()) {
+                prop.load(input);
             } catch (IOException ignored) {
             }
         }

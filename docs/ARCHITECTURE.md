@@ -501,7 +501,7 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 | BungeeCord、Velocity | 当前消费者验证按需 Kether，旧消费者验证基础场景。代理不执行游戏服、玩家和独立 Bukkit 插件检查 |
 | AfyBroker | 同上。仓库机密 `AFYBROKER_URL` 和变量 `AFYBROKER_SHA256` 提供受信任的启动包与摘要。两者均未配置时单列未执行，不计入通过。配置不全、下载或校验失败均阻断 |
 
-发布验收由 [构建插件](../build-logic/README.md) `taboolib.release` 提供。它在独立的 JDK 21 进程中执行验收，与共享回归工程复用同一个 `release-receipt` 库。两者均不进入框架发布件。固定服务端清单 `build-logic/release/servers.tsv` 同时约束在线和离线启动包，当前采用 Paper 1.20.1 构建 196、Folia 1.20.1 构建 17、BungeeCord 构建 2122、Velocity 3.5.1 构建 615。变更版本时同时复核上游发布记录和 SHA-256。AfyBroker 自备包使用独立配置的摘要标识。
+发布验收由 [构建插件](https://github.com/wcpe/taboolib/blob/main/build-logic/README.md#发布验收) `taboolib.release` 提供。它在独立的 JDK 21 进程中执行验收，与共享回归工程复用同一个 `release-receipt` 库。两者均不进入框架发布件。固定服务端清单 `build-logic/release/servers.tsv` 同时约束在线和离线启动包，当前采用 Paper 1.20.1 构建 196、Folia 1.20.1 构建 17、BungeeCord 构建 2122、Velocity 3.5.1 构建 615。变更版本时同时复核上游发布记录和 SHA-256。AfyBroker 自备包使用独立配置的摘要标识。
 
 每组独立启动并在同一目录重启。执行前验证实际启动包摘要。候选清单、平台、服务端摘要、消费者版本、混装标志、客户端版本和轮次共同确定本轮标识。提供者实际来源、插件及阶段名随回执记录，驱动验证后封存每个回执的文件名和摘要。`verifyRelease` 再核对两轮回执、服务端实际安装的插件、补全模块和全部待发布文件。这里覆盖共享发布的必要场景，不替代 #61 的逐项适用性分类和 #62 的旧版本、无人服扩展矩阵，未执行的版本不计入验收结果。
 

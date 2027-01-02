@@ -91,13 +91,13 @@ jobs:
             "duration=$([int]$watch.Elapsed.TotalSeconds)" >> $env:GITHUB_OUTPUT
           }
 
-      - name: 在隔离目录组装并校验候选清单
+      - name: 在隔离目录组装并校验候选清单和附件（不执行完整交付预演）
         id: candidate
         shell: pwsh
         run: |
           $wrapper = if ($IsWindows) { '.\gradlew.bat' } else { './gradlew' }
           $stage = ".tmp/ci-release-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-          & $wrapper verifyStagedRelease -PcandidateComparison "-PreleaseDir=$stage" --no-daemon --no-parallel --max-workers=4 --console=plain --warn
+          & $wrapper verifyStagedRelease prepareReleaseAttachment verifyReleaseAttachment -PcandidateComparison "-PreleaseDir=$stage" --no-daemon --no-parallel --max-workers=4 --console=plain --warn
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "$stage/comparison.tsv" build/reports/comparison.tsv
 

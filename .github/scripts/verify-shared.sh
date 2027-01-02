@@ -15,13 +15,14 @@ work=$(realpath "$1" 2>/dev/null) || fail "找不到验收目录"
 IFS=$'\t' read -r version revision previous count < "$work/manifest.tsv"
 candidate=$(sha256sum "$work/manifest.tsv" | cut -d' ' -f1)
 repo="$work/repo"
-provider="$repo/top/wcpe/taboolib/provider/$version/provider-$version.jar"
 attachment="$work/TabooLibProvider-$version.jar"
-cp "$provider" "$attachment" 2>/dev/null || fail "无法准备候选 Provider"
+mkdir -p "$work/logs"
+# 使用同一验收器准备附件，已有附件只能原样复核。
+./gradlew prepareReleaseAttachment --offline --no-parallel --console=plain --warn --max-workers=4 \
+    "-Pversion=$version" "-PreleaseDir=$work" > "$work/logs/attachment.log" 2>&1 || fail "候选清单或 Provider 附件不符"
 summary "候选版本 $version，提交 $revision，模块 $count 个，清单 SHA-256 为 $candidate。"
 summary "Provider SHA-256 为 $(sha256sum "$attachment" | cut -d' ' -f1)。"
 summary "上一正式版消费者为 $previous。玩家场景验证入服与重连，无人服不执行客户端交互，代理不执行游戏服检查。"
-mkdir -p "$work/logs"
 flags=(--console=plain --warn --max-workers=3)
 if [[ -n ${REHEARSAL_FIXTURES:-} ]]; then
     fixtures=$(realpath "$REHEARSAL_FIXTURES" 2>/dev/null) || fail "测试资源目录不可用"

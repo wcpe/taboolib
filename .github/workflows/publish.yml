@@ -169,23 +169,17 @@ jobs:
           echo "WORK=$WORK" >> "$GITHUB_ENV"
           printf '%s' "$PROOF" | base64 --decode > "$WORK/approved/verified.tsv"
           chmod +x ./gradlew
-          ./gradlew verifyStagedRelease -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-build-cache --no-parallel --console=plain --warn --max-workers=4
-          cp "$WORK/repo/top/wcpe/taboolib/provider/$VERSION/provider-$VERSION.jar" "$WORK/TabooLibProvider-$VERSION.jar"
+          ./gradlew verifyStagedRelease prepareReleaseAttachment -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-build-cache --no-parallel --console=plain --warn --max-workers=4
           ./gradlew verifyReleaseHandoff -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-parallel --console=plain --warn --max-workers=4
           echo "provider_sha=$(sha256sum "$WORK/TabooLibProvider-$VERSION.jar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: 预演发布和逐件回读
         if: github.event_name == 'workflow_dispatch'
         env:
-          EXPECTED_SHA: ${{ steps.rebuild.outputs.provider_sha }}
+          RELEASE_PROVIDER_SHA256: ${{ steps.rebuild.outputs.provider_sha }}
         run: |
           set -euo pipefail
-          ./gradlew publishCandidate -PreleaseRehearsal -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-parallel --console=plain --warn --max-workers=4
-          ./gradlew verifyRehearsalDelivery -PreleaseRehearsal -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-parallel --console=plain --warn --max-workers=4
-          mkdir "$WORK/attachment"
-          asset="TabooLibProvider-$VERSION.jar"
-          cp "$WORK/$asset" "$WORK/attachment/$asset"
-          bash .github/scripts/check-release-asset.sh "$WORK/attachment/$asset" "$EXPECTED_SHA"
+          ./gradlew rehearseRelease -PreleaseRehearsal -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-parallel --console=plain --warn --max-workers=4
           echo '文件仓库、附件副本预演及逐件回读通过，未向正式仓库上传。' >> "$GITHUB_STEP_SUMMARY"
 
       - name: 核对正式版尚未发布

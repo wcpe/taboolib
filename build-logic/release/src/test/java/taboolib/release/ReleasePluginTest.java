@@ -22,6 +22,7 @@ class ReleasePluginTest {
     private Path work;
     private ReleaseGate.Candidate candidate;
     private String proofHash;
+    private String expectedProvider;
 
     @BeforeEach
     void 创建本地候选() throws Exception {
@@ -36,11 +37,18 @@ class ReleasePluginTest {
                     apply plugin: 'maven-publish'
                     group = 'top.wcpe.taboolib'
                     if (project.name != 'provider') java.withSourcesJar()
+                    publishing.repositories.maven {
+                        name = 'formal'
+                        url = uri('https://example.invalid/releases/')
+                    }
                     publishing.publications.create('maven', MavenPublication) {
                         if (project.hasProperty('duplicate')) artifactId = 'common'
                         artifact tasks.jar
                         if (project.name != 'provider') artifact tasks.sourcesJar
                     }
+                }
+                gradle.taskGraph.whenReady { graph ->
+                    assert !graph.allTasks.any { it.name.endsWith('ToFormalRepository') }
                 }
                 tasks.withType(JavaExec).configureEach {
                     doFirst {
@@ -56,7 +64,12 @@ class ReleasePluginTest {
         for (String task : List.of(":stageRelease", ":releaseToolsClasses", ":verifyStagedRelease")) {
             assertEquals(SUCCESS, result.task(task).getOutcome());
         }
+        assertNull(result.task(":prepareReleaseAttachment"));
+        assertNull(result.task(":publishCandidate"));
+        assertNull(result.task(":rehearseRelease"));
+        assertFalse(Files.exists(work.resolve("delivery")));
         candidate = ReleaseGate.read(work, VERSION, git("rev-parse", "HEAD"), PREVIOUS);
+        assertFalse(Files.exists(candidate.attachment()));
         assertEquals(5, candidate.files().size());
         var index = Files.readAllLines(work.resolve("comparison.tsv"));
         assertEquals(candidate.files().keySet(), CandidateComparison.compare(index, index).keySet());
@@ -74,12 +87,19 @@ class ReleasePluginTest {
     }
 
     private GradleRunner runner(String... args) {
-        var options = new ArrayList<>(List.of("--offline", "--max-workers=2", "--no-parallel", "-PreleaseRehearsal",
+        return runner(true, args);
+    }
+
+    private GradleRunner runner(boolean rehearsal, String... args) {
+        var options = new ArrayList<>(List.of("--offline", "--max-workers=2", "--no-parallel",
                 "-Pversion=" + VERSION, "-PreleaseDir=" + work.getFileName()));
+        if (rehearsal) options.add("-PreleaseRehearsal");
         options.addAll(List.of(args));
         var environment = new HashMap<>(System.getenv());
         environment.remove("RELEASE_PROOF_SHA256");
         environment.remove("AFYBROKER_SHA256");
+        environment.remove("RELEASE_PROVIDER_SHA256");
+        if (expectedProvider != null) environment.put("RELEASE_PROVIDER_SHA256", expectedProvider);
         environment.put("ORG_GRADLE_PROJECT_example", "fixture");
         if (proofHash != null) environment.put("RELEASE_PROOF_SHA256", proofHash);
         return GradleRunner.create().withProjectDir(root.toFile()).withPluginClasspath()
@@ -90,7 +110,10 @@ class ReleasePluginTest {
     private void handoff(String candidateId) throws Exception {
         var approved = Files.createDirectory(work.resolve("approved"));
         Files.copy(work.resolve("manifest.tsv"), approved.resolve("manifest.tsv"));
-        Files.copy(work.resolve("repo/" + ReleaseGate.path("provider", VERSION) + ".jar"), candidate.attachment());
+        var result = runner(":prepareReleaseAttachment", ":verifyReleaseAttachment").build();
+        assertNull(result.task(":stageRelease"));
+        assertEquals(SUCCESS, result.task(":verifyReleaseAttachment").getOutcome());
+        assertEquals(candidate.provider(), ReleaseGate.sha(candidate.attachment()));
         var lines = new ArrayList<String>();
         var hosts = ReleaseGate.servers();
         hosts.remove("afybroker");
@@ -128,6 +151,77 @@ class ReleasePluginTest {
     }
 
     @Test
+    void 完整预演只走文件仓库且回读不会修复损坏或丢失的附件() throws Exception {
+        handoff(candidate.id());
+        expectedProvider = candidate.provider();
+        var result = runner(":rehearseRelease").build();
+        for (String task : List.of(":verifyReleaseHandoff", ":prepareRehearsalDelivery", ":publishRehearsal",
+                ":verifyRehearsalDelivery", ":rehearseRelease")) {
+            assertEquals(SUCCESS, result.task(task).getOutcome());
+        }
+        for (String task : List.of(":publishCandidate", ":preflightRelease", ":verifyPublishedRelease", ":stageRelease")) {
+            assertNull(result.task(task));
+        }
+        var copy = work.resolve("attachment").resolve(candidate.attachment().getFileName());
+        assertEquals(candidate.provider(), ReleaseGate.sha(copy));
+        assertFalse(Files.isSameFile(copy, candidate.attachment()));
+        Files.writeString(copy, "篡改");
+        var changed = runner(":verifyRehearsalDelivery").buildAndFail();
+        assertEquals(FAILED, changed.task(":verifyRehearsalDelivery").getOutcome());
+        assertNull(changed.task(":publishRehearsal"));
+        assertEquals("篡改", Files.readString(copy));
+        Files.delete(copy);
+        assertEquals(FAILED, runner(":verifyRehearsalDelivery").buildAndFail().task(":verifyRehearsalDelivery").getOutcome());
+        assertFalse(Files.exists(copy));
+        assertEquals(FAILED, runner(":rehearseRelease").buildAndFail().task(":prepareRehearsalDelivery").getOutcome());
+    }
+
+    @Test
+    void 缺少预演参数或验收证明时不写入交付目录() {
+        var missingFlag = runner(false, ":rehearseRelease").buildAndFail();
+        assertEquals(FAILED, missingFlag.task(":rehearseRelease").getOutcome());
+        assertNull(missingFlag.task(":publishCandidate"));
+        assertNull(missingFlag.task(":preflightRelease"));
+        var missingProof = runner(":rehearseRelease").buildAndFail();
+        assertEquals(FAILED, missingProof.task(":verifyReleaseHandoff").getOutcome());
+        assertFalse(Files.exists(work.resolve("delivery")));
+        assertFalse(Files.exists(work.resolve("attachment")));
+    }
+
+    @Test
+    void 附件准备拒绝覆盖错误文件且只读检查不能补建() throws Exception {
+        assertEquals(FAILED, runner(":verifyReleaseAttachment").buildAndFail().task(":verifyReleaseAttachment").getOutcome());
+        assertFalse(Files.exists(candidate.attachment()));
+        Files.writeString(candidate.attachment(), "旧文件");
+        assertEquals(FAILED, runner(":prepareReleaseAttachment").buildAndFail().task(":prepareReleaseAttachment").getOutcome());
+        assertEquals("旧文件", Files.readString(candidate.attachment()));
+    }
+
+    @Test
+    void 只读清单检查不能组装或修复候选() throws Exception {
+        var checked = runner(":verifyReleaseManifest").build();
+        assertNull(checked.task(":stageRelease"));
+        assertEquals(SUCCESS, checked.task(":verifyReleaseManifest").getOutcome());
+        var pom = work.resolve("repo/" + ReleaseGate.path("provider", VERSION) + ".pom");
+        Files.delete(pom);
+        assertEquals(FAILED, runner(":verifyReleaseManifest").buildAndFail().task(":verifyReleaseManifest").getOutcome());
+        assertFalse(Files.exists(pom));
+    }
+
+    @Test
+    void 错配附件摘要和跳过文件交付都不能通过预演() throws Exception {
+        handoff(candidate.id());
+        expectedProvider = "0".repeat(64);
+        var mismatch = runner(":rehearseRelease").buildAndFail();
+        assertEquals(FAILED, mismatch.task(":verifyReleaseHandoff").getOutcome());
+        assertFalse(Files.exists(work.resolve("delivery")));
+        expectedProvider = candidate.provider();
+        var incomplete = runner(":rehearseRelease", "-x", ":common:publishMavenPublicationToRehearsalRepository").buildAndFail();
+        assertEquals(FAILED, incomplete.task(":publishRehearsal").getOutcome());
+        assertNull(incomplete.task(":verifyRehearsalDelivery"));
+    }
+
+    @Test
     void 旧批次证明即使摘要正确也不可交接() throws Exception {
         handoff("0".repeat(64));
         assertEquals(FAILED, runner(":publishCandidate").buildAndFail().task(":verifyReleaseHandoff").getOutcome());
@@ -139,8 +233,9 @@ class ReleasePluginTest {
         handoff(candidate.id());
         var skipped = runner(":publishCandidate", "-x", "verifyReleaseHandoff").buildAndFail();
         assertNull(skipped.task(":verifyReleaseHandoff"));
-        assertTrue(skipped.getTasks().stream().anyMatch(task -> task.getPath().endsWith(":publishMavenPublicationToRehearsalRepository")
-                && task.getOutcome() == FAILED));
+        assertEquals(FAILED, skipped.task(":prepareRehearsalDelivery").getOutcome());
+        assertNull(skipped.task(":common:publishMavenPublicationToRehearsalRepository"));
+        assertFalse(Files.exists(work.resolve("attachment")));
         assertFalse(Files.exists(work.resolve("delivery")));
         assertEquals(FAILED, runner(":verifyPublishedRelease").buildAndFail().task(":verifyPublishedRelease").getOutcome());
     }

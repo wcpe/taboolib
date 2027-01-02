@@ -16,14 +16,16 @@
 
 ## 发布验收
 
-[`taboolib.release`](release/src/main/groovy/taboolib.release.gradle) 保留 `-Pversion`、`-PreleaseDir` 和 `-PreleaseRehearsal`。版本与目录在同一轮中必须保持一致。验收器和协议库作为插件资源提供，兼容入口 `releaseToolsClasses` 负责准备独立 JVM 所需的两个 JAR。工作流只调用以下 Gradle 任务。
+[`taboolib.release`](release/src/main/groovy/taboolib.release.gradle) 保留 `-Pversion`、`-PreleaseDir` 和 `-PreleaseRehearsal`。版本与目录在同一轮中必须保持一致。验收器和协议库作为插件资源提供，兼容入口 `releaseToolsClasses` 负责准备独立 JVM 所需的验收器、回执库和构件库。
 
 | 阶段 | 任务与输入 |
 | --- | --- |
 | 组装 | `stageRelease` 生成候选包和清单。`verifyStagedRelease` 自动执行组装并回读清单，需要新目录。 |
+| 清单与附件 | `verifyReleaseManifest` 只读核对已有清单及文件。`prepareReleaseAttachment` 从候选 Provider 主包创建同摘要的附件，拒绝覆盖错误文件。`verifyReleaseAttachment` 只读检查已有附件。 |
 | 实机 | `verifyRelease` 验证服务端与回执并生成脱敏证明。 |
 | 交接 | `verifyReleaseHandoff` 验证归档清单、证明及附件。正式上传前 `preflightRelease` 还会检查远端坐标空位。两者和实机验收都会先运行 `checkReleaseInputs`。 |
-| 交付 | `publishCandidate` 配合 `-PreleaseRehearsal` 仅写入工作目录的 `delivery` 仓库。正式发布由标签工作流控制。 |
+| 交付预演 | `rehearseRelease -PreleaseRehearsal` 串联交接核验、`publishRehearsal` 和 `verifyRehearsalDelivery`。仅写入本轮的 `delivery` 文件仓库及 `attachment` 附件目录。 |
+| 兼容入口 | `publishCandidate -PreleaseRehearsal` 保留原有本地交付入口，仍需另行回读。正式上传由标签工作流控制。 |
 | 回读 | 预演使用 `verifyRehearsalDelivery`，正式交付使用 `verifyPublishedRelease`。两者均重新验证交接并逐件比对，不触发上传。 |
 
 [回执协议](release-receipt/src/main/java/taboolib/release/ReleaseReceipt.java) 由验收器与共享回归驱动共同使用。后者通过组合构建引入本地库，不需要先发布协议。参见[完整预演流程](../docs/ARCHITECTURE.md#正式候选验收)。
@@ -38,9 +40,20 @@
 | 包含插件检查的全量构建 | `./gradlew build` | `.\gradlew.bat build` |
 | 组装并回读本地候选清单 | `./gradlew verifyStagedRelease --no-parallel -PreleaseDir=.tmp/check-release` | `.\gradlew.bat verifyStagedRelease --no-parallel "-PreleaseDir=.tmp/check-release"` |
 
-测试工作流分别在 Windows 和 Linux 执行全量构建、ABI 检查、Provider 成品检查、Incision 本机加载与候选校验。每个平台独立报告。两个平台通过后再核对候选集合与内容。
+测试工作流分别在 Windows 和 Linux 执行全量构建、ABI 检查、Provider 成品检查、Incision 本机加载与候选清单和附件校验。每个平台独立报告。两个平台通过后再核对候选集合与内容。
 
-`verifyStagedRelease` 会执行 `stageRelease` 并用已有的 ReleaseGate 核对版本、提交、历史基线、构件路径、数量与 SHA-256。它不启动游戏服、不上传 Maven 或创建 Release。完整发布预演、实机回归及正式发布仍沿用各自工作流。
+`verifyStagedRelease` 会执行 `stageRelease` 并用已有的 ReleaseGate 核对版本、提交、历史基线、构件路径、数量与 SHA-256。它不启动游戏服、不上传 Maven 或创建 Release。可在同一条命令中追加 `prepareReleaseAttachment verifyReleaseAttachment` 核对附件。两个系统上的 TestKit 测试用临时工程和测试证明验证交付成功、缺件、篡改和跳过步骤等情况。日常 CI 不使用测试证明交付框架构件。
+
+## 本地交付预演
+
+先按[完整预演流程](../docs/ARCHITECTURE.md#正式候选验收)准备同一提交、版本及目录下的候选清单、Provider 附件、`approved/manifest.tsv`、`approved/verified.tsv` 和 `RELEASE_PROOF_SHA256`。可选的 `RELEASE_PROVIDER_SHA256` 用于额外核对交接时记录的附件摘要。每轮交付必须使用尚未创建 `delivery` 和 `attachment` 的工作目录。以下命令接续已完成的实机验收与证明交接。
+
+| 操作 | Linux | Windows PowerShell |
+| --- | --- | --- |
+| 完整交付预演 | `./gradlew rehearseRelease -PreleaseRehearsal --no-parallel "-Pversion=$VERSION" "-PreleaseDir=$work"` | `.\gradlew.bat rehearseRelease -PreleaseRehearsal --no-parallel "-Pversion=$VERSION" "-PreleaseDir=$work"` |
+| 只读复核 | `./gradlew verifyRehearsalDelivery "-Pversion=$VERSION" "-PreleaseDir=$work"` | `.\gradlew.bat verifyRehearsalDelivery "-Pversion=$VERSION" "-PreleaseDir=$work"` |
+
+工作目录可以包含中文和空格。预演不会创建实机证明，也不访问正式上传任务。只读复核不会补建文件。正式发布和 GitHub 附件下载回读仍由独立的标签工作流负责。
 
 ## 双平台候选对照
 

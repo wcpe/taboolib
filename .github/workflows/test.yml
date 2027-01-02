@@ -31,6 +31,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # 同时覆盖 Wrapper、Gradle 和原生校验等独立 JVM 的标准流。
+      JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8
     # GitHub runner 首次下载完整依赖和编译全部子项目通常超过 20 分钟，避免把冷缓存
     # 构建误判为失败。后续命中 Gradle 缓存时仍会明显低于该上限。
     timeout-minutes: 60
@@ -118,4 +121,4 @@ jobs:
           BUILD_SECONDS: ${{ steps.build.outputs.duration }}
           REPORT_RESULT: ${{ steps.reports.outcome == 'success' && !steps.reports.outputs.artifact-id && 'skipped' || steps.reports.outcome }}
         shell: pwsh
-        run: java '-Dfile.encoding=UTF-8' .github/scripts/CiSummary.java >> $env:GITHUB_STEP_SUMMARY
+        run: java .github/scripts/CiSummary.java >> $env:GITHUB_STEP_SUMMARY

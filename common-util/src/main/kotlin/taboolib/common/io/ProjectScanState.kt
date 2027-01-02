@@ -131,8 +131,8 @@ class ProjectScanState internal constructor(private val owner: TabooLibContext) 
      * 累加「框架类 + 类级 @Inject」名单：写入本插件状态，同时并入进程级并集
      * （供之后创建的插件上下文播种，见 init）。
      */
+    @Synchronized
     fun addTaboolibInjectClasses(inject: Set<String>) {
-        if (inject.isEmpty()) return
         taboolibInjectClasses = (taboolibInjectClasses ?: emptySet()) + inject
         scannedInjectClassesUnion += inject
     }

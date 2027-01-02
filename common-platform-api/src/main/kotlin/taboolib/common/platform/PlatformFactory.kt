@@ -23,7 +23,7 @@ object PlatformFactory {
      * 解析（per-plugin），冻结会把首个插件的缓存名钉死到所有插件上。
      */
     val injectCacheName: String
-        get() = "inject/platform-${BinaryCache.primarySrcId}"
+        get() = "inject/${BinaryCache.SCAN_GENERATION}/platform-${BinaryCache.primarySrcId}"
 
     /** 已被唤醒的类 */
     val awokenMap: ConcurrentHashMap<String, Any>

@@ -1,16 +1,16 @@
 package taboolib.common.io
 
+import org.tabooproject.reflex.AnalyseMode
+import org.tabooproject.reflex.ClassAnalyser
 import org.tabooproject.reflex.LazyClass
-import org.tabooproject.reflex.Reflex
 import org.tabooproject.reflex.ReflexClass
-import org.tabooproject.reflex.ReflexClassMap
-import taboolib.common.BinaryCache
 import taboolib.common.ClassAppender
 import taboolib.common.Inject
 import taboolib.common.TabooLibContext
 import taboolib.common.classloader.IsolatedClassLoader
 import taboolib.common.util.CompositeClassMap
 import java.io.File
+import java.io.InputStream
 import java.net.JarURLConnection
 import java.net.URISyntaxException
 import java.net.URL
@@ -18,6 +18,7 @@ import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.jar.JarEntry
 import java.util.jar.JarFile
 
 /**
@@ -156,7 +157,6 @@ private fun projectClassLoader(): ClassLoader {
 
 /** 获取 URL 下的所有类，显式指定加载器时沿用调用方的选择。 */
 fun URL.getClasses(classLoader: ClassLoader = projectClassLoader()): Map<String, ReflexClass> {
-    val classes = ConcurrentHashMap<String, ReflexClass>()
     val srcFile = try {
         File(toURI())
     } catch (ex: IllegalArgumentException) {
@@ -164,57 +164,77 @@ fun URL.getClasses(classLoader: ClassLoader = projectClassLoader()): Map<String,
     } catch (ex: URISyntaxException) {
         File(path)
     }
-    // 是文件
-    if (srcFile.isFile) {
-        val srcVersion = if (srcFile.absoluteFile == BinaryCache.primarySrcFile.absoluteFile) BinaryCache.primarySrcDigest else srcFile.digest()
-        val cacheName = srcFile.nameWithoutExtension
-        // 从二进制缓存中读取（文件按需切片读取，不常驻整份字节）
-        val classMap = BinaryCache.readFile(cacheName, srcVersion) { file ->
-            // 读取 taboolib @Inject 名单侧文件（缺失则保持 null，不做预过滤）
-            val inject = BinaryCache.read(cacheName + ".inject", srcVersion) { bytes ->
-                bytes.toString(Charsets.UTF_8).split('\n').filter { it.isNotEmpty() }.toSet()
-            }
-            if (inject != null) {
-                scanState().addTaboolibInjectClasses(inject)
-            }
-            ReflexClassMap.deserializeFromFile(file) { name -> Class.forName(name, false, classLoader) }
-            // 注意：不再立即添加到 reflexClassCacheMap，延迟到访问时添加
-        }
-        if (classMap != null) return classMap
-        // 从文件中解析
-        JarFile(srcFile).use { jar ->
-            jar.stream()
-                .parallel()
-                .filter { it.name.endsWith(".class") }
-                .forEach {
-                    val className = it.name.replace('/', '.').substringBeforeLast('.')
-                    val lc = LazyClass.of(className) { Class.forName(className, false, classLoader) }
-                    classes[className] = ReflexClass.of(lc, jar.getInputStream(it))
-                }
-        }
-        // 保存
-        BinaryCache.save(cacheName, srcVersion) { ReflexClassMap.serializeToBytes(classes) }
-        // 保存 taboolib @Inject 名单侧文件（供下次启动第一阶段预过滤）
-        val injectNames = computeTaboolibInjectClasses(classes)
-        scanState().addTaboolibInjectClasses(injectNames)
-        BinaryCache.save(cacheName + ".inject", srcVersion) { injectNames.joinToString("\n").toByteArray(Charsets.UTF_8) }
-        // 缓存已写好：之后按需从缓存文件切片反序列化，避免整份（数千个类的）结构常驻堆内存
-        // 同时清一下扫描过程留下的反射缓存键（WeakCache 的 key 是强引用，不清理会残留数千条）
-        Reflex.clearCaches()
-        return BinaryCache.readFile(cacheName, srcVersion) { file ->
-            ReflexClassMap.deserializeFromFile(file) { name -> Class.forName(name, false, classLoader) }
-        } ?: classes
-    }
-    // 是目录
-    else {
+    // 并行任务只携带确定的加载器，禁止从工作线程推断插件上下文。
+    val owner = scanState()
+    val finder = ClassAnalyser.ClassFinder { Class.forName(it, false, classLoader) }
+    val result = if (srcFile.isFile) {
+        scanJar(srcFile, finder)
+    } else {
+        val classes = LinkedHashMap<String, ReflexClass>()
         srcFile.walk().filter { it.extension == "class" }.forEach {
-            val className = it.path.substringAfter(srcFile.path).drop(1).replace('/', '.').replace('\\', '.').substringBeforeLast(".class")
-            val lc = LazyClass.of(className) { Class.forName(className, false, classLoader) }
-            classes[className] = ReflexClass.of(lc, it.inputStream())
+            val name = it.relativeTo(srcFile).invariantSeparatorsPath.removeSuffix(".class").replace('/', '.')
+            classes[name] = it.inputStream().use { input -> parseClass(name, input, finder) }
         }
-        scanState().addTaboolibInjectClasses(computeTaboolibInjectClasses(classes))
+        ScanResult(classes, computeTaboolibInjectClasses(classes))
     }
-    return classes
+    owner.addTaboolibInjectClasses(result.inject)
+    return result.classes
+}
+
+/** 直接解析当前流，同时显式指定成员签名解析器。绕过 Reflex 进程级同名类缓存，不清理其他插件。 */
+private fun parseClass(name: String, input: InputStream, finder: ClassAnalyser.ClassFinder): ReflexClass {
+    val type = LazyClass.of(name, classFinder = finder)
+    return ReflexClass(ClassAnalyser.analyseByASM(type, input, finder), AnalyseMode.ASM_ONLY)
+}
+
+internal fun scanJar(
+    file: File,
+    finder: ClassAnalyser.ClassFinder,
+    root: File? = null,
+    fingerprint: (File) -> String? = { ScanCache.fingerprint(it) },
+): ScanResult {
+    val digest = fingerprint(file)
+    val cache = digest?.let { ScanCache.open(it, root) }
+    cache?.read(finder)?.let { return it }
+    val classes = JarFile(file).use { jar ->
+        val entries = selectClasses(jar)
+        // 并行解析，按中央目录的逻辑顺序归并，避免完成顺序影响注册或覆盖关系。
+        val parsed = entries.entries.parallelStream().map { (name, entry) ->
+            jar.getInputStream(entry).use { parseClass(name, it, finder) }
+        }.collect(java.util.stream.Collectors.toList())
+        val iterator = parsed.iterator()
+        entries.keys.associateWith { iterator.next() }
+    }
+    val result = ScanResult(classes, computeTaboolibInjectClasses(classes))
+    return cache?.publish(result, finder) { fingerprint(file) == digest } ?: result
+}
+
+/** 按当前 Java 版本选择多版本 JAR 的覆盖项，拒绝同一优先级的重复类。 */
+private fun selectClasses(jar: JarFile): Map<String, JarEntry> {
+    val multi = jar.manifest?.mainAttributes?.getValue("Multi-Release").equals("true", ignoreCase = true)
+    val selected = LinkedHashMap<String, JarEntry>()
+    val versions = HashMap<String, Int>()
+    val seen = HashSet<Pair<String, Int>>()
+    for (entry in jar.entries()) {
+        if (!entry.name.endsWith(".class")) continue
+        var path = entry.name
+        var version = 0
+        if (path.startsWith("META-INF/versions/")) {
+            if (!multi) continue
+            path = path.removePrefix("META-INF/versions/")
+            version = path.substringBefore('/').toIntOrNull() ?: continue
+            if (version !in 9..ScanCache.runtimeVersion) continue
+            path = path.substringAfter('/')
+        }
+        if (path == "module-info.class") continue
+        val name = path.removeSuffix(".class").replace('/', '.')
+        require(seen.add(name to version)) { "JAR 含有同优先级的重复类" }
+        if (version > (versions[name] ?: -1)) {
+            versions[name] = version
+            selected[name] = entry
+        }
+    }
+    return selected
 }
 
 /**

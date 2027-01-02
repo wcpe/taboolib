@@ -1,8 +1,10 @@
 # JVM ABI 文本快照 v1
 
-本格式用于审查 TabooLib 实际发布构件的 JVM 链接接口。工具只参与根项目验证，使用 JDK 21 和项目现有的 ASM 依赖，不随框架发布。
+本格式用于审查 TabooLib 实际发布构件的 JVM 链接接口。根工程应用 [`taboolib.abi`](src/main/java/taboolib/buildlogic/AbiPlugin.java) 插件。`check` 依赖 `checkBinaryApi`，也可单独执行后者。检查器与 ASM 作为独立的 JAR 资源随构建插件提供，在独立的 JDK 21 进程内运行。框架发布件与根项目测试均不依赖检查器。
 
-[BinaryApiCheck](src/main/java/taboolib/abi/BinaryApiCheck.java) 读取字节码、选择公开类型并解析继承关系。[AbiSnapshot](src/main/java/taboolib/abi/AbiSnapshot.java) 从同一份 `Hierarchy` 截取一个构件的一个分区。`encode()` 返回规范字节，`decode(bytes)` 恢复只读模型。这里仅定义格式和读写行为。批量写文件、快照比对和历史归档将分别由 [#106](https://github.com/wcpe/taboolib/issues/106)、[#107](https://github.com/wcpe/taboolib/issues/107)、[#108](https://github.com/wcpe/taboolib/issues/108) 跟进。
+插件通过 `buildVersions.previousRelease` 选择上一正式版，用 `.github/api/<版本>.sha256` 锁定正式版构件。默认从正式仓库解析，也可用 `-PapiBaselineRepo=<本地 Maven 仓库目录>` 指向已准备的镜像。候选来自各模块名为 `maven` 的发布配置，按发布坐标选取唯一无分类的 JAR，包含最终组装的 Provider。检查器校验正式版摘要、比对接口、核对 `.github/api/exceptions.tsv` 并运行旧消费者。报告位于 `build/reports/binary-api.md`。
+
+[BinaryApiCheck](src/analyzer/java/taboolib/abi/BinaryApiCheck.java) 读取字节码、选择公开类型并解析继承关系。[AbiSnapshot](src/analyzer/java/taboolib/abi/AbiSnapshot.java) 从同一份 `Hierarchy` 截取一个构件的一个分区。`encode()` 返回规范字节，`decode(bytes)` 恢复只读模型。这里仅定义格式和读写行为。批量写文件、快照比对和历史归档将分别由 [#106](https://github.com/wcpe/taboolib/issues/106)、[#107](https://github.com/wcpe/taboolib/issues/107)、[#108](https://github.com/wcpe/taboolib/issues/108) 跟进。
 
 ## 文件结构
 
@@ -44,4 +46,4 @@ end	1
 
 读取时拒绝未知版本、未知记录、同一归属的重复定义、非规范顺序或转义、缺少结束标记、类型计数不符和无效 UTF-8。读取方不加载业务类，也不从本机重新推断缺失父类型。格式校验不能替代对历史归档的摘要校验。
 
-在仓库根目录运行 `./gradlew :test --tests 'taboolib.abi.*' :checkBinaryApi` 验证格式和现有检查器。
+在仓库根目录运行 `./gradlew -p build-logic :abi:check` 验证格式、检查器及离线 TestKit 场景。运行 `./gradlew checkBinaryApi` 比对实际发布构件。Windows 下使用 `.\gradlew.bat`。

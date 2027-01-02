@@ -1,6 +1,6 @@
 # 仓库构建插件
 
-根工程通过 `pluginManagement.includeBuild("build-logic")` 加载独立的 Gradle 构建。`conventions` 提供 `taboolib.build-conventions`，只应用于根项目。构建插件使用 JDK 21，不向框架或 Provider 的运行时类路径添加依赖，也不参与框架的 Maven 发布。
+根工程通过 `pluginManagement.includeBuild("build-logic")` 加载独立的 Gradle 构建。`conventions` 提供 `taboolib.build-conventions`，与 `abi` 提供的 [`taboolib.abi`](abi/README.md) 一起应用于根项目。构建插件使用 JDK 21，不向框架或 Provider 的运行时类路径添加依赖，也不参与框架的 Maven 发布。
 
 ## 版本规则
 

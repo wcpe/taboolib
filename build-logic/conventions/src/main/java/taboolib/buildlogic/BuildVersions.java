@@ -1,6 +1,7 @@
 package taboolib.buildlogic;
 
 import org.gradle.api.GradleException;
+import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
 
@@ -22,14 +23,18 @@ public final class BuildVersions {
     private final Provider<String> previousRelease;
     private final Provider<String> revision;
 
-    BuildVersions(ProviderFactory providers, File root) {
+    BuildVersions(ProviderFactory providers, File root, ObjectFactory objects) {
         this.providers = providers;
         this.root = root;
         headTags = tags("--points-at");
-        previousRelease = providers.provider(() ->
+        // 两个插件共享首次读取的结果，普通开发任务无需先查询发布历史。
+        var baseline = objects.property(String.class);
+        baseline.set(providers.provider(() ->
                 git("tag", "--merged", "HEAD^", "--sort=-version:refname", "--list", "v*")
                         .lines().filter(STABLE.asMatchPredicate()).findFirst().map(tag -> tag.substring(1))
-                        .orElseThrow(() -> new GradleException("找不到上一正式版，请获取完整历史和发布标签")));
+                        .orElseThrow(() -> new GradleException("找不到上一正式版，请获取完整历史和发布标签"))));
+        baseline.finalizeValueOnRead();
+        previousRelease = baseline;
         revision = providers.provider(() -> {
             String sha = git("rev-parse", "HEAD");
             if (!sha.matches("[0-9a-f]{40}")) throw new GradleException("无法确定候选提交");

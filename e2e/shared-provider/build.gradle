@@ -153,7 +153,7 @@ tasks.register('sharedProviderE2e', JavaExec) {
     ['serverJar', 'seed', 'serverJava', 'modules', 'providerJar', 'mcbotBin', 'pluginsDir'].each { key ->
         if (project.hasProperty(key)) systemProperty key, file(project.property(key))
     }
-    ['platform', 'playerVersion', 'serverVersion', 'rounds', 'timeout', 'live', 'mixed'].each { key ->
+    ['platform', 'playerVersion', 'serverVersion', 'rounds', 'timeout', 'live', 'mixed', 'reloadConsumer'].each { key ->
         if (project.hasProperty(key)) systemProperty key, project.property(key)
     }
 }

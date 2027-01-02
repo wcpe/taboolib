@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -14,7 +15,7 @@ class EvidenceTest {
 
     @Test
     void 两个代理同时完成且退出释放端口才能通过() throws IOException {
-        Evidence checks = new Evidence(directory, true, false, false, false, false, false);
+        Evidence checks = new Evidence(directory, true, false, false, false, false, false, false);
         for (String plugin : checks.plugins()) {
             for (String stage : new String[] { "ready", "disable" }) {
                 var data = new Properties();
@@ -40,7 +41,7 @@ class EvidenceTest {
 
     @Test
     void 启用脚本时必须提供脚本验证结果() {
-        Evidence checks = new Evidence(directory, true, false, false, true, false, false);
+        Evidence checks = new Evidence(directory, true, false, false, true, false, false, false);
         var data = new Properties();
         data.put("ketherBuiltin", "FAIL");
         data.put("ketherLocale", "PASS");
@@ -51,7 +52,7 @@ class EvidenceTest {
 
     @Test
     void 混用在线停用场景必须覆盖重连且不等待已停用插件的离开事件() {
-        Evidence checks = new Evidence(directory, false, true, true, false, true, true);
+        Evidence checks = new Evidence(directory, false, true, true, false, true, true, false);
         var alpha = checks.missing("SharedAlpha", new Properties());
         var beta = checks.missing("SharedBeta", new Properties());
         assertTrue(alpha.contains("menuSurvived"));
@@ -61,6 +62,21 @@ class EvidenceTest {
         assertTrue(alpha.contains("TestDataSerializer"));
         assertTrue(beta.contains("disabledOnline"));
         assertFalse(beta.contains("playerQuit.1"));
+    }
+
+    @Test
+    void 重载必须验证新实例及再次停用() {
+        Evidence checks = new Evidence(directory, false, true, false, false, false, false, true);
+        var alpha = checks.missing("SharedAlpha", new Properties());
+        assertTrue(alpha.containsAll(List.of("scanOrder", "sameName", "reloadPeer", "reloadAction", "reloadCleanup")));
+        var beta = checks.missing("SharedBeta", new Properties());
+        assertTrue(beta.containsAll(List.of("scanOrder", "sameName")));
+        assertFalse(beta.contains("reloadPeer"));
+        Properties data = new Properties();
+        for (String key : List.of("load", "enable", "active", "disable", "shutdown")) data.setProperty(key, "PASS");
+        assertEquals(List.of("reloadScan"), checks.missing("SharedBetaReloaded", data));
+        data.setProperty("reloadScan", "PASS");
+        assertTrue(checks.missing("SharedBetaReloaded", data).isEmpty());
     }
 
     @Test

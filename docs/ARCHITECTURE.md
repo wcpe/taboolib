@@ -196,6 +196,19 @@ Minecraft 语言源文件以语言名到文件的映射存入 `minecraft_languag
 
 旧版扫描文件不迁移。新内容会产生新一代文件，以保障仍在使用旧切片的加载器。框架不会自动清理磁盘上的历史代际或中断留下的孤立对象。确需清理时先确认所有持有该实例类图的进程已退出，再按实例归档整个扫描缓存目录。不要让多个实例共用可写的实例缓存目录。
 
+#### 运行时兼容性复验
+
+在默认依赖仍为 1.2.6 时，可单独提供同一候选版本的两个主包。先核对来源、版本和摘要，再在仓库根目录运行以下任务。无需安装到本地 Maven 仓库，也无需改变默认依赖。
+
+```bash
+./gradlew :common-util:verifyReflexCompatibility \
+  -PcandidateAnalyser="$ANALYSER_JAR" -PcandidateReflex="$REFLEX_JAR"
+```
+
+任务保持编译期依赖不变。在独立 JVM 中依次用默认库冷写、候选库冷写和热读、默认库回滚热读，核对写入器能力、缓存键、主表字节与逻辑遍历顺序。再用两个干净目录对比候选库生成的主表、名单和清单。实服插件顺序与停用重载另见[共享提供者回归](https://github.com/wcpe/taboolib/blob/main/e2e/shared-provider/README.md)。
+
+切换写入器会为每个实际扫描的 JAR 重新生成对应的清单，内容相同的对象可按摘要复用。恢复原始输入、框架版本、运行时命名空间及 Java 主版本且旧清单完整时可直接热读。平台注入索引另按插件路径、插件内容、框架版本和已加载模块集合校验。丢失或损坏的记录需要重建。替换内嵌库须重新组装对应的提供者或独立包并重启服务端，消费者热重载不会替换已有框架加载器。
+
 ### 4.3 两个配置文件
 
 先检查实际运行的 jar 内 `META-INF/taboolib/` 下的文件。下表描述 [PrimitiveSettings](https://github.com/wcpe/taboolib/blob/main/common/src/main/java/taboolib/common/PrimitiveSettings.java) 在没有额外配置覆盖时的行为。`common/default-settings/` 中的示例值与 Provider 构建时生成的配置可以不同。

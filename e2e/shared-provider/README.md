@@ -31,6 +31,20 @@ common=("-PfixtureRepo=$repo" -PframeworkVersion=6.5.0-e2e-local "-Pmodules=$PWD
 - `-Pmodules` 可指向已构建的框架根目录或与 Provider 同版本的 Maven 仓库，省略时由框架自行补全。可用 `-PpluginsDir` 指定已打包的测试插件目录，`-Pextended=false` 只编译基础场景。覆盖构建插件版本用 `-PtaboolibPluginVersion`。
 - 每轮默认限时 420 秒，可通过 `-Ptimeout` 指定秒数。用 `--offline` 时须提供服务端 JAR 并预先缓存机器人或用 `-PmcbotBin` 指定本地发行版。服务端自身下载依赖仍需要网络或完整的测试种子。
 
+## 扫描兼容性与同进程重载
+
+用本工作树构建两个消费者。它们都含有 `suite.collision.Twin`，分别声明 `alpha` 或 `beta` 自引用字段。检查实际解析的类、字段和所属加载器。两个服务在 ENABLE 阶段的 Awake 回调应遵循各自 JAR 中央目录顺序，同名服务取最后注册的实现。LOAD 阶段登记的两项 ENABLE 任务则按显式优先级执行。比较物理排序时，至少让一个测试包中的 `ZuluService.class` 位于 `AlphaService.class` 前面，另一个使用相反顺序。
+
+在上文的 `common` 参数基础上使用 1.20.1 测试种子，不传玩家版本。按平台分别运行，第二轮保留第一轮缓存。
+
+```bash
+./gradlew -p e2e/shared-provider sharedProviderE2e "${common[@]}" \
+  -Pplatform=paper -PserverVersion=1.20.1 -Pmixed=true -Pextended=false \
+  -PreloadConsumer=true "-Pseed=$SEED_1201"
+```
+
+仅在隔离的 Paper 或 Folia 1.20.1 无人服开启 `-PreloadConsumer=true`。这两个宿主停用后仍保留插件名，直接加载同名包会被拒绝。测试先核对框架已移除旧上下文、服务回调及 Kether 注册，再通过宿主内部登记表移除已停用的 SharedBeta 测试实例。由宿主重新加载原 JAR，核对新插件、新上下文和新加载器、脚本恢复与再次停用。重载实例单独写入 `SharedBetaReloaded-active` 和 `SharedBetaReloaded-disable` 回执。此夹具依赖特定宿主实现，不提供生产环境插件热卸载功能，也不验证旧加载器已被垃圾回收。
+
 ## 代理
 
 ```bash

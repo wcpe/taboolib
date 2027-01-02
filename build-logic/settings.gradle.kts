@@ -1,2 +1,2 @@
 rootProject.name = "build-logic"
-include("conventions", "abi")
+include("conventions", "abi", "release", "release-receipt")

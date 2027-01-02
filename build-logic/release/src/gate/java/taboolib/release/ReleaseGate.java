@@ -223,7 +223,12 @@ final class ReleaseGate {
     // 使用检出提交中的固定摘要，清单中不接收工作目录、地址或任意日志文本。
     static Map<String, String> servers() throws IOException {
         Map<String, String> hosts = new LinkedHashMap<>();
-        for (String line : Files.readAllLines(Path.of("build-tools/release/servers.tsv"))) {
+        List<String> lines;
+        try (var stream = ReleaseGate.class.getResourceAsStream("/servers.tsv")) {
+            require(stream != null, "缺少固定启动包清单");
+            lines = new BufferedReader(new InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8)).lines().toList();
+        }
+        for (String line : lines) {
             String[] fields = line.split("\t");
             require(fields.length == 4 && fields[2].matches("[0-9a-f]{64}")
                     && hosts.put(fields[0], fields[2]) == null, "固定启动包清单无效");
@@ -315,6 +320,7 @@ final class ReleaseGate {
 
     public static void main(String[] args) throws Exception {
         try {
+            if (args.length == 1) args = Files.readAllLines(Path.of(args[0])).toArray(String[]::new);
             Candidate c = read(Path.of(args[1]), args[2], args[3], args[4]);
             if (args[0].equals("manifest")) {
                 System.out.println("已核对候选清单，SHA-256 为 " + c.id);

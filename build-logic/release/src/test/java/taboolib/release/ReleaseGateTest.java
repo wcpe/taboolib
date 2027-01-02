@@ -45,6 +45,28 @@ class ReleaseGateTest {
         assertThrows(IllegalStateException.class, () -> ReleaseGate.read(root, VERSION, COMMIT, PREVIOUS));
     }
 
+    @Test void 迁移前的场景标识和封存格式保持不变() throws Exception {
+        // 由迁移前的协议实现对同一组固定输入生成。
+        String id = ReleaseReceipt.binding("1".repeat(64), "paper", VERSION, true, "1.20.1", 2, "2".repeat(64));
+        assertEquals("d52d2a8aaae902160446c885a2a737811d2e8a876600d7d60cd4e29b822a6e84", id);
+        Files.writeString(root.resolve("result.properties"), "status=PASS\n");
+        ReleaseReceipt.seal(root, id);
+        assertEquals("d3f316759dcfdffd3eb900550bceb71e02388c9cf409928accd7562aaf1df422",
+                ReleaseGate.sha(root.resolve("candidate.tsv")));
+        ReleaseReceipt.verify(root, id);
+    }
+
+    @Test void 版本和历史基线必须匹配且不能省略源码包() throws Exception {
+        stage();
+        assertThrows(IllegalStateException.class, () -> ReleaseGate.read(root, "1.2.1", COMMIT, PREVIOUS));
+        assertThrows(IllegalStateException.class, () -> ReleaseGate.read(root, VERSION, COMMIT, "1.0.0"));
+        var manifest = root.resolve("manifest.tsv");
+        var rows = Files.readAllLines(manifest);
+        assertTrue(rows.removeIf(line -> line.endsWith("-sources.jar")));
+        Files.write(manifest, rows);
+        assertThrows(IllegalStateException.class, () -> ReleaseGate.read(root, VERSION, COMMIT, PREVIOUS));
+    }
+
     @Test void 拒绝覆盖已有版本并逐件检查回读() throws Exception {
         var candidate = stage();
         ReleaseGate.Repository empty = relative -> null;

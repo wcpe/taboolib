@@ -52,7 +52,7 @@ while IFS=$'\t' read -r platform build hash url; do
     }
     hashes[$platform]=$hash
     summary "$platform 构建 $build，SHA-256 为 $hash。"
-done < build-tools/release/servers.tsv
+done < build-logic/release/servers.tsv
 
 run_case() {
     local platform=$1 mode=$2 scene="$1-$2" consumer="$version" source="$repo"

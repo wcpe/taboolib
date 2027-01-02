@@ -34,7 +34,9 @@ class AbiPluginTest {
                 tasks.named('checkBinaryApi') {
                     doLast {
                         assert configurations.testRuntimeClasspath.files.empty
-                        assert classpath.files*.name.sort() == ['analyzer.jar', 'asm.jar']
+                        assert classpath.files.empty
+                        assert jvmArgs.contains('analyzer.jar' + File.pathSeparator + 'asm.jar')
+                        assert args == ['inputs.txt']
                     }
                 }
                 subprojects {
@@ -146,6 +148,7 @@ class AbiPluginTest {
     void 删除公开方法被阻断且只有精确例外才能放行() throws IOException {
         Files.copy(sample("", true), root.resolve("core/candidate.jar"), REPLACE_EXISTING);
         assertEquals(TaskOutcome.FAILED, runner(":checkBinaryApi").buildAndFail().task(":checkBinaryApi").getOutcome());
+        assertTrue(Files.isRegularFile(root.resolve("build/reports/binary-api.md")));
         Files.writeString(rules, "1.0.0\tcommon taboolib/common/OpenResult 删除成员 previous()V\t旧调用方\t改用新入口\n");
         assertEquals(TaskOutcome.SUCCESS, runner(":checkBinaryApi").build().task(":checkBinaryApi").getOutcome());
     }
@@ -154,5 +157,6 @@ class AbiPluginTest {
     void 签名未变也必须运行旧消费者() throws IOException {
         Files.copy(sample("public void previous() {}", false), root.resolve("provider/candidate.jar"), REPLACE_EXISTING);
         assertEquals(TaskOutcome.FAILED, runner(":checkBinaryApi").buildAndFail().task(":checkBinaryApi").getOutcome());
+        assertTrue(Files.isRegularFile(root.resolve("build/reports/binary-api.md")));
     }
 }

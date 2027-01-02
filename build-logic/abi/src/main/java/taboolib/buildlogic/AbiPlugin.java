@@ -14,6 +14,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -55,6 +56,10 @@ public final class AbiPlugin implements Plugin<Project> {
             task.setDescription("比较上一正式版的模块和 Provider，并运行旧消费者");
             task.getMainClass().set("taboolib.abi.BinaryApiCheck");
             task.setMaxHeapSize("512m");
+            // Windows 启动器可能按系统代码页解释参数。只在命令行上使用相对的 ASCII 文件名。
+            task.setWorkingDir(task.getTemporaryDir());
+            task.jvmArgs("-cp", "analyzer.jar" + File.pathSeparator + "asm.jar");
+            task.args("inputs.txt");
         });
         project.getTasks().named("check").configure(task -> task.dependsOn(verify));
 
@@ -67,13 +72,20 @@ public final class AbiPlugin implements Plugin<Project> {
             var report = project.getLayout().getBuildDirectory().file("reports/binary-api.md");
             var artifacts = baseline.getIncoming().getArtifacts();
             task.doFirst(action -> {
-                task.classpath(extract(task, "analyzer.jar"), extract(task, "asm.jar"));
-                task.args(version.get(), lock.get(), exceptions, report.get().getAsFile());
+                extract(task, "analyzer.jar");
+                extract(task, "asm.jar");
+                var inputs = new ArrayList<>(List.of(version.get(), lock.get().getAbsolutePath(),
+                        exceptions.getAbsolutePath(), report.get().getAsFile().getAbsolutePath()));
                 for (var artifact : artifacts) {
                     var id = (ModuleComponentIdentifier) artifact.getId().getComponentIdentifier();
-                    task.args("old", id.getModule(), artifact.getFile());
+                    inputs.addAll(List.of("old", id.getModule(), artifact.getFile().getAbsolutePath()));
                 }
-                candidates.forEach((name, jar) -> task.args("new", name, jar.getFile()));
+                candidates.forEach((name, jar) -> inputs.addAll(List.of("new", name, jar.getFile().getAbsolutePath())));
+                try {
+                    Files.write(task.getTemporaryDir().toPath().resolve("inputs.txt"), inputs);
+                } catch (IOException failure) {
+                    throw new GradleException("无法写入二进制检查参数", failure);
+                }
             });
         }));
     }
@@ -108,12 +120,11 @@ public final class AbiPlugin implements Plugin<Project> {
         }
     }
 
-    private static File extract(JavaExec task, String name) {
+    private static void extract(JavaExec task, String name) {
         File file = new File(task.getTemporaryDir(), name);
         try (var stream = AbiPlugin.class.getResourceAsStream("/taboolib-abi/" + name)) {
             if (stream == null) throw new GradleException("缺少检查器资源 " + name);
             Files.copy(stream, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            return file;
         } catch (IOException failure) {
             throw new GradleException("无法准备检查器资源 " + name, failure);
         }

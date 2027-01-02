@@ -346,6 +346,8 @@ final class BinaryApiCheck {
     }
 
     public static void main(String[] args) throws Exception {
+        // 构建插件通过 UTF-8 参数文件传入路径，保留原有直接调用入口。
+        if (args.length == 1) args = Files.readAllLines(Path.of(args[0])).toArray(String[]::new);
         var old = new TreeMap<String, Path>();
         var current = new TreeMap<String, Path>();
         for (int i = 4; i < args.length; i += 3) {

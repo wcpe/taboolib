@@ -191,7 +191,7 @@ final class ReleaseGate {
     static final List<String> PLATFORMS = List.of("paper", "folia", "bungee", "velocity", "afybroker");
 
     static void verify(Candidate c) throws Exception {
-        require(sha(c.attachment()).equals(c.provider()), "附件与 Maven Provider 不一致");
+        verifyAttachment(c, c.attachment());
         List<String> failures = new ArrayList<>();
         List<String> receipts = new ArrayList<>();
         for (String platform : PLATFORMS) {
@@ -262,6 +262,46 @@ final class ReleaseGate {
         require(expected.isEmpty(), "实机证明缺项");
     }
 
+    static void verifyAttachment(Candidate c, Path file) throws Exception {
+        require(Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && Files.size(file) > 0
+                && sha(file).equals(c.provider()), "提供者附件缺失或摘要不一致，不能确认交付");
+    }
+
+    /** 已存在的附件只能复核，不能覆盖错误的交接输入。 */
+    static void prepareAttachment(Candidate c) throws Exception {
+        if (Files.notExists(c.attachment(), LinkOption.NOFOLLOW_LINKS)) {
+            Files.copy(c.root.resolve("repo").resolve(path("provider", c.version) + ".jar"), c.attachment());
+        }
+        verifyAttachment(c, c.attachment());
+    }
+
+    private static Path rehearsalAttachment(Candidate c) {
+        return c.root.resolve("attachment").resolve(c.attachment().getFileName());
+    }
+
+    static void prepareDelivery(Candidate c) throws Exception {
+        Path delivery = c.root.resolve("delivery");
+        Path attachment = rehearsalAttachment(c);
+        require(Files.notExists(delivery, LinkOption.NOFOLLOW_LINKS)
+                && Files.notExists(attachment.getParent(), LinkOption.NOFOLLOW_LINKS),
+                "预演输出已存在，请使用新的工作目录");
+        Files.createDirectory(delivery);
+        Files.createDirectory(attachment.getParent());
+        Files.copy(c.attachment(), attachment);
+        verifyAttachment(c, attachment);
+    }
+
+    static void verifyDelivery(Candidate c) throws Exception {
+        Path delivery = c.root.resolve("delivery");
+        require(Files.isDirectory(delivery, LinkOption.NOFOLLOW_LINKS)
+                && Files.isDirectory(c.root.resolve("attachment"), LinkOption.NOFOLLOW_LINKS), "预演交付目录缺失或无效");
+        verifyAttachment(c, rehearsalAttachment(c));
+        compare(c, key -> {
+            Path file = delivery.resolve(key);
+            return Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) ? Files.readAllBytes(file) : null;
+        }, false);
+    }
+
     /** 发布作业使用独立检出和本地重构的候选，仅接收归档清单与脱敏证明。 */
     static void verifyHandoff(Candidate c, String proofHash, Map<String, String> hosts) throws Exception {
         Path archived = c.root.resolve("approved/manifest.tsv");
@@ -269,7 +309,7 @@ final class ReleaseGate {
         Path proof = c.root.resolve("approved/verified.tsv");
         require(sha(proof).equals(proofHash), "实机证明传递摘要不符");
         validateProof(c, hosts, Files.readAllLines(proof));
-        require(sha(c.attachment()).equals(c.provider()), "附件与已验收构件不符");
+        verifyAttachment(c, c.attachment());
     }
 
     interface Repository {
@@ -330,14 +370,28 @@ final class ReleaseGate {
                 System.out.println("已核对候选清单，SHA-256 为 " + c.id);
                 return;
             }
+            if (args[0].equals("prepare-attachment")) {
+                prepareAttachment(c);
+                return;
+            }
+            if (args[0].equals("attachment")) {
+                verifyAttachment(c, c.attachment());
+                return;
+            }
             if (args[0].equals("verify")) {
                 verify(c);
                 return;
             }
             verifyHandoff(c, System.getenv("RELEASE_PROOF_SHA256"), servers());
+            String expected = System.getenv("RELEASE_PROVIDER_SHA256");
+            if (expected != null) require(c.provider().equals(expected), "提供者附件与交接摘要不符");
             switch (args[0]) {
                 case "handoff" -> {}
-                case "rehearse" -> compare(c, key -> Files.readAllBytes(c.root.resolve("delivery").resolve(key)), false);
+                case "prepare-delivery" -> prepareDelivery(c);
+                case "rehearse" -> {
+                    verifyDelivery(c);
+                    System.out.println("文件仓库逐件回读和提供者附件副本校验通过。");
+                }
                 case "preflight", "readback" -> {
                     try (var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) {
                         boolean preflight = args[0].equals("preflight");

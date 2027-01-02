@@ -10,6 +10,8 @@ plugins {
 
 // 直接取各发布对象声明的主包、源码包和 POM。独立执行，避免与 assemble 的同名源码归档并发写入。
 def work = file(findProperty('releaseDir') ?: '.tmp/release')
+def rehearsal = rootProject.hasProperty('releaseRehearsal')
+def delivery = new File(work, 'delivery')
 def stage = new File(work, 'repo')
 def manifest = new File(work, 'manifest.tsv')
 def revision = buildVersions.revision
@@ -70,26 +72,42 @@ def validationTask = { String name, String mode ->
         // Windows 启动器使用相对类路径，工作目录等参数由验收器按 UTF-8 读取。
         workingDir = tools.get().temporaryDir
         jvmArgs '-cp', ['gate.jar', 'receipt.jar', 'artifacts.jar'].join(File.pathSeparator)
-        args mode + '.txt'
+        args name + '.txt'
         environment = environment.findAll { key, value -> !key.startsWith('ORG_GRADLE_PROJECT_') }
         doFirst {
             if (!tools.get().state.didWork) throw new GradleException('本次构建未准备验收工具')
-            if (mode in ['preflight', 'readback'] && rootProject.hasProperty('releaseRehearsal')) {
+            if (mode in ['preflight', 'readback'] && rehearsal) {
                 throw new GradleException('预演禁止访问正式发布任务')
             }
-            Files.write(workingDir.toPath().resolve(mode + '.txt'),
-                    [mode, work.absolutePath, rootProject.version.toString(), revision.get(), previous.get()])
+            def params = [mode, work.absolutePath, rootProject.version.toString(), revision.get(), previous.get()]
+            if (params.any { it.contains('\n') || it.contains('\r') }) throw new GradleException('验收参数不能包含换行')
+            Files.writeString(workingDir.toPath().resolve(name + '.txt'), params.join('\n') + '\n')
         }
     }
 }
 
-validationTask('verifyStagedRelease', rootProject.hasProperty('candidateComparison') ? 'inventory' : 'manifest').configure {
+def staged = validationTask('verifyStagedRelease', rootProject.hasProperty('candidateComparison') ? 'inventory' : 'manifest')
+staged.configure {
     description = '组装并逐件核对本地候选构件'
     dependsOn prepare
 }
 
+validationTask('verifyReleaseManifest', 'manifest').configure {
+    description = '只读核对已组装的候选清单和全部文件'
+    mustRunAfter prepare, staged
+}
+def attachment = validationTask('prepareReleaseAttachment', 'prepare-attachment')
+attachment.configure {
+    description = '从已核对的候选仓库准备提供者附件，不覆盖已有文件'
+    mustRunAfter prepare, staged
+}
+validationTask('verifyReleaseAttachment', 'attachment').configure {
+    description = '只读核对候选提供者附件'
+    mustRunAfter attachment
+}
+
 // 回读只核对已有交付，不重新组装或触发上传。
-validationTask('verifyRehearsalDelivery', 'rehearse')
+def readback = validationTask('verifyRehearsalDelivery', 'rehearse')
 validationTask('verifyPublishedRelease', 'readback')
 
 // 验收与上传分开执行。每次上传前重查全部回执及暂存文件，每个发布任务再核对其实际输入。
@@ -99,15 +117,61 @@ def remoteGate = validationTask('preflightRelease', 'preflight')
 [gate, handoff, remoteGate].each { validation ->
     validation.configure {
         dependsOn checkInputs
+        mustRunAfter attachment
         doFirst {
             if (!checkInputs.get().state.didWork) throw new GradleException('本次构建未核对全部发布输入')
         }
         doLast { approvedBatches.put(validation.name, digest(manifest)) }
     }
 }
+
+
+// 本地预演只依赖指定的文件发布任务。缺少预演参数时不构建任何上传任务。
+def requireRehearsal = {
+    if (!rehearsal) throw new GradleException('文件仓库预演需要 -PreleaseRehearsal')
+}
+def prepareDelivery = validationTask('prepareRehearsalDelivery', 'prepare-delivery')
+prepareDelivery.configure {
+    if (rehearsal) dependsOn handoff
+    doFirst {
+        requireRehearsal()
+        if (!handoff.get().state.didWork || approvedBatches.get(handoff.name) != digest(manifest)) {
+            throw new GradleException('缺少本次构建的交接验收结果')
+        }
+    }
+}
+def localTasks = []
+def localPublish = tasks.register('publishRehearsal') {
+    group = 'publishing'
+    description = '交接验收后写入隔离文件仓库和预演附件副本'
+    dependsOn localTasks
+    doLast {
+        requireRehearsal()
+        if (localTasks.empty || !localTasks.every { it.get().state.didWork }) {
+            throw new GradleException('本次预演未执行全部文件仓库发布任务')
+        }
+    }
+}
+readback.configure {
+    description = '只读核对文件仓库及预演附件副本'
+    mustRunAfter localPublish
+}
+tasks.register('rehearseRelease') {
+    group = 'verification'
+    description = '对已通过实机验收的候选执行本地交付预演和逐件回读'
+    if (rehearsal) dependsOn localPublish, readback
+    doLast {
+        requireRehearsal()
+        if (!localPublish.get().state.didWork || !readback.get().state.didWork) {
+            throw new GradleException('本次预演未完成本地交付及回读')
+        }
+    }
+}
+
 def upload = tasks.register('publishCandidate') {
     group = 'publishing'
     description = '仅上传通过验收的候选构件'
+    if (rehearsal) dependsOn localPublish
 }
 gradle.projectsEvaluated {
     publications.putAll(PublishedModule.discover(rootProject))
@@ -120,24 +184,29 @@ gradle.projectsEvaluated {
                 pub.artifacts.each { art -> dependsOn art.buildDependencies }
             }
         }
-        if (rootProject.hasProperty('releaseRehearsal')) {
+        if (rehearsal) {
             sub.publishing.repositories.maven {
                 name = 'rehearsal'
-                url = new File(work, 'delivery').toURI()
+                url = delivery.toURI()
             }
+            localTasks.add(sub.tasks.named('publishMavenPublicationToRehearsalRepository'))
         }
         sub.tasks.withType(PublishToMavenRepository).configureEach { task ->
-            def mock = task.repository.name == 'rehearsal'
+            def mock = rehearsal && task.repository.name == 'rehearsal'
             def remote = task.repository.url.scheme != 'file'
             if (!mock && !remote) return
-            if (remote && rootProject.hasProperty('releaseRehearsal')) {
+            if (remote && rehearsal) {
                 task.doFirst { throw new GradleException('预演禁止远程上传') }
                 return
             }
             if (!mock && pub.version.endsWith('-SNAPSHOT')) return
             def requiredGate = mock ? handoff : remoteGate
-            task.dependsOn requiredGate
+            task.dependsOn(mock ? prepareDelivery : requiredGate)
             task.doFirst {
+                if (mock && (!prepareDelivery.get().state.didWork || task.repository.url.scheme != 'file'
+                        || new File(task.repository.url).canonicalFile != delivery.canonicalFile)) {
+                    throw new GradleException('预演只允许写入本次指定的文件仓库')
+                }
                 if (approvedBatches.get(requiredGate.name) != digest(manifest)) {
                     throw new GradleException('缺少本次构建的验收结果，拒绝发布')
                 }
@@ -149,9 +218,9 @@ gradle.projectsEvaluated {
                 }
             }
         }
-        upload.configure {
-            dependsOn sub.tasks.withType(PublishToMavenRepository).matching { task ->
-                rootProject.hasProperty('releaseRehearsal') ? task.repository.name == 'rehearsal' : task.repository.url.scheme != 'file'
+        if (!rehearsal) {
+            upload.configure {
+                dependsOn sub.tasks.withType(PublishToMavenRepository).matching { it.repository.url.scheme != 'file' }
             }
         }
     }

@@ -531,9 +531,10 @@ bash .github/scripts/verify-shared.sh "$work"
 ./gradlew verifyRelease "${flags[@]}"
 cp "$work/verified.tsv" "$work/approved/"
 export RELEASE_PROOF_SHA256=$(sha256sum "$work/verified.tsv" | cut -d' ' -f1)
-./gradlew verifyReleaseHandoff publishCandidate "${flags[@]}"
-./gradlew verifyRehearsalDelivery "${flags[@]}"
+./gradlew rehearseRelease "${flags[@]}"
 ```
+
+单独执行 `verifyStagedRelease` 时，任务范围限于组装候选和验证清单。共享回归脚本会调用 `prepareReleaseAttachment` 准备或核对附件。已有候选可用 `verifyReleaseManifest` 和 `verifyReleaseAttachment` 只读复核。完成实机验收与证明交接后，`rehearseRelease -PreleaseRehearsal` 会重新核对交接数据，向新的 `delivery` 文件仓库写入全部发布构件，并核对仓库内容和 `attachment` 中的附件副本。缺少预演参数、混入旧交付目录或跳过必要步骤均会阻断。预演后可用 `verifyRehearsalDelivery` 只读回查原目录，损坏或丢失的文件不会被自动重建。
 
 #### 正式交付及恢复
 

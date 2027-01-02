@@ -83,9 +83,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          ./gradlew stageRelease releaseToolsClasses -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-parallel --console=plain --warn --max-workers=4
-          IFS=$'\t' read -r _ _ previous _ < "$WORK/manifest.tsv"
-          java -cp build/classes/java/releaseTools taboolib.release.ReleaseGate manifest "$WORK" "$VERSION" "$GITHUB_SHA" "$previous"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          ./gradlew verifyStagedRelease -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-parallel --console=plain --warn --max-workers=4
 
       - name: 上传前归档逐件摘要
         uses: actions/upload-artifact@v7
@@ -170,7 +169,7 @@ jobs:
           echo "WORK=$WORK" >> "$GITHUB_ENV"
           printf '%s' "$PROOF" | base64 --decode > "$WORK/approved/verified.tsv"
           chmod +x ./gradlew
-          ./gradlew stageRelease releaseToolsClasses -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-build-cache --no-parallel --console=plain --warn --max-workers=4
+          ./gradlew verifyStagedRelease -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-build-cache --no-parallel --console=plain --warn --max-workers=4
           cp "$WORK/repo/top/wcpe/taboolib/provider/$VERSION/provider-$VERSION.jar" "$WORK/TabooLibProvider-$VERSION.jar"
           ./gradlew verifyReleaseHandoff -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-parallel --console=plain --warn --max-workers=4
           echo "provider_sha=$(sha256sum "$WORK/TabooLibProvider-$VERSION.jar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -182,8 +181,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew publishCandidate -PreleaseRehearsal -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-parallel --console=plain --warn --max-workers=4
-          IFS=$'\t' read -r _ _ previous _ < "$WORK/manifest.tsv"
-          java -cp build/classes/java/releaseTools taboolib.release.ReleaseGate rehearse "$WORK" "$VERSION" "$GITHUB_SHA" "$previous"
+          ./gradlew verifyRehearsalDelivery -PreleaseRehearsal -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-parallel --console=plain --warn --max-workers=4
           mkdir "$WORK/attachment"
           asset="TabooLibProvider-$VERSION.jar"
           cp "$WORK/$asset" "$WORK/attachment/$asset"
@@ -218,8 +216,7 @@ jobs:
         if: github.event_name == 'push'
         run: |
           set -euo pipefail
-          IFS=$'\t' read -r _ _ previous _ < "$WORK/manifest.tsv"
-          java -cp build/classes/java/releaseTools taboolib.release.ReleaseGate readback "$WORK" "$VERSION" "$GITHUB_SHA" "$previous"
+          ./gradlew verifyPublishedRelease -Pversion="$VERSION" "-PreleaseDir=$WORK" --no-daemon --no-parallel --console=plain --warn --max-workers=4
           echo 'Maven 全部主包、源码包及 POM 回读一致。' >> "$GITHUB_STEP_SUMMARY"
 
       - name: 传递已验收的提供者插件

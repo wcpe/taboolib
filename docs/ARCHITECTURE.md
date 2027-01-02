@@ -490,7 +490,7 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 
 #### 正式候选验收
 
-在发布工作流手动填写未使用的版本号可做预演。手动运行只向隔离文件仓库写入，不需要正式发布凭证，不创建标签、Release 或快照。推送标签才执行正式上传，仍须通过原有版本校验。两个路径均先执行完整构建，再用同版本单独执行 `stageRelease`。不要将组装和暂存合并成并行任务，避免多个源码归档任务同时写入同名文件。
+在发布工作流手动填写未使用的版本号可做预演。手动运行只向隔离文件仓库写入，不需要正式发布凭证，不创建标签、Release 或快照。推送标签才执行正式上传，仍须通过原有版本校验。两个路径均先执行完整构建，再用同版本单独执行 `verifyStagedRelease`，由它调用 `stageRelease` 并逐件核对。不要将组装和暂存合并成并行任务，避免多个源码归档任务同时写入同名文件。
 
 `stageRelease` 从各 Maven 发布对象收集主 JAR、源码包和 POM。Provider 只含主包与 POM。每轮使用空的 `.tmp/release/` 或用 `-PreleaseDir` 指定全新工作目录。`manifest.tsv` 首行记录版本、提交、上一正式版、模块数，其余行记录每份文件的 SHA-256 和 Maven 相对路径。上下游都不应使用日常开发仓库中的同坐标副本。依赖基线取第一父提交可达的最高稳定标签，需完整拉取标签与历史。
 
@@ -501,7 +501,7 @@ Bukkit 瘦消费者的入口依赖提供者中的框架类，提供者必须先�
 | BungeeCord、Velocity | 当前消费者验证按需 Kether，旧消费者验证基础场景。代理不执行游戏服、玩家和独立 Bukkit 插件检查 |
 | AfyBroker | 同上。仓库机密 `AFYBROKER_URL` 和变量 `AFYBROKER_SHA256` 提供受信任的启动包与摘要。两者均未配置时单列未执行，不计入通过。配置不全、下载或校验失败均阻断 |
 
-发布专用逻辑在 `build-tools/release`。它使用 JDK 21 独立源码集，测试与发布工具均不打进业务插件。固定服务端清单 `servers.tsv` 同时约束在线和离线启动包，当前采用 Paper 1.20.1 构建 196、Folia 1.20.1 构建 17、BungeeCord 构建 2122、Velocity 3.5.1 构建 615。变更版本时同时复核上游发布记录和 SHA-256。AfyBroker 自备包使用独立配置的摘要标识。
+发布验收由 [构建插件](../build-logic/README.md) `taboolib.release` 提供。它在独立的 JDK 21 进程中执行验收，与共享回归工程复用同一个 `release-receipt` 库。两者均不进入框架发布件。固定服务端清单 `build-logic/release/servers.tsv` 同时约束在线和离线启动包，当前采用 Paper 1.20.1 构建 196、Folia 1.20.1 构建 17、BungeeCord 构建 2122、Velocity 3.5.1 构建 615。变更版本时同时复核上游发布记录和 SHA-256。AfyBroker 自备包使用独立配置的摘要标识。
 
 每组独立启动并在同一目录重启。执行前验证实际启动包摘要。候选清单、平台、服务端摘要、消费者版本、混装标志、客户端版本和轮次共同确定本轮标识。提供者实际来源、插件及阶段名随回执记录，驱动验证后封存每个回执的文件名和摘要。`verifyRelease` 再核对两轮回执、服务端实际安装的插件、补全模块和全部待发布文件。这里覆盖共享发布的必要场景，不替代 #61 的逐项适用性分类和 #62 的旧版本、无人服扩展矩阵，未执行的版本不计入验收结果。
 
@@ -512,7 +512,7 @@ mkdir -p .tmp
 work=$(mktemp -d "$PWD/.tmp/rehearsal.XXXXXXXX")
 flags=(--no-parallel -Pversion="$VERSION" "-PreleaseDir=$work" -PreleaseRehearsal)
 ./gradlew build "${flags[@]}"
-./gradlew stageRelease releaseToolsClasses "${flags[@]}"
+./gradlew verifyStagedRelease "${flags[@]}"
 mkdir "$work/approved"
 cp "$work/manifest.tsv" "$work/approved/"
 bash .github/scripts/verify-shared.sh "$work"
@@ -520,8 +520,7 @@ bash .github/scripts/verify-shared.sh "$work"
 cp "$work/verified.tsv" "$work/approved/"
 export RELEASE_PROOF_SHA256=$(sha256sum "$work/verified.tsv" | cut -d' ' -f1)
 ./gradlew verifyReleaseHandoff publishCandidate "${flags[@]}"
-previous=$(head -1 "$work/manifest.tsv" | cut -f3)
-java -cp build/classes/java/releaseTools taboolib.release.ReleaseGate rehearse "$work" "$VERSION" "$(git rev-parse HEAD)" "$previous"
+./gradlew verifyRehearsalDelivery "${flags[@]}"
 ```
 
 #### 正式交付及恢复

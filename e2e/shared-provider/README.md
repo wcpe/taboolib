@@ -1,6 +1,6 @@
 # 共享提供者实机回归
 
-本工程有独立的 Gradle 设置。日常框架 `build` 不启动真实服务端，也不发布测试插件。手动运行“共享 Provider 实机回归”工作流可选 Paper 1.20.1、Paper 1.21.1、Folia 1.20.1、Velocity 或 BungeeCord。AfyBroker 需要本地提供启动包。
+本工程有独立的 Gradle 设置。回归驱动通过组合构建使用 [发布验收共用的回执协议](../../build-logic/README.md#发布验收)，可直接运行 `./gradlew -p e2e/shared-provider :test` 验证驱动。日常框架 `build` 不启动真实服务端，也不发布测试插件。手动运行“共享 Provider 实机回归”工作流可选 Paper 1.20.1、Paper 1.21.1、Folia 1.20.1、Velocity 或 BungeeCord。AfyBroker 需要本地提供启动包。
 
 | 测试插件 | 主要覆盖 |
 | --- | --- |

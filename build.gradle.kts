@@ -9,6 +9,7 @@ val reflexVersion = project.property("reflexVersion").toString()
 plugins {
     id("taboolib.build-conventions")
     id("taboolib.abi")
+    id("taboolib.release")
     `maven-publish`
     java
     // Gradle 9.9.3 已移除旧 API；构建插件升级到 1.9.24，编译语言/元数据仍保持 1.8。
@@ -244,6 +245,3 @@ fun PublishingExtension.applyToSub(subProject: Project) {
         }
     }
 }
-
-// 仅正式发布及其本地预演使用候选仓库，快照保持原有流程。
-apply(from = "build-tools/release/release.gradle")

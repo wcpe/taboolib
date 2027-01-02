@@ -6,8 +6,6 @@ plugins {
     id 'top.wcpe.taboolib' version '3.1.0' apply false
 }
 
-sourceSets.main.java.srcDir('../../build-tools/release/src/shared/java')
-
 def fixtureVersion = providers.gradleProperty('frameworkVersion').getOrElse('6.5.0')
 
 subprojects { probe ->
@@ -127,6 +125,7 @@ repositories {
     mavenCentral()
 }
 dependencies {
+    implementation 'taboolib.buildlogic:release-receipt:1'
     implementation('top.wcpe.mc:mc-testkit:0.28.0') { transitive = false }
     implementation gradleApi()
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.11.4'
